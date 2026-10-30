@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { parseStudioConfig } from '../config';
+
+const validEnvironment = {
+  STUDIO_MEDIA_STUDIO_ID: '10000000-0000-4000-8000-000000000001',
+  STUDIO_MEDIA_DATA_DIRECTORY: '/tmp/studio-media-config-example',
+  STUDIO_MEDIA_ADMIN_SECRET: 'operator-only-studio-test-secret-at-least-32-bytes',
+};
+
+describe('studio configuration', () => {
+  it('requires a canonical studio UUID before starting', () => {
+    expect(() => parseStudioConfig({})).toThrow('studio_id_required');
+    for (const value of ['not-a-uuid', '10000000-0000-4000-8000-00000000000Z', '10000000-0000-4000-8000-00000000000A']) {
+      expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_STUDIO_ID: value })).toThrow('invalid_studio_id');
+    }
+  });
+  it('uses loopback defaults and accepts isolated ephemeral ports', () => {
+    expect(parseStudioConfig(validEnvironment)).toMatchObject({ host: '127.0.0.1', port: 8792 });
+    expect(parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_BIND_HOST: '::1', STUDIO_MEDIA_PORT: '0' }))
+      .toMatchObject({ host: '::1', port: 0 });
+  });
+  it.each(['0.0.0.0', 'localhost', 'example.org', '192.0.2.1'])('refuses a non-numeric-loopback bind %s', host => {
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_BIND_HOST: host })).toThrow('loopback_bind_required');
+  });
+  it.each(['-1', '65536', '1.5', '8792oops', ''])('rejects invalid port %s', port => {
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_PORT: port })).toThrow('invalid_port');
+  });
+  it('requires an absolute directory and a sufficiently long secret', () => {
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_DATA_DIRECTORY: 'relative' })).toThrow('absolute_data_directory_required');
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ADMIN_SECRET: 'short' })).toThrow('administrator_secret_required');
+    expect(parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ADMIN_SECRET: '🙂'.repeat(8) }).adminSecret).toBe('🙂'.repeat(8));
+  });
+});
