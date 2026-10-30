@@ -16,6 +16,7 @@ export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
   if (!isAbsolute(dataDirectory)) throw new Error('absolute_data_directory_required');
   const adminSecret = env.STUDIO_MEDIA_ADMIN_SECRET ?? '';
   if (Buffer.byteLength(adminSecret) < 32) throw new Error('administrator_secret_required');
+  if (!/^[\x21-\x7e]+$/.test(adminSecret)) throw new Error('invalid_administrator_secret');
   const host = env.STUDIO_MEDIA_BIND_HOST ?? '127.0.0.1';
   if (host !== '127.0.0.1' && host !== '::1') throw new Error('loopback_bind_required');
   const portValue = env.STUDIO_MEDIA_PORT ?? '8792';

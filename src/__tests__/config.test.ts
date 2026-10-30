@@ -28,6 +28,9 @@ describe('studio configuration', () => {
   it('requires an absolute directory and a sufficiently long secret', () => {
     expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_DATA_DIRECTORY: 'relative' })).toThrow('absolute_data_directory_required');
     expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ADMIN_SECRET: 'short' })).toThrow('administrator_secret_required');
-    expect(parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ADMIN_SECRET: '🙂'.repeat(8) }).adminSecret).toBe('🙂'.repeat(8));
+    expect(parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ADMIN_SECRET: 'x'.repeat(32) }).adminSecret).toBe('x'.repeat(32));
+  });
+  it.each(['🙂'.repeat(8), ' '.repeat(32), 'x'.repeat(32) + '\n'])('refuses credentials that cannot be sent as an ASCII bearer token', secret => {
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ADMIN_SECRET: secret })).toThrow('invalid_administrator_secret');
   });
 });

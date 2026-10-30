@@ -35,7 +35,7 @@
 These are choices made by this plan for review, rather than additional claims about the approved proposal:
 
 - The first service is loopback-only and operator-only; a participant portal and its role/session system come later. Do not expose this bootstrap API as the production photographer interface.
-- Require `STUDIO_MEDIA_STUDIO_ID` as a canonical UUID and `STUDIO_MEDIA_ADMIN_SECRET` as a secret of at least 32 UTF-8 bytes. Require an absolute `STUDIO_MEDIA_DATA_DIRECTORY`.
+- Require `STUDIO_MEDIA_STUDIO_ID` as a canonical UUID and `STUDIO_MEDIA_ADMIN_SECRET` as a secret of at least 32 UTF-8 bytes. Execution ruling: the secret must also be printable non-space ASCII so it can be sent as the literal HTTP Bearer credential. Require an absolute `STUDIO_MEDIA_DATA_DIRECTORY`.
 - Default bind is `127.0.0.1:8792`; allow `::1` and port 0 for isolated startup tests. Reject non-loopback bind hosts in this milestone.
 - Limit JSON bodies to **16,384 bytes**, body-read time to **5,000 ms**, and labels to **128 Unicode code points after trimming**. Reject C0/DEL control characters in the raw label before trimming, and reject an empty result.
 - New submission inputs require a project, photographer, display name, and integer `declaredBytes` in `[1, 1_000_000_000]`. An optional `declaredSha256` must be 64 lowercase hexadecimal characters and remains explicitly unverified.
