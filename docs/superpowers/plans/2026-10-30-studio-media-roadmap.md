@@ -1,0 +1,54 @@
+# Studio media delivery roadmap
+
+**Planning baseline:** the approved [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md), [background similarity addendum](../../proposals/2026-10-30-studio-background-similarity-proposal.md), and [collection-grouping boundary](../../proposals/2026-10-30-studio-collection-grouping-boundary.md).
+
+This roadmap splits the proposal into independently testable milestones. Only milestone 1 has a task-by-task implementation plan in this revision. No application code has been written.
+
+## Engineering choices for review
+
+- Introduce `studio-media-server/` beside `catalog-server/`, with its own package, lockfile, database, and data directory. Do not mount the catalog's volume or import catalog runtime modules.
+- Follow the repository's existing TypeScript, Node 24, SQLite, and Vitest patterns. Introduce the React interface when there is a working intake/review workflow to expose.
+- Start with an operator-only, loopback service for metadata registration. That is an internal development milestone, not a photographer-facing production portal.
+- Build resumable byte intake and safe archive expansion as separate milestones, rather than treating registration as evidence that a ZIP has been uploaded or validated.
+- Keep masks, crop analysis, scene comparisons, and artwork generation as versioned jobs. Keep the optional collection-grouping capability at its agreed architectural boundary.
+
+The sibling package and operator-only first milestone are implementation choices proposed here. The studio isolation, 1 GB ZIP ceiling, mixed baseline submissions, separate scene scores, and studio-wide grouping scope come from the agreed proposal.
+
+## Milestones and completion evidence
+
+| Milestone | Working deliverable | Evidence required |
+| --- | --- | --- |
+| 1. Workspace and submission registry | A standalone operator API can register projects, photographers, and intended submissions in one studio's durable workspace | Workspace identity cannot be changed by pointing another studio at the volume; registration retries are idempotent; committed metadata survives restart; all metadata routes require authentication |
+| 2. Resumable archive intake | A registered submission can receive a ZIP of at most 1,000,000,000 bytes and reach a verified archive state | Interrupt/resume, restart recovery, duplicate completion handling, one active upload per studio, staging quotas, authenticated access, and no direct archive downloads |
+| 3. Safe expansion and review metadata | An archive becomes accounted-for entries and retained originals, with folder/manifest assignments, photographer credits, permission references, and explicit baseline roles | Traversal, links, duplicate paths, expansion/pixel/file limits, unsupported files, mixed baseline/source ZIPs, assignment conflicts, and recovery are exercised; no silent entry loss |
+| 4. Detection and crop review | Evaluated face/person detection and segmentation produce reviewable crops and background exclusions | Representative authorized samples measure missed detections, crop acceptance, masking misses, throughput, and peak memory; reviewer edits survive reprocessing |
+| 5. Background comparison | Separate correspondence and style results over approved background regions; optional declared baselines | Same-scene/different-style and different-scene/similar-style cases; little-background abstention; excluded people and mask shapes do not drive results; reference withdrawal clears affected results |
+| 6. Artwork workflow | Grid mosaics, photomosaics, previews, and authorized exports | Every tile has a permitted source, reproducible settings, reuse limits, and dependency records; source withdrawal blocks affected hosted outputs |
+| 7. Studio rollout and operation | Participant/contributor/reviewer/artist roles, deployment automation, backup/restore, retention, capacity reporting, and support procedures | Isolated deployments, encrypted storage/backups, authenticated HTTPS access, access-scoped counts, deletion-preserving restore, and measured workload limits are demonstrated |
+
+Access and lifecycle work starts in the early milestones; milestone 7 is the final operating acceptance, not permission to leave those controls until the end. General studio intake starts only when the proposal's participant-purpose, access, withdrawal, and restore requirements have been demonstrated. Early tests use synthetic fixtures or material explicitly authorized for the pilot.
+
+The detector evaluation can run as a separate pilot when suitable samples are available. It does not authorize importing unrelated Chat Bridge captures, and its measurements must not be extrapolated to the later background models or the optional grouping module.
+
+## First implementation slice
+
+The [workspace and submission registry plan](2026-10-30-studio-media-foundation.md) implements milestone 1 only. Its submission state is `awaiting_upload`. It accepts metadata, not ZIP bodies, and has no extraction, image decoder, analysis worker, browser interface, or biometric implementation.
+
+This deliberately small slice establishes studio identity, photographer attribution, stable submission references, and retry behavior before large bytes and derived assets are introduced.
+
+## Follow-on planning boundaries
+
+For milestone 2, evaluate the proposed tusd deployment against the Node alternative only before writing that milestone's detailed plan; do not add either dependency in milestone 1. Require an explicit upload ceiling and authenticated request handling. Tusd's defaults allow unbounded upload sizes and direct downloads, so a private integration must configure these rather than inherit them. [Official tusd configuration](https://tus.github.io/tusd/getting-started/configuration/)
+
+Milestone 3 must keep contributed original-image limits separate from the catalog's 8 MiB capture limit. Keep entry content-addressing separate from submission provenance, profile declarations, permission grants, and scene baseline designation.
+
+Before milestone 4, pin and record the exact detector assets and runtime pair. Before milestone 5, pin scene-model assets independently and evaluate the background-only input boundary. The resource figures in the proposal remain pilot estimates until measured.
+
+The optional [studio collection-grouping module](../../proposals/2026-10-30-studio-collection-grouping-boundary.md) remains a reserved studio-only analysis branch and reviewed metadata boundary. This roadmap does not provide its matching model, algorithms, thresholds, or implementation tasks. Its scope spans eligible submissions across photographers, projects, and sets in one studio, with participant opt-in specifically covering that use.
+
+## Planning status
+
+- The proposal baseline is agreed.
+- The milestone 1 implementation plan is ready for review, with engineering choices identified above.
+- Milestones 2–7 require their own detailed plans before implementation.
+- Chrome/native upload checks, model evaluation, deployment tests, and performance measurements have not been performed by writing these documents.
