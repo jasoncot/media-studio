@@ -74,9 +74,9 @@ All paths below are new unless marked otherwise. No catalog runtime file changes
 - `applyStudioMigrations(connection: DatabaseSync, steps?: readonly StudioMigration[]): void` in `src/storage/migrations.ts`; `StudioMigration` has `version: number` and `sql: string`.
 - Test helper `workspaceFixture(): Promise<{ config: StudioConfig; db: StudioDatabase; directory: string; reopen: () => Promise<StudioDatabase> }>` in `src/__tests__/fixtures.ts`. It registers cleanup of every opened database and the temporary directory.
 
-- [ ] **Step 1: Establish the independent test harness.** Create the package/tooling files using the catalog package as a formatting/toolchain reference, with scripts `test` (`vitest run`), `typecheck` (`tsc --noEmit`), `lint` (`eslint --config eslint.config.mjs src`), and `build` (`node scripts/build.mjs`). Set the engine range above, configure Vitest for Node and `src/**/__tests__/*.test.ts`, and typecheck source/tests with strict settings. Add the root exclusions before creating Node tests. Generate the new package lockfile and install only this package's development tooling; no application/model dependency is needed.
+- [x] **Step 1: Establish the independent test harness.** Create the package/tooling files using the catalog package as a formatting/toolchain reference, with scripts `test` (`vitest run`), `typecheck` (`tsc --noEmit`), `lint` (`eslint --config eslint.config.mjs src`), and `build` (`node scripts/build.mjs`). Set the engine range above, configure Vitest for Node and `src/**/__tests__/*.test.ts`, and typecheck source/tests with strict settings. Add the root exclusions before creating Node tests. Generate the new package lockfile and install only this package's development tooling; no application/model dependency is needed.
 
-- [ ] **Step 2: Write the failing workspace/configuration tests.** Use independent temporary directories and the following assertions, not the production catalog volume:
+- [x] **Step 2: Write the failing workspace/configuration tests.** Use independent temporary directories and the following assertions, not the production catalog volume:
 
 ```ts
 expect(() => parseStudioConfig({})).toThrow('studio_id_required');
@@ -92,13 +92,13 @@ await expect(openStudioDatabase({ ...config, studioId: otherStudioId }))
 
 Also assert rejection of short secrets, relative or symlinked data roots, symlinked database directories/files, invalid UUIDs/ports, and a data root containing `db/catalog.sqlite`; compare the catalog marker bytes before/after rejection. Verify `journal_mode=wal`, `synchronous=FULL`, `foreign_keys=ON`, `busy_timeout=5000`, transaction rollback, nested-transaction rejection, failed migration rollback, and idempotent close. `validEnvironment` and `otherStudioId` are non-secret test fixtures created in these test files.
 
-- [ ] **Step 3: Run the new tests to establish the failure.** Run `npm --prefix studio-media-server test -- src/__tests__/config.test.ts src/storage/__tests__/database.test.ts`. Expect missing configuration/database exports or modules; do not accept a test-harness or dependency-install failure as the red result.
+- [x] **Step 3: Run the new tests to establish the failure.** Run `npm --prefix studio-media-server test -- src/__tests__/config.test.ts src/storage/__tests__/database.test.ts`. Expect missing configuration/database exports or modules; do not accept a test-harness or dependency-install failure as the red result.
 
-- [ ] **Step 4: Implement configuration and owned storage.** Implement the interfaces above. Use `dataDirectory/db/studio.sqlite`, a separate `dataDirectory/db/ownership.sqlite` lifetime lock, transactional migrations, and a singleton workspace row bound to the configured studio UUID. Reject symlinked roots, database directories, or database files; check the catalog marker before creating/opening studio files. Preserve the catalog's ownership/WAL pattern without importing its runtime modules; `catalog-server/src/storage/database.ts`, `ownership.ts`, and `sqliteRuntime.ts` are read-only references. Release ownership on every failed open path. Reject a database newer than supported migrations.
+- [x] **Step 4: Implement configuration and owned storage.** Implement the interfaces above. Use `dataDirectory/db/studio.sqlite`, a separate `dataDirectory/db/ownership.sqlite` lifetime lock, transactional migrations, and a singleton workspace row bound to the configured studio UUID. Reject symlinked roots, database directories, or database files; check the catalog marker before creating/opening studio files. Preserve the catalog's ownership/WAL pattern without importing its runtime modules; `catalog-server/src/storage/database.ts`, `ownership.ts`, and `sqliteRuntime.ts` are read-only references. Release ownership on every failed open path. Reject a database newer than supported migrations.
 
-- [ ] **Step 5: Verify the storage slice.** Rerun the Step 3 command, then `npm --prefix studio-media-server run typecheck` and `npm --prefix studio-media-server run lint`. Expected: all new cases pass and checks exit 0. Confirm the root Vitest exclusion covers the new package without excluding any existing extension tests.
+- [x] **Step 5: Verify the storage slice.** Rerun the Step 3 command, then `npm --prefix studio-media-server run typecheck` and `npm --prefix studio-media-server run lint`. Expected: all new cases pass and checks exit 0. Confirm the root Vitest exclusion covers the new package without excluding any existing extension tests.
 
-- [ ] **Step 6: Commit this slice.** Stage only the Task 1 files and the two root configuration changes; commit as `feat: add isolated studio media workspace`.
+- [x] **Step 6: Commit this slice.** Stage only the Task 1 files and the two root configuration changes; commit as `feat: add isolated studio media workspace`.
 
 ## Task 2: Photographer, project, and submission registry
 
@@ -113,7 +113,7 @@ Also assert rejection of short secrets, relative or symlinked data roots, symlin
 - `createStudioRegistry(db: StudioDatabase, now: () => number): StudioRegistry` in `registry.ts`.
 - `StudioRegistry` exposes `createPhotographer(name: string): Photographer`, `createProject(name: string): StudioProject`, `createSubmission(input: CreateSubmissionInput, idempotencyKey: string): { submission: Submission; replayed: boolean }`, `getSubmission(id: string): Submission | null`, and `listSubmissions(after: number, limit: number): { items: Submission[]; nextAfter: number | null }`.
 
-- [ ] **Step 1: Write failing observable registry tests.** Construct photographer/project records in each fixture. Use separate rows even when two photographers have identical names. Assert these cases:
+- [x] **Step 1: Write failing observable registry tests.** Construct photographer/project records in each fixture. Use separate rows even when two photographers have identical names. Assert these cases:
 
 ```ts
 const accepted = registry.createSubmission({ ...input, declaredBytes: 1_000_000_000 }, key);
@@ -132,13 +132,13 @@ expect(() => parseCreateSubmission({ ...input, sourceKind: 'catalog_capture' }))
 
 `inputForAccepted` is the exact normalized request used for the accepted result. Also assert zero/negative/fractional/unsafe sizes, invalid hashes, unknown project/photographer references, invalid idempotency UUIDs, control characters, 129-code-point names, and trimming. A path-looking display label remains text and creates no file. Reopen the fixture and verify original IDs, credits, unverified declared hash, replay behavior, and stable cursor pages with no skipped/duplicated rows.
 
-- [ ] **Step 2: Establish the red result.** Run `npm --prefix studio-media-server test -- src/submissions/__tests__/registry.test.ts`; expect missing registry/validation exports.
+- [x] **Step 2: Establish the red result.** Run `npm --prefix studio-media-server test -- src/submissions/__tests__/registry.test.ts`; expect missing registry/validation exports.
 
-- [ ] **Step 3: Implement the registry and its migration.** Add a migration for photographers, projects, submissions with an ascending integer sequence and unique UUID, and submission idempotency. Keep foreign keys and the fixed source/state values in the schema. Normalize/validate input before computing a deterministic request digest. Within one transaction, look up the idempotency key, reject a different digest with 409, or create both the submission and replay record. Missing project/photographer references return 404 with `project_not_found`/`photographer_not_found`. Invalid inputs return 400; conflicting replay returns 409 with `idempotency_conflict`. Do not add an archive path, verified-image claim, profile merge, consent assertion, or analysis job.
+- [x] **Step 3: Implement the registry and its migration.** Add a migration for photographers, projects, submissions with an ascending integer sequence and unique UUID, and submission idempotency. Keep foreign keys and the fixed source/state values in the schema. Normalize/validate input before computing a deterministic request digest. Within one transaction, look up the idempotency key, reject a different digest with 409, or create both the submission and replay record. Missing project/photographer references return 404 with `project_not_found`/`photographer_not_found`. Invalid inputs return 400; conflicting replay returns 409 with `idempotency_conflict`. Do not add an archive path, verified-image claim, profile merge, consent assertion, or analysis job.
 
-- [ ] **Step 4: Verify registry and earlier storage behavior.** Run the Step 2 command and the Task 1 test command, then the package's typecheck/lint commands. Expected: all pass, including replay after database reopen.
+- [x] **Step 4: Verify registry and earlier storage behavior.** Run the Step 2 command and the Task 1 test command, then the package's typecheck/lint commands. Expected: all pass, including replay after database reopen.
 
-- [ ] **Step 5: Commit this slice.** Stage only the Task 2 files; commit as `feat: register studio photographers and submissions`.
+- [x] **Step 5: Commit this slice.** Stage only the Task 2 files; commit as `feat: register studio photographers and submissions`.
 
 ## Task 3: Authenticated operator HTTP API
 
@@ -160,7 +160,7 @@ expect(() => parseCreateSubmission({ ...input, sourceKind: 'catalog_capture' }))
 | `GET /api/v1/submissions?after=0&limit=100` | Authenticated bounded cursor page |
 | `GET /api/v1/submissions/:id` | Authenticated `{ submission }` or 404 `submission_not_found` |
 
-- [ ] **Step 1: Write failing HTTP behavior tests.** Add a local `httpFixture()` in `api.test.ts` that creates a workspace fixture, a registry, and the application and closes HTTP before storage. Assert:
+- [x] **Step 1: Write failing HTTP behavior tests.** Add a local `httpFixture()` in `api.test.ts` that creates a workspace fixture, a registry, and the application and closes HTTP before storage. Assert:
 
 ```ts
 expect((await call('/api/v1/submissions')).status).toBe(401);
@@ -173,13 +173,13 @@ expect((await sendAuthorizedJson({ ...validInput, studioId: otherStudioId })).st
 
 `call`, `createSubmissionWithOperator`, `sendRawJson`, and `sendAuthorizedJson` are local HTTP helpers in this test file, using actual loopback requests and only test credentials. `sendRawJson` supplies the valid operator token and JSON content type; cover both declared Content-Length and chunked overflow. Test wrong/missing tokens, cookie-only/query-only credentials, invalid JSON/content type, unknown fields on all POST bodies, invalid cursor/limit/key, unknown resource, and no archive-upload or catalog-ingest route. After every rejected mutation, query the registry and assert no new submission. Open a partial request body, call close, and verify shutdown completes within its 5,000-ms drain deadline with no late write or unhandled rejection. A label containing path separators creates no corresponding file.
 
-- [ ] **Step 2: Establish the red result.** Run `npm --prefix studio-media-server test -- src/http/__tests__/api.test.ts`; expect the missing application/auth/body modules.
+- [x] **Step 2: Establish the red result.** Run `npm --prefix studio-media-server test -- src/http/__tests__/api.test.ts`; expect the missing application/auth/body modules.
 
-- [ ] **Step 3: Implement the bounded authenticated routes.** Authenticate metadata requests before reading bodies; require JSON on POST and reject unknown fields before registry calls. The server selects the studio from configuration, never request input. Return `{ error: code }` for domain errors; unexpected errors return 500 `internal_error` without stack, secret, or SQL details. Return no permissive CORS headers and accept no ambient cookie authentication. Set bounded headers/request timeouts and drain/destroy unfinished requests during close. Check closing state before a mutation and reject new work. Health responses must not disclose workspace identity or the administrator secret.
+- [x] **Step 3: Implement the bounded authenticated routes.** Authenticate metadata requests before reading bodies; require JSON on POST and reject unknown fields before registry calls. The server selects the studio from configuration, never request input. Return `{ error: code }` for domain errors; unexpected errors return 500 `internal_error` without stack, secret, or SQL details. Return no permissive CORS headers and accept no ambient cookie authentication. Set bounded headers/request timeouts and drain/destroy unfinished requests during close. Check closing state before a mutation and reject new work. Health responses must not disclose workspace identity or the administrator secret.
 
-- [ ] **Step 4: Verify the HTTP slice.** Run the Step 2 command, then the package typecheck/lint commands. Expected: all pass with real network requests, zero writes for rejected requests, and bounded close.
+- [x] **Step 4: Verify the HTTP slice.** Run the Step 2 command, then the package typecheck/lint commands. Expected: all pass with real network requests, zero writes for rejected requests, and bounded close.
 
-- [ ] **Step 5: Commit this slice.** Stage only the Task 3 files; commit as `feat: expose authenticated studio submission registry`.
+- [x] **Step 5: Commit this slice.** Stage only the Task 3 files; commit as `feat: expose authenticated studio submission registry`.
 
 ## Task 4: Executable service, restart, and process ownership
 
@@ -191,7 +191,7 @@ expect((await sendAuthorizedJson({ ...validInput, studioId: otherStudioId })).st
 - `StudioService.close()` is idempotent and closes HTTP before SQLite/ownership. Failed startup closes every resource it opened.
 - `main.ts` parses configuration, handles SIGINT/SIGTERM, emits one `studio_media_ready` JSON line with the bound loopback URL, and reports only a fixed startup failure code on error. Never emit environment variables, the token, or submitted names.
 
-- [ ] **Step 1: Write failing service and process tests.** Follow the process-isolation pattern in `catalog-server/src/storage/__tests__/database.test.ts` and `catalog-server/src/http/__tests__/builtStartup.test.ts`, without importing their application. Assert:
+- [x] **Step 1: Write failing service and process tests.** Follow the process-isolation pattern in `catalog-server/src/storage/__tests__/database.test.ts` and `catalog-server/src/http/__tests__/builtStartup.test.ts`, without importing their application. Assert:
 
 ```ts
 expect(restartedRecord.id).toBe(originalRecord.id);
@@ -204,13 +204,13 @@ expect(capturedOutput).not.toContain(testAdminSecret);
 
 Build into an isolated test output directory for process tests until the real build is implemented. Use port 0 and readiness output rather than a fixed port or sleep. Register a submission through real HTTP, stop via SIGTERM, restart, and replay the same idempotency key. Kill a separate owner process and verify the next process opens the same committed workspace. Attempt startup with another studio ID and verify failure leaves the original record intact. Assert a failed bind releases the database lock.
 
-- [ ] **Step 2: Establish the red result.** Run `npm --prefix studio-media-server test -- src/__tests__/service.test.ts`; expect missing service/entry-point exports or missing executable build.
+- [x] **Step 2: Establish the red result.** Run `npm --prefix studio-media-server test -- src/__tests__/service.test.ts`; expect missing service/entry-point exports or missing executable build.
 
-- [ ] **Step 3: Implement service composition and executable build.** Build `src/main.ts` to `dist/main.mjs` using esbuild targeting Node 24 with external packages. Use the owned-storage cleanup order above on successful close and every failure path; handle asynchronous shutdown failures with a nonzero exit code. Do not introduce a worker process or model runtime.
+- [x] **Step 3: Implement service composition and executable build.** Build `src/main.ts` to `dist/main.mjs` using esbuild targeting Node 24 with external packages. Use the owned-storage cleanup order above on successful close and every failure path; handle asynchronous shutdown failures with a nonzero exit code. Do not introduce a worker process or model runtime.
 
-- [ ] **Step 4: Verify the complete package.** Run `npm --prefix studio-media-server test`, `npm --prefix studio-media-server run typecheck`, `npm --prefix studio-media-server run lint`, and `npm --prefix studio-media-server run build`. Expected: all pass, process tests release all child processes/ports, and built startup/shutdown preserve committed records.
+- [x] **Step 4: Verify the complete package.** Run `npm --prefix studio-media-server test`, `npm --prefix studio-media-server run typecheck`, `npm --prefix studio-media-server run lint`, and `npm --prefix studio-media-server run build`. Expected: all pass, process tests release all child processes/ports, and built startup/shutdown preserve committed records.
 
-- [ ] **Step 5: Commit this slice.** Stage only Task 4 files; commit as `feat: run durable studio media registry service`.
+- [x] **Step 5: Commit this slice.** Stage only Task 4 files; commit as `feat: run durable studio media registry service`.
 
 ## Task 5: Operator documentation and milestone acceptance
 
@@ -218,15 +218,15 @@ Build into an isolated test output directory for process tests until the real bu
 
 **Interfaces:** Consume the environment configuration, loopback routes, and scripts above. Produce operator instructions and an evidence record, not additional runtime features.
 
-- [ ] **Step 1: Document a reproducible synthetic workflow.** Describe generating a new studio UUID and independent secret, choosing an empty dedicated data directory, running package checks/build/start, and creating a photographer/project/submission. Use placeholder environment values only; no runnable default administrator credential. Explain that the configured data file binds the studio identity and must never be reused for another studio or pointed at the catalog's volume.
+- [x] **Step 1: Document a reproducible synthetic workflow.** Describe generating a new studio UUID and independent secret, choosing an empty dedicated data directory, running package checks/build/start, and creating a photographer/project/submission. Use placeholder environment values only; no runnable default administrator credential. Explain that the configured data file binds the studio identity and must never be reused for another studio or pointed at the catalog's volume.
 
-- [ ] **Step 2: State the milestone boundary accurately.** Registration accepts only metadata and enforces only declared size. ZIP transfer, archive checks, baselines, profile assignments, consent validation, user roles, browser UI, analysis, artwork, and backup/restore operation remain later milestones. A submission must never be displayed or described as uploaded, validated, authorized, or analyzed merely because it is registered. Keep live studio use pending the roadmap's operating acceptance.
+- [x] **Step 2: State the milestone boundary accurately.** Registration accepts only metadata and enforces only declared size. ZIP transfer, archive checks, baselines, profile assignments, consent validation, user roles, browser UI, analysis, artwork, and backup/restore operation remain later milestones. A submission must never be displayed or described as uploaded, validated, authorized, or analyzed merely because it is registered. Keep live studio use pending the roadmap's operating acceptance.
 
-- [ ] **Step 3: Run the operator workflow with synthetic metadata.** Verify one submission, idempotent retry, conflicting replay, wrong token, >1 GB declaration rejection, graceful stop/restart, and other-studio configuration rejection. Record exact commands/outcomes without the secret. Mark browser/Chrome, live photographer uploads, actual 1 GB transfer, model, and deployment checks **pending — outside this milestone**.
+- [x] **Step 3: Run the operator workflow with synthetic metadata.** Verify one submission, idempotent retry, conflicting replay, wrong token, >1 GB declaration rejection, graceful stop/restart, and other-studio configuration rejection. Record exact commands/outcomes without the secret. Mark browser/Chrome, live photographer uploads, actual 1 GB transfer, model, and deployment checks **pending — outside this milestone**.
 
-- [ ] **Step 4: Run final checks and review scope.** Run the four package checks from Task 4 and root `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build` because `vite.config.ts` test discovery changed. Run `git diff --check`. Expected: all pass and the root test run does not discover studio-package tests. Inspect the final diff: only the sibling package, `.gitignore`, the one test-exclusion addition, and milestone documentation; no catalog data, extension behavior, model assets, or unrelated changes.
+- [x] **Step 4: Run final checks and review scope.** Run the four package checks from Task 4 and root `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build` because `vite.config.ts` test discovery changed. Run `git diff --check`. Expected: all pass and the root test run does not discover studio-package tests. Inspect the final diff: only the sibling package, `.gitignore`, the one test-exclusion addition, and milestone documentation; no catalog data, extension behavior, model assets, or unrelated changes.
 
-- [ ] **Step 5: Commit the evidence and documentation.** Stage only the Task 5 files; commit as `docs: document studio registry pilot and acceptance`.
+- [x] **Step 5: Commit the evidence and documentation.** Stage only the Task 5 files; commit as `docs: document studio registry pilot and acceptance`.
 
 ## Completion and handoff
 

@@ -2,7 +2,7 @@
 
 **Planning baseline:** the approved [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md), [background similarity addendum](../../proposals/2026-10-30-studio-background-similarity-proposal.md), and [collection-grouping boundary](../../proposals/2026-10-30-studio-collection-grouping-boundary.md).
 
-This roadmap splits the proposal into independently testable milestones. Only milestone 1 has a task-by-task implementation plan in this revision. No application code has been written.
+This roadmap splits the proposal into independently testable milestones. Milestone 1 has a task-by-task implementation plan and an implemented operator-only registry, with [verification evidence](../../manual-testing/2026-10-30-studio-media-foundation.md). Later milestones are not implemented here.
 
 ## Engineering choices for review
 
@@ -49,6 +49,6 @@ The optional [studio collection-grouping module](../../proposals/2026-10-30-stud
 ## Planning status
 
 - The proposal baseline is agreed.
-- The milestone 1 implementation plan is ready for review, with engineering choices identified above.
+- Milestone 1 is implemented as a separate operator-only metadata registry; its final independent review is pending.
 - Milestones 2–7 require their own detailed plans before implementation.
-- Chrome/native upload checks, model evaluation, deployment tests, and performance measurements have not been performed by writing these documents.
+- Chrome/native upload checks, model evaluation, deployment tests, and performance measurements remain pending. The acceptance record identifies the metadata/API/process checks that were actually performed.
