@@ -51,5 +51,6 @@ The optional [studio collection-grouping module](../../proposals/2026-10-30-stud
 - The proposal baseline is agreed.
 - Milestone 1 is implemented as a separate operator-only metadata registry. Independent review completed; the initialization recovery finding was corrected and regression-tested, as recorded in the acceptance evidence.
 - Milestone 2 is implemented and reviewed using the owner's selected integrated Node approach; [acceptance evidence](../../manual-testing/2026-10-30-studio-media-intake.md) records the actual 1 GB checks, recovery tests, review fix, and deferred Minor.
+- Milestone 3 has an [import and review metadata design](../specs/2026-10-31-studio-media-import-design.md) ready for owner review after a fresh builder check. It proposes managed workers, safe expansion, retained originals, explicit per-entry outcomes, and revisioned declarations. No milestone-3 product code or dependencies have been added.
 - Milestones 3–7 require their own detailed plans before implementation.
 - Chrome/native upload checks, model evaluation, deployment tests, and performance measurements remain pending. The acceptance record identifies the metadata/API/process checks that were actually performed.
