@@ -1,12 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { temporaryDirectory } from '../../__tests__/fixtures';
 import { openIntakeFiles } from '../intakeFiles';
 
 describe('private intake files', () => {
+  it('retries partial filesystem writes without skipping bytes', async () => {
+    const directory = await temporaryDirectory(); const files = await openIntakeFiles(directory); const id = randomUUID(); await files.create(id);
+    const probe = await open(join(directory, 'probe'), 'w');
+    const prototype = Object.getPrototypeOf(probe) as { write(buffer: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesWritten: number }> };
+    // Preserve the prototype method, then invoke it with the actual handle via call.
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const original = prototype.write; await probe.close();
+    const spy = vi.spyOn(prototype, 'write').mockImplementation(function(this: FileHandle, buffer, offset, length, position) {
+      return original.call(this, buffer, offset, Math.min(length, 2), position);
+    });
+    try {
+      expect(await files.appendAndSync(id, 0, Readable.from([Buffer.from('abcde')]), 5, new AbortController().signal)).toBe(5);
+      expect(await readFile(join(directory, 'intake', id + '.bin'), 'utf8')).toBe('abcde');
+    } finally { spy.mockRestore(); }
+  });
   it('creates private files, streams writes, truncates tails, hashes, and removes durably', async () => {
     const directory = await temporaryDirectory(); const files = await openIntakeFiles(directory); const id = randomUUID();
     await files.create(id);

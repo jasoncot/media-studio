@@ -17,7 +17,7 @@ export interface UploadStatus {
   failureCode: string | null;
   uploadPath: string;
 }
-export interface UploadRecord extends Omit<UploadStatus, 'uploadPath'> { deleteReason: DeleteReason | null }
+export interface UploadRecord extends Omit<UploadStatus, 'uploadPath'> { deleteReason: DeleteReason | null; declaredSha256: string | null }
 export type UploadChange = Partial<Pick<UploadRecord, 'state' | 'committedBytes' | 'actualSha256' | 'failureCode' | 'deleteReason'>>;
 export interface IntakeCapacity { limitBytes: number; reservedBytes: number; availableBytes: number; activeUploadId: string | null }
 export interface UploadJournal {
@@ -46,7 +46,9 @@ export interface StudioIntake {
   getUpload(submissionId: string): UploadStatus | null;
   getResumableUpload(uploadId: string): UploadStatus;
   getCapacity(): IntakeCapacity;
+  append(uploadId: string, offset: number, source: Readable, signal: AbortSignal): Promise<number>;
   cancel(submissionId: string): Promise<void>;
   expire(): Promise<void>;
   close(): Promise<void>;
 }
+export interface UploadVerifier { wake(): void; close(): Promise<void> }

@@ -6,6 +6,8 @@ import { openIntakeFiles } from './intakeFiles';
 import { FREE_HEADROOM_BYTES } from './intakeTypes';
 import type { DeleteReason, StudioIntake, UploadRecord, UploadStatus, WithUploadGuard } from './intakeTypes';
 import { createUploadJournal } from './uploadJournal';
+import { appendUpload } from './uploadTransfer';
+import { createUploadVerifier } from './uploadVerification';
 
 function status(row: UploadRecord): UploadStatus {
   return { id: row.id, submissionId: row.submissionId, state: row.state, declaredBytes: row.declaredBytes, committedBytes: row.committedBytes,
@@ -18,12 +20,13 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
   const files = await openIntakeFiles(config.dataDirectory);
   const busy = new Set<string>(); const pending = new Set<Promise<unknown>>();
   let closed = false; let closing: Promise<void> | undefined;
+  const shutdown = new AbortController();
   const withUploadGuard: WithUploadGuard = async (id, work) => {
     if (closed) throw new StudioError(503, 'service_closing');
     if (busy.has(id)) throw new StudioError(409, 'upload_busy');
     busy.add(id);
     const operation = (async () => work())(); pending.add(operation);
-    try { return await operation; } finally { pending.delete(operation); busy.delete(id); }
+    try { return await operation; } finally { pending.delete(operation); busy.delete(id); if (!closed) verifier?.wake(); }
   };
   const requireSubmission = (id: string): void => {
     requireUuid(id, 'invalid_submission_id');
@@ -71,7 +74,8 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
       catch (error) { if (!(error instanceof StudioError) || !['upload_busy', 'intake_storage_unavailable'].includes(error.code)) throw error; }
     }
   };
-  const timer = setInterval(() => { void expire().catch(() => { /* Persisted deletion intents retry on the next sweep. */ }); }, 60_000); timer.unref();
+  const verifier = createUploadVerifier({ journal, files, withUploadGuard }); verifier.wake();
+  const timer = setInterval(() => { void expire().catch(() => { /* Persisted deletion intents retry on the next sweep. */ }).then(() => verifier?.wake()); }, 60_000); timer.unref();
   return {
     async ensureUpload(submissionId): Promise<{ upload: UploadStatus; replayed: boolean }> {
       requireSubmission(submissionId);
@@ -101,11 +105,14 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
       return status(row);
     },
     getCapacity: () => journal.capacity(config.intakeQuotaBytes),
+    async append(id, offset, source, signal): Promise<number> {
+      return withUploadGuard(id, () => appendUpload({ journal, files, now, signal: AbortSignal.any([signal, shutdown.signal]) }, id, offset, source));
+    },
     async cancel(submissionId): Promise<void> {
       requireSubmission(submissionId); const row = journal.getForSubmission(submissionId);
       if (row) await withUploadGuard(row.id, () => deleteUpload(journal.get(row.id)!, 'cancelled'));
     },
     expire,
-    close(): Promise<void> { closing ??= (async () => { closed = true; clearInterval(timer); await Promise.allSettled([...pending]); })(); return closing; },
+    close(): Promise<void> { closing ??= (async () => { closed = true; clearInterval(timer); shutdown.abort(); await verifier?.close(); await Promise.allSettled([...pending]); })(); return closing; },
   };
 }

@@ -13,13 +13,15 @@ function record(row: Record<string, SQLOutputValue>): UploadRecord {
     actualSha256: row.actual_sha256 === null ? null : String(row.actual_sha256),
     failureCode: row.failure_code === null ? null : String(row.failure_code),
     deleteReason: row.delete_reason as UploadRecord['deleteReason'],
+    declaredSha256: row.declared_sha256 === null ? null : String(row.declared_sha256),
   };
 }
 
 export function createUploadJournal(db: StudioDatabase, now: () => number): UploadJournal {
   const c = db.connection;
+  const select = 'SELECT u.*,s.declared_sha256 FROM studio_uploads u JOIN submissions s ON s.id=u.submission_id';
   const find = (column: 'id' | 'submission_id', id: string): UploadRecord | null => {
-    const row = c.prepare(`SELECT * FROM studio_uploads WHERE ${column}=?`).get(id);
+    const row = c.prepare(`${select} WHERE u.${column}=?`).get(id);
     return row ? record(row) : null;
   };
   const capacity = (limitBytes: number): IntakeCapacity => {
@@ -31,7 +33,7 @@ export function createUploadJournal(db: StudioDatabase, now: () => number): Uplo
   return {
     get: id => find('id', id),
     getForSubmission: id => find('submission_id', id),
-    list: () => c.prepare('SELECT * FROM studio_uploads ORDER BY created_at,id').all().map(record),
+    list: () => c.prepare(`${select} ORDER BY u.created_at,u.id`).all().map(record),
     capacity,
     reserve(submissionId, quotaBytes): { record: UploadRecord; replayed: boolean } {
       return db.transaction(() => {

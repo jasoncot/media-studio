@@ -58,7 +58,9 @@ export async function openIntakeFiles(dataDirectory: string): Promise<IntakeFile
       const onError = (): void => { /* The async iterator consumes this stream error. */ };
       source.on('error', onError); signal.addEventListener('abort', onAbort, { once: true });
       try {
+        signal.throwIfAborted();
         if ((await file.stat()).size !== offset) throw new Error('upload_file_size_mismatch');
+        signal.throwIfAborted();
         let written = 0;
         for await (const value of source as AsyncIterable<unknown>) {
           signal.throwIfAborted();
