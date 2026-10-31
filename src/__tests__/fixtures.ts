@@ -25,7 +25,7 @@ export async function workspaceFixture(): Promise<{
   reopen: () => Promise<StudioDatabase>;
 }> {
   const directory = await temporaryDirectory();
-  const config: StudioConfig = { studioId, dataDirectory: directory, adminSecret: testSecret, host: '127.0.0.1', port: 0 };
+  const config: StudioConfig = { studioId, dataDirectory: directory, adminSecret: testSecret, host: '127.0.0.1', port: 0, intakeQuotaBytes: 10_737_418_240 };
   let current = await openStudioDatabase(config);
   cleanups.push(() => current.close());
   return {

@@ -38,7 +38,7 @@ This deliberately small slice establishes studio identity, photographer attribut
 
 ## Follow-on planning boundaries
 
-For milestone 2, evaluate the proposed tusd deployment against the Node alternative only before writing that milestone's detailed plan; do not add either dependency in milestone 1. Require an explicit upload ceiling and authenticated request handling. Tusd's defaults allow unbounded upload sizes and direct downloads, so a private integration must configure these rather than inherit them. [Official tusd configuration](https://tus.github.io/tusd/getting-started/configuration/)
+For milestone 2, the owner selected resumable intake inside the existing Node service after comparing it with a separate tusd deployment. The [resumable intake plan](2026-10-30-studio-media-intake.md) uses authenticated tus core requests with a SQLite offset journal, disk reservations, and a distinct `bytes_verified` state. The plan is ready for review; intake is not implemented yet. ZIP inspection and extraction remain milestone 3.
 
 Milestone 3 must keep contributed original-image limits separate from the catalog's 8 MiB capture limit. Keep entry content-addressing separate from submission provenance, profile declarations, permission grants, and scene baseline designation.
 
@@ -50,5 +50,6 @@ The optional [studio collection-grouping module](../../proposals/2026-10-30-stud
 
 - The proposal baseline is agreed.
 - Milestone 1 is implemented as a separate operator-only metadata registry. Independent review completed; the initialization recovery finding was corrected and regression-tested, as recorded in the acceptance evidence.
-- Milestones 2–7 require their own detailed plans before implementation.
+- Milestone 2 has a [detailed intake plan](2026-10-30-studio-media-intake.md) ready for review, using the owner's selected integrated Node approach. It has not been implemented.
+- Milestones 3–7 require their own detailed plans before implementation.
 - Chrome/native upload checks, model evaluation, deployment tests, and performance measurements remain pending. The acceptance record identifies the metadata/API/process checks that were actually performed.

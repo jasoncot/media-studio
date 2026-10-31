@@ -23,6 +23,21 @@ CREATE TABLE submission_idempotency(
   digest TEXT NOT NULL,
   submission_id TEXT NOT NULL REFERENCES submissions(id)
 );
+` }, { version: 3, sql: `
+ALTER TABLE submissions DROP COLUMN state;
+CREATE TABLE studio_uploads(
+  id TEXT PRIMARY KEY,
+  submission_id TEXT NOT NULL UNIQUE REFERENCES submissions(id),
+  state TEXT NOT NULL CHECK(state IN ('allocating','uploading','verifying','bytes_verified','rejected','failed','deleting','cancelled','expired')),
+  declared_bytes INTEGER NOT NULL CHECK(declared_bytes BETWEEN 1 AND 1000000000),
+  committed_bytes INTEGER NOT NULL CHECK(committed_bytes BETWEEN 0 AND declared_bytes),
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  actual_sha256 TEXT,
+  failure_code TEXT,
+  delete_reason TEXT CHECK(delete_reason IN ('cancelled','expired'))
+);
+CREATE UNIQUE INDEX studio_single_active_upload ON studio_uploads((1)) WHERE state IN ('allocating','uploading','verifying');
 ` }];
 
 export function applyStudioMigrations(connection: DatabaseSync, steps: readonly StudioMigration[] = studioMigrations): void {

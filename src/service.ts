@@ -12,6 +12,7 @@ export async function startStudioService(input: StudioConfig): Promise<StudioSer
     STUDIO_MEDIA_STUDIO_ID: input.studioId, STUDIO_MEDIA_DATA_DIRECTORY: input.dataDirectory,
     STUDIO_MEDIA_ADMIN_SECRET: input.adminSecret, STUDIO_MEDIA_BIND_HOST: input.host,
     STUDIO_MEDIA_PORT: String(input.port),
+    STUDIO_MEDIA_INTAKE_QUOTA_BYTES: String(input.intakeQuotaBytes),
   });
   const database = await openStudioDatabase(config);
   let application: StudioApplication | undefined;

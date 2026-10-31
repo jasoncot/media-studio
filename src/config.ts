@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { INTAKE_QUOTA_BYTES } from './intake/intakeTypes';
 
 export interface StudioConfig {
   studioId: string;
@@ -6,6 +7,7 @@ export interface StudioConfig {
   adminSecret: string;
   host: string;
   port: number;
+  intakeQuotaBytes: number;
 }
 
 export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
@@ -22,5 +24,8 @@ export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
   const portValue = env.STUDIO_MEDIA_PORT ?? '8792';
   const port = Number(portValue);
   if (!/^\d+$/.test(portValue) || !Number.isInteger(port) || port < 0 || port > 65535) throw new Error('invalid_port');
-  return { studioId, dataDirectory, adminSecret, host, port };
+  const quotaValue = env.STUDIO_MEDIA_INTAKE_QUOTA_BYTES ?? String(INTAKE_QUOTA_BYTES);
+  const intakeQuotaBytes = Number(quotaValue);
+  if (!/^\d+$/.test(quotaValue) || !Number.isSafeInteger(intakeQuotaBytes) || intakeQuotaBytes < 1_000_000_000) throw new Error('invalid_intake_quota');
+  return { studioId, dataDirectory, adminSecret, host, port, intakeQuotaBytes };
 }

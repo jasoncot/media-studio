@@ -8,6 +8,13 @@ const validEnvironment = {
 };
 
 describe('studio configuration', () => {
+  it('defaults the intake budget and accepts an exact decimal override', () => {
+    expect(parseStudioConfig(validEnvironment).intakeQuotaBytes).toBe(10_737_418_240);
+    expect(parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_INTAKE_QUOTA_BYTES: '1000000000' }).intakeQuotaBytes).toBe(1_000_000_000);
+  });
+  it.each(['0', '999999999', '1.5', '-1', '1e10', '9007199254740992', ''])('rejects invalid intake budget %s', value => {
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_INTAKE_QUOTA_BYTES: value })).toThrow('invalid_intake_quota');
+  });
   it('requires a canonical studio UUID before starting', () => {
     expect(() => parseStudioConfig({})).toThrow('studio_id_required');
     for (const value of ['not-a-uuid', '10000000-0000-4000-8000-00000000000Z', '10000000-0000-4000-8000-00000000000A']) {

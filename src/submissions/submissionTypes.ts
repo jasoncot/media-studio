@@ -16,7 +16,7 @@ export interface Submission {
   declaredBytes: number;
   declaredSha256: string | null;
   sourceKind: 'studio_contribution';
-  state: 'awaiting_upload';
+  state: 'awaiting_upload' | UploadState;
   createdAt: number;
 }
 export interface StudioRegistry {
@@ -26,3 +26,5 @@ export interface StudioRegistry {
   getSubmission(id: string): Submission | null;
   listSubmissions(after: number, limit: number): { items: Submission[]; nextAfter: number | null };
 }
+import type { UploadState } from '../intake/intakeTypes';
+

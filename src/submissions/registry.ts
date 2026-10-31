@@ -11,14 +11,15 @@ function readSubmission(row: Record<string, SQLOutputValue>): Submission {
     photographerId: String(row.photographer_id), name: String(row.name),
     declaredBytes: Number(row.declared_bytes),
     declaredSha256: row.declared_sha256 === null ? null : String(row.declared_sha256),
-    sourceKind: 'studio_contribution', state: 'awaiting_upload', createdAt: Number(row.created_at),
+    sourceKind: 'studio_contribution', state: row.upload_state === null ? 'awaiting_upload' : row.upload_state as Submission['state'], createdAt: Number(row.created_at),
   };
 }
 
 export function createStudioRegistry(db: StudioDatabase, now: () => number): StudioRegistry {
   const connection = db.connection;
+  const select = 'SELECT s.*,u.state AS upload_state FROM submissions s LEFT JOIN studio_uploads u ON u.submission_id=s.id';
   const getSubmission = (id: string): Submission | null => {
-    const row = connection.prepare('SELECT * FROM submissions WHERE id=?').get(id);
+    const row = connection.prepare(`${select} WHERE s.id=?`).get(id);
     return row ? readSubmission(row) : null;
   };
   return {
@@ -47,8 +48,8 @@ export function createStudioRegistry(db: StudioDatabase, now: () => number): Stu
         if (!connection.prepare('SELECT 1 FROM projects WHERE id=?').get(input.projectId)) throw new StudioError(404, 'project_not_found');
         if (!connection.prepare('SELECT 1 FROM photographers WHERE id=?').get(input.photographerId)) throw new StudioError(404, 'photographer_not_found');
         const id = randomUUID();
-        connection.prepare(`INSERT INTO submissions(id,project_id,photographer_id,name,declared_bytes,declared_sha256,source_kind,state,created_at)
-          VALUES(?,?,?,?,?,?,'studio_contribution','awaiting_upload',?)`)
+        connection.prepare(`INSERT INTO submissions(id,project_id,photographer_id,name,declared_bytes,declared_sha256,source_kind,created_at)
+          VALUES(?,?,?,?,?,?,'studio_contribution',?)`)
           .run(id, input.projectId, input.photographerId, input.name, input.declaredBytes, input.declaredSha256 ?? null, now());
         connection.prepare('INSERT INTO submission_idempotency VALUES(?,?,?)').run(key, digest, id);
         const submission = getSubmission(id);
@@ -59,7 +60,7 @@ export function createStudioRegistry(db: StudioDatabase, now: () => number): Stu
     getSubmission,
     listSubmissions(after, limit): { items: Submission[]; nextAfter: number | null } {
       if (!Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new StudioError(400, 'invalid_pagination');
-      const items = connection.prepare('SELECT * FROM submissions WHERE seq>? ORDER BY seq LIMIT ?').all(after, limit).map(readSubmission);
+      const items = connection.prepare(`${select} WHERE s.seq>? ORDER BY s.seq LIMIT ?`).all(after, limit).map(readSubmission);
       return { items, nextAfter: items.length === limit ? items[items.length - 1].seq : null };
     },
   };
