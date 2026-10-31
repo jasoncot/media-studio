@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
+import { symlink } from 'node:fs/promises';
 import { startStudioService } from '../service';
 import type { StudioService } from '../service';
 import { openStudioDatabase } from '../storage/database';
@@ -19,6 +20,7 @@ afterEach(async () => {
 async function launch(directory: string, overrides: NodeJS.ProcessEnv = {}) {
   const outputDirectory = await temporaryDirectory();
   const entry = join(outputDirectory, 'main.mjs');
+  await symlink(resolve('node_modules'), join(outputDirectory, 'node_modules'), 'dir');
   await build({ entryPoints: [resolve('src/main.ts')], outfile: entry, bundle: true, platform: 'node', format: 'esm', target: 'node24', packages: 'external' });
   const child = spawn(process.execPath, [entry], {
     env: {

@@ -4,6 +4,8 @@ import { createStudioApplication } from './http/app';
 import type { StudioApplication } from './http/app';
 import { openStudioDatabase } from './storage/database';
 import { createStudioRegistry } from './submissions/registry';
+import { openStudioIntake } from './intake/intakeService';
+import type { StudioIntake } from './intake/intakeTypes';
 
 export interface StudioService { address: URL; close(): Promise<void> }
 
@@ -16,21 +18,23 @@ export async function startStudioService(input: StudioConfig): Promise<StudioSer
   });
   const database = await openStudioDatabase(config);
   let application: StudioApplication | undefined;
+  let intake: StudioIntake | undefined;
   try {
     const registry = createStudioRegistry(database, Date.now);
-    application = createStudioApplication({ config, registry });
+    intake = await openStudioIntake({ config, db: database, now: Date.now });
+    application = createStudioApplication({ config, registry, intake });
     const app = application;
     const address = await app.listen();
     let closing: Promise<void> | undefined;
     return {
       address,
       close(): Promise<void> {
-        closing ??= (async () => { try { await app.close(); } finally { await database.close(); } })();
+        closing ??= (async () => { try { await app.close(); } finally { try { await intake?.close(); } finally { await database.close(); } } })();
         return closing;
       },
     };
   } catch (error) {
-    try { await application?.close(); } finally { await database.close(); }
+    try { await application?.close(); } finally { try { await intake?.close(); } finally { await database.close(); } }
     throw error;
   }
 }

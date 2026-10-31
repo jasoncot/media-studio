@@ -6,6 +6,8 @@ import type { StudioRegistry } from '../submissions/submissionTypes';
 import { parseCreateSubmission, parseDisplayName } from '../submissions/validation';
 import { requireStudioOperator } from './auth';
 import { readStudioJson } from './body';
+import { createUploadRoutes } from './uploadRoutes';
+import type { StudioIntake } from '../intake/intakeTypes';
 
 export interface StudioApplication {
   listen(): Promise<URL>;
@@ -25,8 +27,9 @@ function nameBody(value: unknown): string {
   return parseDisplayName(value.name);
 }
 
-export function createStudioApplication(deps: { config: StudioConfig; registry: StudioRegistry }): StudioApplication {
+export function createStudioApplication(deps: { config: StudioConfig; registry: StudioRegistry; intake: StudioIntake }): StudioApplication {
   const { config, registry } = deps;
+  const uploads = createUploadRoutes(deps.intake);
   const active = new Set<AbortController>();
   const pending = new Set<Promise<void>>();
   let address: URL | null = null; let closed = false; let closing: Promise<void> | undefined;
@@ -36,6 +39,7 @@ export function createStudioApplication(deps: { config: StudioConfig; registry: 
     const method = request.method ?? 'GET'; const path = url.pathname;
     if (method === 'GET' && (path === '/healthz' || path === '/readyz')) { json(response, 200, { status: 'ok' }); return; }
     requireStudioOperator(request, config.adminSecret);
+    if (await uploads.handle(request, response, signal)) return;
     if (method === 'GET' && path === '/api/v1/submissions') {
       const after = Number(url.searchParams.get('after') ?? '0');
       const limit = Number(url.searchParams.get('limit') ?? '100');
@@ -68,7 +72,7 @@ export function createStudioApplication(deps: { config: StudioConfig; registry: 
     }).finally(() => { active.delete(controller); pending.delete(operation); });
     pending.add(operation);
   });
-  server.headersTimeout = 10000; server.requestTimeout = 10000; server.maxConnections = 64;
+  server.headersTimeout = 10000; server.requestTimeout = 120000; server.maxConnections = 64;
   return {
     async listen(): Promise<URL> {
       if (address || closed) throw new Error('application_already_started');

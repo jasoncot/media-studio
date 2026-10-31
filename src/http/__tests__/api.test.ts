@@ -7,7 +7,8 @@ import { createStudioApplication } from '../app';
 import type { StudioApplication } from '../app';
 import { createStudioRegistry } from '../../submissions/registry';
 import type { Photographer, StudioProject, Submission } from '../../submissions/submissionTypes';
-import { otherStudioId, testSecret, workspaceFixture } from '../../__tests__/fixtures';
+import { otherStudioId, registerCleanup, testSecret, workspaceFixture } from '../../__tests__/fixtures';
+import { openStudioIntake } from '../../intake/intakeService';
 
 const applications: StudioApplication[] = [];
 afterEach(async () => { for (const app of applications.splice(0).reverse()) await app.close(); });
@@ -15,7 +16,9 @@ afterEach(async () => { for (const app of applications.splice(0).reverse()) awai
 async function httpFixture() {
   const f = await workspaceFixture();
   const registry = createStudioRegistry(f.db, () => 1790000000000);
-  const app = createStudioApplication({ config: f.config, registry });
+  const intake = await openStudioIntake({ config: f.config, db: f.db, now: Date.now });
+  registerCleanup(() => intake.close());
+  const app = createStudioApplication({ config: f.config, registry, intake });
   applications.push(app);
   const address = await app.listen();
   const project = registry.createProject('Project');
@@ -107,12 +110,12 @@ describe('operator registry API', () => {
     expect(status).toBe(413);
     expect(f.registry.listSubmissions(0, 100).items).toEqual([]);
   });
-  it('does not expose archive or catalog-ingest routes and keeps path-looking labels as metadata', async () => {
+  it('requires registered upload allocation, omits catalog ingestion, and keeps labels as metadata', async () => {
     const f = await httpFixture();
-    expect((await f.post('/api/v1/uploads', {})).status).toBe(404);
+    expect((await f.post('/api/v1/uploads', {})).status).toBe(405);
     expect((await f.post('/api/v1/ingest/observations', {})).status).toBe(404);
     expect((await f.post('/api/v1/submissions', { ...f.input, name: '../../escape.zip' })).status).toBe(201);
-    expect(await readdir(f.directory)).toEqual(['db']);
+    expect((await readdir(f.directory)).sort()).toEqual(['db', 'intake']);
   });
   it('expires an incomplete body without creating a submission', async () => {
     const f = await httpFixture();

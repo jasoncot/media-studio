@@ -74,4 +74,14 @@ describe('durable append', () => {
     await service.close(); expect(await settled).toBeInstanceOf(Error);
     expect(f.journal.get(upload.id)).toMatchObject({ state: 'uploading', committedBytes: 0 });
   });
+  it('also aborts an idle replay at a verified resource during shutdown', async () => {
+    const f = await intakeFixture(); const service = await f.open(); const { upload } = await service.ensureUpload(f.submission.id);
+    await service.append(upload.id, 0, bytes('abc'), new AbortController().signal);
+    await vi.waitFor(() => expect(service.getUpload(f.submission.id)?.state).toBe('bytes_verified'));
+    const source = new PassThrough(); const pending = service.append(upload.id, 3, source, new AbortController().signal).catch((error: unknown) => error);
+    try {
+      const closed = await Promise.race([service.close().then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 100))]);
+      expect(closed).toBe(true);
+    } finally { source.destroy(); await pending; await service.close(); }
+  });
 });

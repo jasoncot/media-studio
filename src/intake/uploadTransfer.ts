@@ -10,10 +10,15 @@ export async function appendUpload(deps: { journal: UploadJournal; files: Intake
   if (['cancelled', 'expired'].includes(row.state) || (row.state === 'uploading' && row.expiresAt <= now())) throw new StudioError(410, 'upload_gone');
   if (!Number.isSafeInteger(offset) || offset < 0 || offset !== row.committedBytes) throw new StudioError(409, 'upload_offset_conflict');
   if (['verifying', 'bytes_verified'].includes(row.state) && offset === row.declaredBytes) {
-    for await (const chunk of source as AsyncIterable<unknown>) {
-      if (!(chunk instanceof Uint8Array) || chunk.byteLength) throw new StudioError(409, 'upload_not_writable');
-    }
-    signal.throwIfAborted(); return offset;
+    const abort = (): void => { source.destroy(new StudioError(408, 'upload_aborted')); };
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      signal.throwIfAborted();
+      for await (const chunk of source as AsyncIterable<unknown>) {
+        if (!(chunk instanceof Uint8Array) || chunk.byteLength) throw new StudioError(409, 'upload_not_writable');
+      }
+      signal.throwIfAborted(); return offset;
+    } finally { signal.removeEventListener('abort', abort); }
   }
   if (row.state !== 'uploading') throw new StudioError(409, 'upload_not_writable');
   if (await files.size(id) !== offset) {
