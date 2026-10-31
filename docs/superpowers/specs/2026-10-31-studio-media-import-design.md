@@ -1,6 +1,6 @@
 # Studio media import and review metadata
 
-**Proposed milestone 3 design — 31 October 2026.** This builds on the merged [intake service](../../../studio-media-server/README.md), the approved [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md), and the [delivery roadmap](../plans/2026-10-30-studio-media-roadmap.md). It is a design for review, not implemented functionality.
+**Owner-approved milestone 3 design — 31 October 2026.** This builds on the merged [intake service](../../../studio-media-server/README.md), the approved [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md), and the [delivery roadmap](../plans/2026-10-30-studio-media-roadmap.md). The [detailed implementation plan](../plans/2026-10-31-studio-media-import.md) is ready for review; functionality is not implemented.
 
 ## Intent
 
@@ -17,9 +17,9 @@ The result remains a private, operator-only API pilot. Image detection, crops, m
 | Managed worker processes under the existing Node service | Preserve the API and sole SQLite owner; isolate archive parsing and native image decoding; local durable jobs are sufficient for the pilot | Requires a worker launcher with verified OS resource/isolation controls and a bounded worker protocol |
 | Separate processing service | Independent deployment/scaling and a possible later multi-host queue | Adds another service lifecycle, authentication boundary, and deployment contract before distributed processing is needed |
 
-**Proposed default:** managed workers, consistent with the existing Node coordinator. The owner previously selected integrated Node upload handling; the worker choice was offered separately and remains a proposal until this design is approved. The distinct-service alternative does not change studio isolation or move images to an outside provider.
+**Selected approach:** managed workers, approved with this design and consistent with the existing Node coordinator. The owner previously selected integrated Node upload handling. The distinct-service alternative does not change studio isolation or move images to an outside provider.
 
-**Engineering calls in this draft:** operator APIs first; one active import; staged publication after archive inspection; individual image failures produce a partial report; original-byte deduplication is studio-local; Linux worker containment is required before untrusted parsing/decoding. These are recommendations, not additional owner-supplied requirements.
+**Approved engineering defaults:** operator APIs first; one active import; staged publication after archive inspection; individual image failures produce a partial report; original-byte deduplication is studio-local; Linux worker containment is required before untrusted parsing/decoding. These originated as engineering recommendations.
 
 ## Success and limits
 
@@ -140,4 +140,4 @@ No dependencies, product code, runtime services, or production data are changed 
 
 ## Design check
 
-A fresh builder review identified one planning ambiguity: whether this milestone includes automatic original-image expiry. The retained milestone-7 boundary and the explicit manual pilot policy above resolve it. The owner can change that recommendation during design review. Worker choice remains the managed-process proposal; exact launcher packaging, dependency pins, and implementation interfaces are builder decisions to settle and verify in the detailed plan.
+A fresh builder review identified one planning ambiguity: whether this milestone includes automatic original-image expiry. The retained milestone-7 boundary and the explicit manual pilot policy above resolve it. The owner approved this design, including managed workers and manual original retention. The detailed plan settles launcher packaging, dependency pins, and implementation interfaces; actual containment and processing remain implementation acceptance checks.
