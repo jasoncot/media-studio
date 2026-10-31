@@ -7,7 +7,7 @@ export async function appendUpload(deps: { journal: UploadJournal; files: Intake
   const { journal, files, now, signal } = deps;
   const row = journal.get(id);
   if (!row) throw new StudioError(404, 'upload_not_found');
-  if (['cancelled', 'expired'].includes(row.state) || (row.state === 'uploading' && row.expiresAt <= now())) throw new StudioError(410, 'upload_gone');
+  if (['cancelled', 'expired', 'retired'].includes(row.state) || (row.state === 'uploading' && row.expiresAt <= now())) throw new StudioError(410, 'upload_gone');
   if (!Number.isSafeInteger(offset) || offset < 0 || offset !== row.committedBytes) throw new StudioError(409, 'upload_offset_conflict');
   if (['verifying', 'bytes_verified'].includes(row.state) && offset === row.declaredBytes) {
     const abort = (): void => { source.destroy(new StudioError(408, 'upload_aborted')); };

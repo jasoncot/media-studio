@@ -25,7 +25,7 @@ export function createUploadJournal(db: StudioDatabase, now: () => number): Uplo
     return row ? record(row) : null;
   };
   const capacity = (limitBytes: number): IntakeCapacity => {
-    const reservedBytes = Number(c.prepare("SELECT COALESCE(SUM(declared_bytes),0) AS bytes FROM studio_uploads WHERE state NOT IN ('cancelled','expired')").get()?.bytes);
+    const reservedBytes = Number(c.prepare("SELECT COALESCE(SUM(declared_bytes),0) AS bytes FROM studio_uploads WHERE state NOT IN ('cancelled','expired','retired')").get()?.bytes);
     if (!Number.isSafeInteger(limitBytes) || !Number.isSafeInteger(reservedBytes) || reservedBytes > limitBytes) throw new Error('intake_quota_below_reserved');
     const active = c.prepare("SELECT id FROM studio_uploads WHERE state IN ('allocating','uploading','verifying')").get();
     return { limitBytes, reservedBytes, availableBytes: limitBytes - reservedBytes, activeUploadId: active ? String(active.id) : null };

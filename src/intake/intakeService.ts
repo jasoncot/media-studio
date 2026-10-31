@@ -2,6 +2,7 @@ import type { StudioConfig } from '../config';
 import { StudioError } from '../errors';
 import type { StudioDatabase } from '../storage/storageTypes';
 import { requireUuid } from '../submissions/validation';
+import { createUploadGuard } from './uploadGuard';
 import { openIntakeFiles } from './intakeFiles';
 import { FREE_HEADROOM_BYTES } from './intakeTypes';
 import type { DeleteReason, StudioIntake, UploadRecord, UploadStatus, WithUploadGuard } from './intakeTypes';
@@ -14,26 +15,25 @@ function status(row: UploadRecord): UploadStatus {
     createdAt: row.createdAt, expiresAt: row.expiresAt, actualSha256: row.actualSha256, failureCode: row.failureCode, uploadPath: '/api/v1/uploads/' + row.id };
 }
 
-export async function openStudioIntake(deps: { config: StudioConfig; db: StudioDatabase; now: () => number }): Promise<StudioIntake> {
+export async function openStudioIntake(deps: { config: StudioConfig; db: StudioDatabase; now: () => number; uploadGuard?: WithUploadGuard }): Promise<StudioIntake> {
   const { config, db, now } = deps;
   const journal = createUploadJournal(db, now); journal.capacity(config.intakeQuotaBytes);
   const files = await openIntakeFiles(config.dataDirectory);
-  const busy = new Set<string>(); const pending = new Set<Promise<unknown>>();
+  const guard = deps.uploadGuard ?? createUploadGuard(); const pending = new Set<Promise<unknown>>();
   let closed = false; let closing: Promise<void> | undefined;
   const shutdown = new AbortController();
   const withUploadGuard: WithUploadGuard = async (id, work) => {
     if (closed) throw new StudioError(503, 'service_closing');
-    if (busy.has(id)) throw new StudioError(409, 'upload_busy');
-    busy.add(id);
-    const operation = (async () => work())(); pending.add(operation);
-    try { return await operation; } finally { pending.delete(operation); busy.delete(id); if (!closed) verifier?.wake(); }
+    const operation = guard(id, work); pending.add(operation);
+    try { return await operation; } finally { pending.delete(operation); if (!closed) verifier?.wake(); }
   };
   const requireSubmission = (id: string): void => {
     requireUuid(id, 'invalid_submission_id');
     if (!db.connection.prepare('SELECT 1 FROM submissions WHERE id=?').get(id)) throw new StudioError(404, 'submission_not_found');
   };
   const deleteUpload = async (row: UploadRecord, reason: DeleteReason): Promise<void> => {
-    if (row.state === 'cancelled' || row.state === 'expired') return;
+    if (row.state === 'cancelled' || row.state === 'expired' || row.state === 'retired') return;
+    if (db.connection.prepare('SELECT 1 FROM archive_leases WHERE upload_id=?').get(row.id)) throw new StudioError(409, 'archive_in_use');
     const deleting = journal.transition(row.id, [row.state], { state: 'deleting', deleteReason: row.deleteReason ?? reason });
     try { await files.removeAndSync(row.id); }
     catch {
@@ -55,12 +55,12 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
   for (const id of await files.listIds()) {
     const row = journal.get(id);
     if (!row) throw new Error('unknown_intake_file');
-    if (row.state === 'cancelled' || row.state === 'expired') throw new Error('deleted_upload_has_bytes');
+    if (row.state === 'cancelled' || row.state === 'expired' || row.state === 'retired') throw new Error('deleted_upload_has_bytes');
   }
   for (const row of journal.list()) {
     if (row.state === 'deleting' || expired(row)) { await deleteUpload(row, row.deleteReason ?? 'expired'); continue; }
     if (row.state === 'allocating') { await allocate(row); continue; }
-    if (row.state === 'cancelled' || row.state === 'expired' || row.state === 'failed' || row.state === 'rejected') continue;
+    if (row.state === 'cancelled' || row.state === 'expired' || row.state === 'retired' || row.state === 'failed' || row.state === 'rejected') continue;
     const size = await files.size(row.id);
     if (size === null || size < row.committedBytes || (row.state !== 'uploading' && size !== row.declaredBytes)) {
       journal.transition(row.id, [row.state], { state: 'failed', failureCode: 'stored_bytes_missing_or_changed' });
@@ -76,7 +76,7 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
           if (current && (current.state === 'deleting' || expired(current))) await deleteUpload(current, current.deleteReason ?? 'expired');
         });
       }
-      catch (error) { if (!(error instanceof StudioError) || !['upload_busy', 'intake_storage_unavailable'].includes(error.code)) throw error; }
+      catch (error) { if (!(error instanceof StudioError) || !['upload_busy', 'archive_in_use', 'intake_storage_unavailable'].includes(error.code)) throw error; }
     }
   };
   const verifier = createUploadVerifier({ journal, files, withUploadGuard }); verifier.wake();
@@ -92,7 +92,7 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
         if (capacity.activeUploadId) throw new StudioError(409, 'studio_upload_active');
         const bytes = Number(db.connection.prepare('SELECT declared_bytes FROM submissions WHERE id=?').get(submissionId)?.declared_bytes);
         if (bytes > capacity.availableBytes) throw new StudioError(507, 'intake_quota_exceeded');
-        const unwritten = journal.list().filter(row => !['cancelled', 'expired'].includes(row.state)).reduce((sum, row) => sum + BigInt(row.declaredBytes - row.committedBytes), 0n);
+        const unwritten = journal.list().filter(row => !['cancelled', 'expired', 'retired'].includes(row.state)).reduce((sum, row) => sum + BigInt(row.declaredBytes - row.committedBytes), 0n);
         if (await files.freeBytes() < BigInt(bytes) + unwritten + BigInt(FREE_HEADROOM_BYTES)) throw new StudioError(507, 'intake_storage_unavailable');
         if (closed) throw new StudioError(503, 'service_closing');
         const result = journal.reserve(submissionId, config.intakeQuotaBytes);
@@ -107,7 +107,7 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
     getResumableUpload(id): UploadStatus {
       requireUuid(id, 'invalid_upload_id'); const row = journal.get(id);
       if (!row) throw new StudioError(404, 'upload_not_found');
-      if (row.state === 'cancelled' || row.state === 'expired' || expired(row)) throw new StudioError(410, 'upload_gone');
+      if (row.state === 'cancelled' || row.state === 'expired' || row.state === 'retired' || expired(row)) throw new StudioError(410, 'upload_gone');
       if (!['uploading', 'verifying', 'bytes_verified'].includes(row.state)) throw new StudioError(409, 'upload_not_writable');
       return status(row);
     },
@@ -118,6 +118,14 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
     async cancel(submissionId): Promise<void> {
       requireSubmission(submissionId); const row = journal.getForSubmission(submissionId);
       if (row) await withUploadGuard(row.id, () => deleteUpload(journal.get(row.id)!, 'cancelled'));
+    },
+    async retire(submissionId): Promise<void> {
+      requireSubmission(submissionId); const row = journal.getForSubmission(submissionId);
+      if (row) await withUploadGuard(row.id, async () => {
+        const current = journal.get(row.id)!;
+        if (current.state !== 'bytes_verified' && current.state !== 'retired' && !(current.state === 'deleting' && current.deleteReason === 'retired')) throw new StudioError(409, 'upload_not_retirable');
+        await deleteUpload(current, 'retired');
+      });
     },
     expire,
     close(): Promise<void> { closing ??= (async () => { closed = true; clearInterval(timer); shutdown.abort(); await verifier?.close(); await Promise.allSettled([...pending]); })(); return closing; },

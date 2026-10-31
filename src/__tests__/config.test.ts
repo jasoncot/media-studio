@@ -8,6 +8,11 @@ const validEnvironment = {
 };
 
 describe('studio configuration', () => {
+  it('bounds original storage and requires an absolute worker runtime', () => {
+    expect(parseStudioConfig(validEnvironment)).toMatchObject({ originalQuotaBytes: 85_899_345_920 });
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ORIGINAL_QUOTA_BYTES: '67108863' })).toThrow('invalid_original_quota');
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_WORKER_RUNTIME_DIRECTORY: 'relative' })).toThrow('absolute_worker_runtime_required');
+  });
   it('defaults the intake budget and accepts an exact decimal override', () => {
     expect(parseStudioConfig(validEnvironment).intakeQuotaBytes).toBe(10_737_418_240);
     expect(parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_INTAKE_QUOTA_BYTES: '1000000000' }).intakeQuotaBytes).toBe(1_000_000_000);

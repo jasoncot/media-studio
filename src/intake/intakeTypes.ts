@@ -3,8 +3,8 @@ export const UPLOAD_LIFETIME_MS = 604_800_000;
 export const PATCH_BYTES = 4_194_304;
 export const FREE_HEADROOM_BYTES = 1_073_741_824;
 
-export type UploadState = 'allocating' | 'uploading' | 'verifying' | 'bytes_verified' | 'rejected' | 'failed' | 'deleting' | 'cancelled' | 'expired';
-export type DeleteReason = 'cancelled' | 'expired';
+export type UploadState = 'allocating' | 'uploading' | 'verifying' | 'bytes_verified' | 'rejected' | 'failed' | 'deleting' | 'cancelled' | 'expired' | 'retired';
+export type DeleteReason = 'cancelled' | 'expired' | 'retired';
 export interface UploadStatus {
   id: string;
   submissionId: string;
@@ -49,6 +49,7 @@ export interface StudioIntake {
   append(uploadId: string, offset: number, source: Readable, signal: AbortSignal): Promise<number>;
   cancel(submissionId: string): Promise<void>;
   expire(): Promise<void>;
+  retire(submissionId: string): Promise<void>;
   close(): Promise<void>;
 }
 export interface UploadVerifier { wake(): void; close(): Promise<void> }

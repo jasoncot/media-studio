@@ -1,4 +1,6 @@
 import { isAbsolute } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ORIGINAL_QUOTA_BYTES } from './imports/importTypes';
 import { INTAKE_QUOTA_BYTES } from './intake/intakeTypes';
 
 export interface StudioConfig {
@@ -8,6 +10,8 @@ export interface StudioConfig {
   host: string;
   port: number;
   intakeQuotaBytes: number;
+  originalQuotaBytes: number;
+  workerRuntimeDirectory: string;
 }
 
 export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
@@ -27,5 +31,10 @@ export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
   const quotaValue = env.STUDIO_MEDIA_INTAKE_QUOTA_BYTES ?? String(INTAKE_QUOTA_BYTES);
   const intakeQuotaBytes = Number(quotaValue);
   if (!/^\d+$/.test(quotaValue) || !Number.isSafeInteger(intakeQuotaBytes) || intakeQuotaBytes < 1_000_000_000) throw new Error('invalid_intake_quota');
-  return { studioId, dataDirectory, adminSecret, host, port, intakeQuotaBytes };
+  const originalValue = env.STUDIO_MEDIA_ORIGINAL_QUOTA_BYTES ?? String(ORIGINAL_QUOTA_BYTES);
+  const originalQuotaBytes = Number(originalValue);
+  if (!/^\d+$/.test(originalValue) || !Number.isSafeInteger(originalQuotaBytes) || originalQuotaBytes < 67_108_864) throw new Error('invalid_original_quota');
+  const workerRuntimeDirectory = env.STUDIO_MEDIA_WORKER_RUNTIME_DIRECTORY ?? fileURLToPath(new URL('../dist/workers', import.meta.url));
+  if (!isAbsolute(workerRuntimeDirectory)) throw new Error('absolute_worker_runtime_required');
+  return { studioId, dataDirectory, adminSecret, host, port, intakeQuotaBytes, originalQuotaBytes, workerRuntimeDirectory };
 }

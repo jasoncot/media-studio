@@ -4,6 +4,7 @@ import { createStudioApplication } from './http/app';
 import type { StudioApplication } from './http/app';
 import { openStudioDatabase } from './storage/database';
 import { createStudioRegistry } from './submissions/registry';
+import { createUploadGuard } from './intake/uploadGuard';
 import { openStudioIntake } from './intake/intakeService';
 import type { StudioIntake } from './intake/intakeTypes';
 
@@ -15,13 +16,15 @@ export async function startStudioService(input: StudioConfig): Promise<StudioSer
     STUDIO_MEDIA_ADMIN_SECRET: input.adminSecret, STUDIO_MEDIA_BIND_HOST: input.host,
     STUDIO_MEDIA_PORT: String(input.port),
     STUDIO_MEDIA_INTAKE_QUOTA_BYTES: String(input.intakeQuotaBytes),
+    STUDIO_MEDIA_ORIGINAL_QUOTA_BYTES: String(input.originalQuotaBytes),
+    STUDIO_MEDIA_WORKER_RUNTIME_DIRECTORY: input.workerRuntimeDirectory,
   });
   const database = await openStudioDatabase(config);
   let application: StudioApplication | undefined;
   let intake: StudioIntake | undefined;
   try {
     const registry = createStudioRegistry(database, Date.now);
-    intake = await openStudioIntake({ config, db: database, now: Date.now });
+    intake = await openStudioIntake({ config, db: database, now: Date.now, uploadGuard: createUploadGuard() });
     application = createStudioApplication({ config, registry, intake });
     const app = application;
     const address = await app.listen();

@@ -38,6 +38,33 @@ CREATE TABLE studio_uploads(
   delete_reason TEXT CHECK(delete_reason IN ('cancelled','expired'))
 );
 CREATE UNIQUE INDEX studio_single_active_upload ON studio_uploads((1)) WHERE state IN ('allocating','uploading','verifying');
+` }, { version: 4, sql: `
+CREATE TABLE studio_uploads_v4(
+ id TEXT PRIMARY KEY, submission_id TEXT NOT NULL UNIQUE REFERENCES submissions(id),
+ state TEXT NOT NULL CHECK(state IN ('allocating','uploading','verifying','bytes_verified','rejected','failed','deleting','cancelled','expired','retired')),
+ declared_bytes INTEGER NOT NULL CHECK(declared_bytes BETWEEN 1 AND 1000000000),
+ committed_bytes INTEGER NOT NULL CHECK(committed_bytes BETWEEN 0 AND declared_bytes),
+ created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, actual_sha256 TEXT, failure_code TEXT,
+ delete_reason TEXT CHECK(delete_reason IN ('cancelled','expired','retired'))
+);
+INSERT INTO studio_uploads_v4 SELECT * FROM studio_uploads;
+DROP TABLE studio_uploads;
+ALTER TABLE studio_uploads_v4 RENAME TO studio_uploads;
+CREATE UNIQUE INDEX studio_single_active_upload ON studio_uploads((1)) WHERE state IN ('allocating','uploading','verifying');
+CREATE TABLE import_jobs(
+ id TEXT PRIMARY KEY, upload_id TEXT NOT NULL UNIQUE REFERENCES studio_uploads(id),
+ submission_id TEXT NOT NULL REFERENCES submissions(id), settings_json TEXT NOT NULL, settings_hash TEXT NOT NULL,
+ importer_id TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','hashing','inventory','waiting_capacity','streaming','validating','publishing','interrupted','cancel_requested','completed','completed_with_issues','rejected','cancelled','withdrawn')),
+ active_attempt_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ inventory_complete INTEGER NOT NULL DEFAULT 0, report_revision INTEGER NOT NULL DEFAULT 0,
+ counts_json TEXT NOT NULL, elapsed_ms INTEGER NOT NULL DEFAULT 0 CHECK(elapsed_ms>=0), retry_count INTEGER NOT NULL DEFAULT 0,
+ cleanup_pending INTEGER NOT NULL DEFAULT 0, acknowledged_at INTEGER, retire_at INTEGER, reason_code TEXT
+);
+CREATE TABLE import_requests(key TEXT PRIMARY KEY, operation TEXT NOT NULL, digest TEXT NOT NULL, job_id TEXT REFERENCES import_jobs(id), result_json TEXT);
+CREATE TABLE import_attempts(id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES import_jobs(id), number INTEGER NOT NULL, importer_id TEXT NOT NULL, started_at INTEGER NOT NULL, remaining_ms INTEGER NOT NULL, UNIQUE(job_id,number));
+CREATE TABLE import_entries(id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES import_jobs(id), ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 1 AND 10000), data_json TEXT NOT NULL, UNIQUE(job_id,ordinal));
+CREATE TABLE import_worker_runs(id TEXT PRIMARY KEY, job_id TEXT REFERENCES import_jobs(id), attempt_id TEXT REFERENCES import_attempts(id), studio_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('inventory','archive','decode','probe')), entry_id TEXT REFERENCES import_entries(id), unit_name TEXT NOT NULL UNIQUE, cgroup_path TEXT, state TEXT NOT NULL CHECK(state IN ('prepared','running','stopped')), CHECK((kind='probe' AND job_id IS NULL AND attempt_id IS NULL AND entry_id IS NULL) OR (kind!='probe' AND job_id IS NOT NULL AND attempt_id IS NOT NULL)));
+CREATE TABLE archive_leases(upload_id TEXT NOT NULL REFERENCES studio_uploads(id), job_id TEXT NOT NULL REFERENCES import_jobs(id), PRIMARY KEY(upload_id,job_id));
 ` }];
 
 export function applyStudioMigrations(connection: DatabaseSync, steps: readonly StudioMigration[] = studioMigrations): void {
