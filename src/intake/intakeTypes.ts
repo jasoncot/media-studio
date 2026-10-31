@@ -28,3 +28,25 @@ export interface UploadJournal {
   capacity(limitBytes: number): IntakeCapacity;
   transition(id: string, expected: readonly UploadState[], change: UploadChange): UploadRecord;
 }
+import type { Readable } from 'node:stream';
+
+export interface IntakeFiles {
+  create(id: string): Promise<void>;
+  size(id: string): Promise<number | null>;
+  listIds(): Promise<string[]>;
+  freeBytes(): Promise<bigint>;
+  appendAndSync(id: string, offset: number, source: Readable, maxBytes: number, signal: AbortSignal): Promise<number>;
+  truncateAndSync(id: string, offset: number): Promise<void>;
+  sha256(id: string, signal: AbortSignal): Promise<string>;
+  removeAndSync(id: string): Promise<void>;
+}
+export type WithUploadGuard = <T>(id: string, work: () => Promise<T>) => Promise<T>;
+export interface StudioIntake {
+  ensureUpload(submissionId: string): Promise<{ upload: UploadStatus; replayed: boolean }>;
+  getUpload(submissionId: string): UploadStatus | null;
+  getResumableUpload(uploadId: string): UploadStatus;
+  getCapacity(): IntakeCapacity;
+  cancel(submissionId: string): Promise<void>;
+  expire(): Promise<void>;
+  close(): Promise<void>;
+}

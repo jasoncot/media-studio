@@ -10,6 +10,7 @@ export const studioId = '10000000-0000-4000-8000-000000000001';
 export const otherStudioId = '20000000-0000-4000-8000-000000000002';
 export const testSecret = 'operator-only-studio-test-secret-at-least-32-bytes';
 const cleanups: Array<() => Promise<void>> = [];
+export function registerCleanup(cleanup: () => Promise<void>): void { cleanups.push(cleanup); }
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
