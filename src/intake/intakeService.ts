@@ -70,7 +70,12 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
     if (closed) return;
     for (const row of journal.list()) {
       if (row.state !== 'deleting' && !expired(row)) continue;
-      try { await withUploadGuard(row.id, () => deleteUpload(row, row.deleteReason ?? 'expired')); }
+      try {
+        await withUploadGuard(row.id, async () => {
+          const current = journal.get(row.id);
+          if (current && (current.state === 'deleting' || expired(current))) await deleteUpload(current, current.deleteReason ?? 'expired');
+        });
+      }
       catch (error) { if (!(error instanceof StudioError) || !['upload_busy', 'intake_storage_unavailable'].includes(error.code)) throw error; }
     }
   };

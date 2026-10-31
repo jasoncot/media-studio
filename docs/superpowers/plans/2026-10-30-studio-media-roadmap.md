@@ -2,7 +2,7 @@
 
 **Planning baseline:** the approved [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md), [background similarity addendum](../../proposals/2026-10-30-studio-background-similarity-proposal.md), and [collection-grouping boundary](../../proposals/2026-10-30-studio-collection-grouping-boundary.md).
 
-This roadmap splits the proposal into independently testable milestones. Milestone 1 has a task-by-task implementation plan and an implemented operator-only registry, with [verification evidence](../../manual-testing/2026-10-30-studio-media-foundation.md). Later milestones are not implemented here.
+This roadmap splits the proposal into independently testable milestones. Milestones 1–2 implement the operator-only registry and resumable byte intake, with [foundation evidence](../../manual-testing/2026-10-30-studio-media-foundation.md) and [intake evidence](../../manual-testing/2026-10-30-studio-media-intake.md). Later milestones are not implemented here.
 
 ## Engineering choices for review
 
@@ -19,7 +19,7 @@ The sibling package and operator-only first milestone are implementation choices
 | Milestone | Working deliverable | Evidence required |
 | --- | --- | --- |
 | 1. Workspace and submission registry | A standalone operator API can register projects, photographers, and intended submissions in one studio's durable workspace | Workspace identity cannot be changed by pointing another studio at the volume; registration retries are idempotent; committed metadata survives restart; all metadata routes require authentication |
-| 2. Resumable archive intake | A registered submission can receive a ZIP of at most 1,000,000,000 bytes and reach a verified archive state | Interrupt/resume, restart recovery, duplicate completion handling, one active upload per studio, staging quotas, authenticated access, and no direct archive downloads |
+| 2. Resumable archive intake | A registered submission can receive at most 1,000,000,000 bytes and reach `bytes_verified`, awaiting ZIP inspection | Interrupt/resume, restart recovery, duplicate completion handling, one active upload per studio, staging quotas, authenticated access, and no direct archive downloads |
 | 3. Safe expansion and review metadata | An archive becomes accounted-for entries and retained originals, with folder/manifest assignments, photographer credits, permission references, and explicit baseline roles | Traversal, links, duplicate paths, expansion/pixel/file limits, unsupported files, mixed baseline/source ZIPs, assignment conflicts, and recovery are exercised; no silent entry loss |
 | 4. Detection and crop review | Evaluated face/person detection and segmentation produce reviewable crops and background exclusions | Representative authorized samples measure missed detections, crop acceptance, masking misses, throughput, and peak memory; reviewer edits survive reprocessing |
 | 5. Background comparison | Separate correspondence and style results over approved background regions; optional declared baselines | Same-scene/different-style and different-scene/similar-style cases; little-background abstention; excluded people and mask shapes do not drive results; reference withdrawal clears affected results |
@@ -38,7 +38,7 @@ This deliberately small slice establishes studio identity, photographer attribut
 
 ## Follow-on planning boundaries
 
-For milestone 2, the owner selected resumable intake inside the existing Node service after comparing it with a separate tusd deployment. The [resumable intake plan](2026-10-30-studio-media-intake.md) uses authenticated tus core requests with a SQLite offset journal, disk reservations, and a distinct `bytes_verified` state. The plan is ready for review; intake is not implemented yet. ZIP inspection and extraction remain milestone 3.
+For milestone 2, the owner selected resumable intake inside the existing Node service after comparing it with a separate tusd deployment. The [resumable intake plan](2026-10-30-studio-media-intake.md) implements authenticated tus core requests with a SQLite offset journal, disk reservations, and a distinct `bytes_verified` state. A synthetic maximum-size transfer passed interruption/restart/resume and declared-checksum verification. ZIP inspection and extraction remain milestone 3. Independent branch review is the remaining integration gate.
 
 Milestone 3 must keep contributed original-image limits separate from the catalog's 8 MiB capture limit. Keep entry content-addressing separate from submission provenance, profile declarations, permission grants, and scene baseline designation.
 
@@ -50,6 +50,6 @@ The optional [studio collection-grouping module](../../proposals/2026-10-30-stud
 
 - The proposal baseline is agreed.
 - Milestone 1 is implemented as a separate operator-only metadata registry. Independent review completed; the initialization recovery finding was corrected and regression-tested, as recorded in the acceptance evidence.
-- Milestone 2 has a [detailed intake plan](2026-10-30-studio-media-intake.md) ready for review, using the owner's selected integrated Node approach. It has not been implemented.
+- Milestone 2 is implemented using the owner's selected integrated Node approach; [acceptance evidence](../../manual-testing/2026-10-30-studio-media-intake.md) records the actual 1 GB check and automated recovery tests. Independent branch review is pending before integration.
 - Milestones 3–7 require their own detailed plans before implementation.
 - Chrome/native upload checks, model evaluation, deployment tests, and performance measurements remain pending. The acceptance record identifies the metadata/API/process checks that were actually performed.

@@ -1,13 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
-import { symlink } from 'node:fs/promises';
+import { readFile, symlink } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import { once } from 'node:events';
 import { startStudioService } from '../service';
 import type { StudioService } from '../service';
 import { openStudioDatabase } from '../storage/database';
 import type { Photographer, StudioProject, Submission } from '../submissions/submissionTypes';
+import type { UploadStatus } from '../intake/intakeTypes';
 import { otherStudioId, studioId, temporaryDirectory, testSecret, workspaceFixture } from './fixtures';
 
 const services: StudioService[] = [];
@@ -17,11 +20,27 @@ afterEach(async () => {
   for (const service of services.splice(0).reverse()) await service.close();
 });
 
-async function launch(directory: string, overrides: NodeJS.ProcessEnv = {}) {
+type FaultPoint = 'tail' | 'flushed' | 'committed' | 'verifying';
+
+async function launch(directory: string, overrides: NodeJS.ProcessEnv = {}, fault?: FaultPoint) {
   const outputDirectory = await temporaryDirectory();
   const entry = join(outputDirectory, 'main.mjs');
   await symlink(resolve('node_modules'), join(outputDirectory, 'node_modules'), 'dir');
-  await build({ entryPoints: [resolve('src/main.ts')], outfile: entry, bundle: true, platform: 'node', format: 'esm', target: 'node24', packages: 'external' });
+  await build({ entryPoints: [resolve('src/main.ts')], outfile: entry, bundle: true, platform: 'node', format: 'esm', target: 'node24', packages: 'external', plugins: fault ? [{
+    name: 'test-crash-barrier',
+    setup(builder) {
+      const filter = fault === 'tail' ? /intakeFiles\.ts$/ : fault === 'verifying' ? /uploadVerification\.ts$/ : /uploadTransfer\.ts$/;
+      builder.onLoad({ filter }, async args => {
+        const source = await readFile(args.path, 'utf8');
+        const marker = fault === 'tail' ? 'cursor += result.bytesWritten;' : fault === 'flushed' ? 'journal.transition(id, [\'uploading\'], { committedBytes: next,' : fault === 'committed' ? 'return next;' : 'const actualSha256 = await files.sha256';
+        if (!source.includes(marker)) throw new Error('test_barrier_marker_missing');
+        const checkpoint = 'uploadTestBarrier(' + (fault === 'verifying' ? '3' : 'offset') + '); ';
+        const helper = `import {writeSync as testBarrierWrite} from 'node:fs';
+          function uploadTestBarrier(offset: number): void { if (offset !== 3) return; testBarrierWrite(1, JSON.stringify({event:'studio_test_barrier'})+'\\n'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0); }\n`;
+        return { contents: helper + source.replace(marker, checkpoint + marker), loader: 'ts' };
+      });
+    },
+  }] : [] });
   const child = spawn(process.execPath, [entry], {
     env: {
       ...process.env, STUDIO_MEDIA_STUDIO_ID: studioId, STUDIO_MEDIA_DATA_DIRECTORY: directory,
@@ -29,6 +48,9 @@ async function launch(directory: string, overrides: NodeJS.ProcessEnv = {}) {
     }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = ''; let errors = ''; let ready = false;
+  let reached = false; let reach!: () => void; let failBarrier!: (error: Error) => void;
+  const barrier = new Promise<void>((accept, reject) => { reach = accept; failBarrier = reject; });
+  void barrier.catch(() => {});
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
   const address = new Promise<URL>((resolve, reject) => {
     child.stdout.on('data', (chunk: Buffer) => {
@@ -43,7 +65,8 @@ async function launch(directory: string, overrides: NodeJS.ProcessEnv = {}) {
     });
     child.stderr.on('data', (chunk: Buffer) => { errors += chunk.toString(); });
     child.once('error', reject);
-    child.once('exit', () => { if (!ready) reject(new Error('child_exited_before_ready')); });
+    child.once('exit', () => { if (!ready) reject(new Error('child_exited_before_ready')); if (!reached) failBarrier(new Error('child_exited_before_barrier')); });
+    child.stdout.on('data', (chunk: Buffer) => { if (chunk.toString().includes('studio_test_barrier')) { reached = true; reach(); } });
   });
   // Rejection may arrive before the caller starts awaiting a deliberately failed startup.
   void address.catch(() => {});
@@ -52,7 +75,7 @@ async function launch(directory: string, overrides: NodeJS.ProcessEnv = {}) {
     child.kill(signal); await exited;
   };
   processes.push(() => stop('SIGKILL'));
-  return { address, exited, stop, output: (): string => output + errors };
+  return { address, exited, stop, barrier, output: (): string => output + errors };
 }
 
 async function register(address: URL) {
@@ -68,6 +91,40 @@ async function register(address: URL) {
 }
 
 describe('studio service lifecycle', () => {
+  it.each(['tail', 'flushed', 'committed', 'verifying'] as const)('recovers acknowledged offsets after a process is killed at %s', async fault => {
+    const directory = await temporaryDirectory(); const first = await launch(directory, {}, fault); const address = await first.address;
+    const record = await register(address);
+    const uploadPath = `/api/v1/submissions/${record.submission.id}/upload`;
+    const response = await fetch(new URL(uploadPath, address), { method: 'PUT', headers: { Authorization: `Bearer ${testSecret}`, 'Content-Type': 'application/json' }, body: '{}' });
+    const { upload } = await response.json() as { upload: UploadStatus };
+    const payload = Buffer.concat([Buffer.from('abc'), Buffer.alloc(97, 'z')]);
+    const patch = (base: URL, offset: number, body: Uint8Array): Promise<Response> => fetch(new URL(upload.uploadPath, base), { method: 'PATCH', headers: { Authorization: `Bearer ${testSecret}`, 'Tus-Resumable': '1.0.0', 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': String(offset) }, body: body as BodyInit });
+    expect((await patch(address, 0, payload.subarray(0, 3))).status).toBe(204);
+    const interrupted = patch(address, 3, payload.subarray(3, fault === 'verifying' ? 100 : 6)).catch(() => null);
+    await first.barrier; await first.stop('SIGKILL'); await interrupted;
+    const second = await launch(directory); const recovered = await second.address;
+    const head = await fetch(new URL(upload.uploadPath, recovered), { method: 'HEAD', headers: { Authorization: `Bearer ${testSecret}`, 'Tus-Resumable': '1.0.0' } });
+    const committedBytes = fault === 'committed' ? 6 : fault === 'verifying' ? 100 : 3;
+    expect(head.headers.get('upload-offset')).toBe(String(committedBytes));
+    if (committedBytes < 100) expect((await patch(recovered, committedBytes, payload.subarray(committedBytes))).status).toBe(204);
+    const status = async (): Promise<UploadStatus> => (await (await fetch(new URL(uploadPath, recovered), { headers: { Authorization: `Bearer ${testSecret}` } })).json() as { upload: UploadStatus }).upload;
+    await vi.waitFor(async () => expect((await status()).state).toBe('bytes_verified'));
+    expect(await status()).toMatchObject({ id: upload.id, committedBytes: 100, actualSha256: createHash('sha256').update(payload).digest('hex') });
+    await second.stop(); expect((await second.exited).code).toBe(0);
+  });
+  it('aborts an idle upload during graceful process shutdown and resumes at its durable offset', async () => {
+    const directory = await temporaryDirectory(); const first = await launch(directory); const address = await first.address;
+    const record = await register(address);
+    const allocated = await fetch(new URL(`/api/v1/submissions/${record.submission.id}/upload`, address), { method: 'PUT', headers: { Authorization: `Bearer ${testSecret}`, 'Content-Type': 'application/json' }, body: '{}' });
+    const { upload } = await allocated.json() as { upload: UploadStatus };
+    const request = httpRequest(new URL(upload.uploadPath, address), { method: 'PATCH', headers: { Authorization: `Bearer ${testSecret}`, 'Tus-Resumable': '1.0.0', 'Upload-Offset': '0', 'Content-Type': 'application/offset+octet-stream', 'Content-Length': '100', Expect: '100-continue' } });
+    request.on('error', () => {}); request.flushHeaders(); await once(request, 'continue'); request.write('abc');
+    const started = performance.now(); await first.stop(); expect(performance.now() - started).toBeLessThan(5500);
+    expect((await first.exited).code).toBe(0); request.destroy();
+    const second = await launch(directory); const recovered = await second.address;
+    const head = await fetch(new URL(upload.uploadPath, recovered), { method: 'HEAD', headers: { Authorization: `Bearer ${testSecret}`, 'Tus-Resumable': '1.0.0' } });
+    expect(head.headers.get('upload-offset')).toBe('0'); await second.stop();
+  });
   it('validates direct configuration and releases storage after a failed bind', async () => {
     const f = await workspaceFixture(); await f.db.close();
     await expect(startStudioService({ ...f.config, host: '0.0.0.0' })).rejects.toThrow('loopback_bind_required');

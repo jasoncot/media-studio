@@ -66,6 +66,16 @@ describe('intake allocation and recovery', () => {
     await rm(path, { recursive: true }); await service.cancel(f.submission.id);
     expect(service.getCapacity().reservedBytes).toBe(0);
   });
+  it('expires the previous paused resource before admitting another submission', async () => {
+    const f = await intakeFixture(); const service = await f.open(); const first = await service.ensureUpload(f.submission.id);
+    f.advance(604_800_000);
+    const next = f.registry.createSubmission(f.input, randomUUID()).submission;
+    const second = await service.ensureUpload(next.id);
+    expect(service.getUpload(f.submission.id)?.state).toBe('expired');
+    expect(second.upload.state).toBe('uploading');
+    expect(service.getCapacity()).toMatchObject({ reservedBytes: 3, activeUploadId: second.upload.id });
+    expect(() => service.getResumableUpload(first.upload.id)).toThrow('upload_gone');
+  });
   it('rejects unknown valid files and a configured quota below retained reservations', async () => {
     const f = await intakeFixture(); const files = await openIntakeFiles(f.directory);
     await files.create(randomUUID()); await expect(f.open()).rejects.toThrow('unknown_intake_file');
@@ -86,5 +96,17 @@ describe('intake allocation and recovery', () => {
       await expect(service.ensureUpload(f.submission.id)).rejects.toThrow('intake_storage_unavailable');
       expect(service.getCapacity().reservedBytes).toBe(0);
     } finally { vi.mocked(fs.statfs).mockImplementation(actual.statfs); }
+  });
+  it('rechecks eligibility if a queued expiry candidate fails while another deletion awaits IO', async () => {
+    const f = await intakeFixture(); const service = await f.open(); const first = await service.ensureUpload(f.submission.id);
+    f.journal.transition(first.upload.id, ['uploading'], { state: 'deleting', deleteReason: 'cancelled' });
+    f.advance(1); const next = f.registry.createSubmission(f.input, randomUUID()).submission;
+    const second = f.journal.reserve(next.id, f.config.intakeQuotaBytes).record;
+    const files = await openIntakeFiles(f.directory); await files.create(second.id);
+    f.journal.transition(second.id, ['allocating'], { state: 'uploading' });
+    f.advance(604_800_000); const sweep = service.expire();
+    f.journal.transition(second.id, ['uploading'], { state: 'failed', failureCode: 'storage_rollback_failed' });
+    await expect(sweep).resolves.toBeUndefined();
+    expect(service.getUpload(next.id)?.state).toBe('failed'); expect(service.getCapacity().reservedBytes).toBe(3);
   });
 });
