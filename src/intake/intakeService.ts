@@ -96,7 +96,9 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
         if (await files.freeBytes() < BigInt(bytes) + unwritten + BigInt(FREE_HEADROOM_BYTES)) throw new StudioError(507, 'intake_storage_unavailable');
         if (closed) throw new StudioError(503, 'service_closing');
         const result = journal.reserve(submissionId, config.intakeQuotaBytes);
-        try { await allocate(result.record); }
+        // Reserve and acquire the UUID guard without yielding: cancellation and
+        // expiry must not delete a file that allocation is still publishing.
+        try { await withUploadGuard(result.record.id, () => allocate(result.record)); }
         catch { journal.transition(result.record.id, ['allocating'], { state: 'failed', failureCode: 'storage_allocation_failed' }); throw new StudioError(507, 'intake_storage_unavailable'); }
         return { upload: status(journal.get(result.record.id)!), replayed: false };
       });

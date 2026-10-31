@@ -38,7 +38,7 @@ This deliberately small slice establishes studio identity, photographer attribut
 
 ## Follow-on planning boundaries
 
-For milestone 2, the owner selected resumable intake inside the existing Node service after comparing it with a separate tusd deployment. The [resumable intake plan](2026-10-30-studio-media-intake.md) implements authenticated tus core requests with a SQLite offset journal, disk reservations, and a distinct `bytes_verified` state. A synthetic maximum-size transfer passed interruption/restart/resume and declared-checksum verification. ZIP inspection and extraction remain milestone 3. Independent branch review is the remaining integration gate.
+For milestone 2, the owner selected resumable intake inside the existing Node service after comparing it with a separate tusd deployment. The [resumable intake plan](2026-10-30-studio-media-intake.md) implements authenticated tus core requests with a SQLite offset journal, disk reservations, and a distinct `bytes_verified` state. A synthetic maximum-size transfer passed interruption/restart/resume and declared-checksum verification. Independent review completed; its allocation/cancellation finding was fixed and regression-tested. ZIP inspection and extraction remain milestone 3.
 
 Milestone 3 must keep contributed original-image limits separate from the catalog's 8 MiB capture limit. Keep entry content-addressing separate from submission provenance, profile declarations, permission grants, and scene baseline designation.
 
@@ -50,6 +50,6 @@ The optional [studio collection-grouping module](../../proposals/2026-10-30-stud
 
 - The proposal baseline is agreed.
 - Milestone 1 is implemented as a separate operator-only metadata registry. Independent review completed; the initialization recovery finding was corrected and regression-tested, as recorded in the acceptance evidence.
-- Milestone 2 is implemented using the owner's selected integrated Node approach; [acceptance evidence](../../manual-testing/2026-10-30-studio-media-intake.md) records the actual 1 GB check and automated recovery tests. Independent branch review is pending before integration.
+- Milestone 2 is implemented and reviewed using the owner's selected integrated Node approach; [acceptance evidence](../../manual-testing/2026-10-30-studio-media-intake.md) records the actual 1 GB checks, recovery tests, review fix, and deferred Minor.
 - Milestones 3–7 require their own detailed plans before implementation.
 - Chrome/native upload checks, model evaluation, deployment tests, and performance measurements remain pending. The acceptance record identifies the metadata/API/process checks that were actually performed.

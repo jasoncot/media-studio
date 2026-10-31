@@ -9,10 +9,38 @@ import { intakeFixture } from './fixtures';
 
 vi.mock('node:fs/promises', async () => {
   const actual = await vi.importActual<typeof FsPromises>('node:fs/promises');
-  return { ...actual, statfs: vi.fn(actual.statfs) };
+  return { ...actual, statfs: vi.fn(actual.statfs), open: vi.fn(actual.open) };
 });
 
 describe('intake allocation and recovery', () => {
+  it.each(['before_open', 'while_open'])('keeps cancellation and expiry out of live allocation %s', async stage => {
+    const f = await intakeFixture(); const service = await f.open();
+    const fs = await import('node:fs/promises'); const actual = await vi.importActual<typeof FsPromises>('node:fs/promises');
+    let release!: () => void; let arrived!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const reached = new Promise<void>(resolve => { arrived = resolve; });
+    vi.mocked(fs.open).mockImplementationOnce(async (path, flags, mode) => {
+      expect(String(path)).toBe(join(f.directory, 'intake', f.journal.getForSubmission(f.submission.id)!.id + '.bin'));
+      const handle = stage === 'while_open' ? await actual.open(path, flags, mode) : undefined;
+      arrived(); await gate; return handle ?? actual.open(path, flags, mode);
+    });
+    const allocation = service.ensureUpload(f.submission.id); const settled = allocation.catch((error: unknown) => error);
+    try {
+      await reached;
+      expect(service.getUpload(f.submission.id)?.state).toBe('allocating');
+      await expect(service.cancel(f.submission.id)).rejects.toThrow('upload_busy');
+      expect(service.getCapacity().reservedBytes).toBe(3);
+      f.advance(604_800_000); await service.expire();
+      expect(service.getUpload(f.submission.id)?.state).toBe('allocating');
+    } finally { release(); await settled; }
+    const result = await allocation;
+    expect(result.upload.state).toBe('uploading');
+    await service.cancel(f.submission.id); await service.close();
+    const restarted = await f.open();
+    expect(restarted.getUpload(f.submission.id)?.state).toBe('cancelled');
+    expect(restarted.getCapacity().reservedBytes).toBe(0);
+    expect(await (await openIntakeFiles(f.directory)).listIds()).toEqual([]);
+  });
   it('allocates once and returns a relative path without using a display label', async () => {
     const f = await intakeFixture(); const service = await f.open();
     const first = await service.ensureUpload(f.submission.id);
