@@ -39,7 +39,7 @@ export interface TechnicalMetadata {
 }
 export interface ImportEntry {
   id: string; jobId: string; ordinal: number; header: EntryHeader | null; displayPath: string | null; pathKey: string | null;
-  candidateId: string | null; payload: 'pending' | 'validated' | 'not_validated' | 'rejected';
+  candidateId: string | null; rawNameSha256: string | null; payload: 'pending' | 'validated' | 'not_validated' | 'rejected';
   validation: 'pending' | 'valid' | 'rejected'; outcome: 'not_processed' | 'staged' | 'imported' | 'rejected' | 'ignored';
   reasonCode: string | null; kind: 'image' | 'manifest' | 'other' | 'directory';
 }

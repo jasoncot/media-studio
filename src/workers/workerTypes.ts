@@ -7,7 +7,7 @@ export type WorkerCommand = WorkerControl;
 export type WorkerMessage = WorkerControl | { type: 'data'; data: Buffer };
 export interface WorkerInput { kind: WorkerKind; inputPath: string | null; importerId: string; remainingMs: number }
 export interface WorkerCapabilities { available: boolean; reasonCode: string | null; importerId: string }
-export interface WorkerExit { code: number | null; signal: NodeJS.Signals | null; reasonCode: string | null; confirmedStopped: boolean }
+export interface WorkerExit { code: number | null; signal: NodeJS.Signals | null; reasonCode: string | null; confirmedStopped: boolean; diagnostic?:unknown }
 export interface WorkerRecovery { stoppedRunIds: string[]; blockedRunIds: string[] }
 export interface WorkerSession {
   readonly clientPid: number;

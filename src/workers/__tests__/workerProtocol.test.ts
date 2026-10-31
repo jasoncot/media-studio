@@ -32,6 +32,10 @@ describe('worker framing', () => {
     expect(payloadBytes).toBeLessThanOrEqual(131_072); // One delivered frame plus the stream's one-frame prefetch.
     await iterator.return?.();
   });
+  it('entry failure closes its payload and allows the next entry', async () => {
+    const messages=await collect([control('hello'),control('entry_begin',{ordinal:1}),control('entry_error',{ordinal:1,reasonCode:'entry_decompression_failed'}),control('entry_begin',{ordinal:2}),control('entry_end',{ordinal:2})]);
+    expect(messages.map(message => message.type)).toEqual(['hello','entry_begin','entry_error','entry_begin','entry_end']);
+  });
   it('rejects unclosed payloads and duplicate hello', async () => {
     await expect(collect([control('hello'),control('entry_begin',{ ordinal: 1 })])).rejects.toMatchObject({ code: 'worker_protocol_error' });
     await expect(collect([control('hello'),control('hello')])).rejects.toMatchObject({ code: 'worker_protocol_error' });

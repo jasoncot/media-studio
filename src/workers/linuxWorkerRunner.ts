@@ -64,7 +64,8 @@ export function createLinuxWorkerRunner(deps: { config: StudioConfig; journal: I
         const cg=props.ControlGroup || run.cgroupPath;
         if (props.LoadState!=='not-found') {
           await command('/usr/bin/systemctl',['--user','kill','--kill-whom=all','--signal=KILL',run.unitName],Math.max(1,end-Date.now())).catch(() => undefined);
-          await command('/usr/bin/systemctl',['--user','stop',run.unitName],Math.max(1,end-Date.now()));
+          // --collect can remove the unit between kill and stop. Commands are not the proof: verify cgroup emptiness and final unit state below.
+          await command('/usr/bin/systemctl',['--user','stop',run.unitName],Math.max(1,end-Date.now())).catch(() => undefined);
         }
         if (cg) {
           const path=join(cgroupRoot(cg,run),'cgroup.events');
@@ -80,7 +81,7 @@ export function createLinuxWorkerRunner(deps: { config: StudioConfig; journal: I
         if (!['inactive','failed',''].includes(after.ActiveState ?? '') && after.LoadState!=='not-found') throw new Error('worker_stop_unconfirmed');
         journal.updateWorker(run.id,{ state:'stopped' });
         return { code:null,signal:null,reasonCode:null,confirmedStopped:true };
-      } catch { return { code:null,signal:null,reasonCode:'worker_stop_unconfirmed',confirmedStopped:false }; }
+      } catch (error) { return { code:null,signal:null,reasonCode:'worker_stop_unconfirmed',confirmedStopped:false,diagnostic:error }; }
     })();
     stopping.set(run.id,operation);
     // A failed stop remains retryable; do not cache a false proof of termination.

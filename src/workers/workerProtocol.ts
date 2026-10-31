@@ -58,6 +58,10 @@ export async function* readWorkerFrames(source: Readable, expected: WorkerIdenti
       if (!p || !Number.isInteger(p.ordinal) || Number(p.ordinal) < 1 || Number(p.ordinal) > 10_000) return invalid();
       if (message.type === 'entry_begin') { if (current !== null) return invalid(); current = Number(p.ordinal); }
       else { if (current !== p.ordinal) return invalid(); current = null; }
+    } else if (message.type === 'entry_error') {
+      const payload=message.payload as Record<string,unknown>|undefined;
+      if (!payload || !Number.isInteger(payload.ordinal) || Number(payload.ordinal)<1 || Number(payload.ordinal)>10000 || current!==null && payload.ordinal!==current) return invalid();
+      current=null;
     } else if (message.type === 'failure') { current = null; failed = true; }
     else if (['init','inventory','peek','read','finish'].includes(message.type) || current !== null) return invalid();
     if (message.type === 'prefix') {

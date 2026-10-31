@@ -96,7 +96,7 @@ export function createImportJournal(db: StudioDatabase, now: () => number): Impo
         if (TERMINAL_IMPORT_STATES.some(s => s === job.state) || job.state === 'cancel_requested') throw new StudioError(409, 'import_attempt_conflict');
         if (!Number.isInteger(ordinal) || ordinal < 1 || ordinal > 10_000) throw new StudioError(400, 'invalid_entry_ordinal');
         const previous = c.prepare('SELECT data_json FROM import_entries WHERE job_id=? AND ordinal=?').get(jobId,ordinal);
-        const entry: ImportEntry = previous ? JSON.parse(String(previous.data_json)) as ImportEntry : { id: randomUUID(), jobId, ordinal, header: null, displayPath: null, pathKey: null, candidateId: null, payload: 'pending', validation: 'pending', outcome: 'not_processed', reasonCode: null, kind: 'other' };
+        const entry: ImportEntry = previous ? JSON.parse(String(previous.data_json)) as ImportEntry : { id: randomUUID(), jobId, ordinal, header: null, displayPath: null, pathKey: null, candidateId: null, rawNameSha256: null, payload: 'pending', validation: 'pending', outcome: 'not_processed', reasonCode: null, kind: 'other' };
         Object.assign(entry, change);
         c.prepare('INSERT INTO import_entries(id,job_id,ordinal,data_json) VALUES(?,?,?,?) ON CONFLICT(job_id,ordinal) DO UPDATE SET data_json=excluded.data_json').run(entry.id,jobId,ordinal,JSON.stringify(entry));
         c.prepare('UPDATE import_jobs SET updated_at=?,report_revision=report_revision+1 WHERE id=?').run(now(),jobId); return entry;

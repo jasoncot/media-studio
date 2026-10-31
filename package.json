@@ -17,6 +17,7 @@
   "devDependencies": {
     "@eslint/js": "9.39.4",
     "@types/node": "24.19.2",
+    "@types/yauzl": "3.4.0",
     "esbuild": "0.28.2",
     "eslint": "9.39.4",
     "globals": "17.5.0",
@@ -25,6 +26,7 @@
     "vitest": "5.0.5"
   },
   "dependencies": {
-    "@tus/server": "2.4.6"
+    "@tus/server": "2.4.6",
+    "yauzl": "3.4.0"
   }
 }
