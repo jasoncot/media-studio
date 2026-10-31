@@ -7,7 +7,7 @@ Scope: milestone 1 of the [delivery roadmap](../superpowers/plans/2026-10-30-stu
 | Check | Actual result |
 | --- | --- |
 | Existing extension baseline: `npm test` | 370 files / 3,590 tests passed before implementation |
-| Studio package: `npm test` from `studio-media-server/` | 5 files / 68 tests passed; real temporary loopback listeners and isolated child processes |
+| Studio package: `npm test` from `studio-media-server/` | 5 files / 71 tests passed after the review fix; real temporary loopback listeners and isolated child processes |
 | Studio package: `npm run typecheck`, `npm run lint`, `npm run build` | All exited 0 |
 | Existing extension final: `npm test` | 370 files / 3,590 tests passed; studio Node tests were excluded from extension discovery |
 | Existing extension final: `npm run typecheck`, `npm run lint`, `npm run build` | All exited 0 |
@@ -40,4 +40,18 @@ Automated package tests additionally exercise raw-control/Unicode label limits, 
 - **Pending — outside this milestone:** Encrypted hosted deployments, backup/restore operation, and live studio acceptance.
 - **Architectural boundary only:** Optional consent-based grouping across a studio's contributed collections; no matching model or implementation was created.
 
-Independent whole-branch review is pending at the time of this record's initial commit. General studio intake remains pending the roadmap's operating acceptance.
+## Independent review and correction
+
+A read-only review of `98934d7..31249eb` found one Important issue and no Critical or Minor issues: schema migrations could commit before the initial studio identity was inserted, leaving a workspace that rejected its own ID after an interrupted startup.
+
+Two regression cases failed against the original implementation: killing the initial owner immediately before identity binding, and a later migration failing during initial creation. The fix puts schema creation/migration and identity binding in one outer transaction; migrations use savepoints. Both cases then passed, together with a test preserving rejection of an established workspace whose identity row was damaged. The full studio suite passed 71/71 after the correction; typecheck, lint, and build also passed. The extension suite was rerun and passed 3,590/3,590.
+
+The reviewer considered but declined to assess hostile local replacement of checked filesystem paths. The pilot assumes exclusive operator control of its private data directory; protection against such concurrent local tampering is outside this milestone. No second independent review was performed; the correction was verified through the failing-then-passing regressions and complete suites.
+
+General studio intake remains pending the roadmap's operating acceptance.
+
+## Execution decisions
+
+- The native managed worktree was outside the sandbox's writable roots. Implementation used the approved `feat/studio-media-foundation` branch in the existing checkout, leaving `main` unchanged; the checkout is therefore shared rather than a separate implementation worktree.
+- Bootstrap secrets retain the 32-byte minimum and additionally require printable non-space ASCII for the literal Bearer header. Unsupported credentials must be regenerated.
+- The filesystem trust boundary described above assumes exclusive operator control; protection from concurrent hostile local path replacement is not included in this pilot.

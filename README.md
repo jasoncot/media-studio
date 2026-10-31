@@ -27,7 +27,9 @@ node --env-file=.env dist/main.mjs
 
 The default address is `http://127.0.0.1:8792`. The only supported bind hosts are `127.0.0.1` and `::1`. Health routes are public and contain no studio metadata; all metadata routes require `Authorization: Bearer <administrator secret>`. No browser session, cookie authentication, public host binding, or permissive CORS is provided.
 
-The directory contains `db/studio.sqlite` and a separate `db/ownership.sqlite` lifetime lock. The studio ID is bound on first open and checked on subsequent opens. Keep the same UUID when restarting; choose a different directory for another studio. Do not point this service at the catalog volume. Symlinked storage paths and catalog directories are rejected. Only one service may own a data directory; a stopped or killed process releases its operating-system lock.
+The directory contains `db/studio.sqlite` and a separate `db/ownership.sqlite` lifetime lock. The studio ID and initial schema commit together and the identity is checked on subsequent opens, so interrupted initialization can retry without leaving a half-initialized identity. Keep the same UUID when restarting; choose a different directory for another studio. Do not point this service at the catalog volume. Symlinked storage paths and catalog directories are rejected. Only one service may own a data directory; a stopped or killed process releases its operating-system lock.
+
+Use a private directory controlled exclusively by the operator. This pilot does not protect against a local actor concurrently replacing filesystem paths between validation and open; host-level access controls remain part of the operating boundary.
 
 ## Register synthetic metadata
 

@@ -49,6 +49,6 @@ The optional [studio collection-grouping module](../../proposals/2026-10-30-stud
 ## Planning status
 
 - The proposal baseline is agreed.
-- Milestone 1 is implemented as a separate operator-only metadata registry; its final independent review is pending.
+- Milestone 1 is implemented as a separate operator-only metadata registry. Independent review completed; the initialization recovery finding was corrected and regression-tested, as recorded in the acceptance evidence.
 - Milestones 2–7 require their own detailed plans before implementation.
 - Chrome/native upload checks, model evaluation, deployment tests, and performance measurements remain pending. The acceptance record identifies the metadata/API/process checks that were actually performed.

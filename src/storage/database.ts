@@ -44,8 +44,13 @@ export async function openStudioDatabase(config: Pick<StudioConfig, 'studioId' |
       if (identity?.studio_id !== studioId) throw new Error('studio_identity_mismatch');
     }
     connection.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
-    applyStudioMigrations(connection);
-    connection.prepare('INSERT OR IGNORE INTO workspace_meta VALUES(1,?)').run(studioId);
+    // Publish schema and workspace identity together, including on the very first open.
+    connection.exec('BEGIN IMMEDIATE');
+    try {
+      applyStudioMigrations(connection);
+      connection.prepare('INSERT OR IGNORE INTO workspace_meta VALUES(1,?)').run(studioId);
+      connection.exec('COMMIT');
+    } catch (error) { connection.exec('ROLLBACK'); throw error; }
   } catch (error) {
     try { connection?.close(); } finally { release(); }
     throw error;

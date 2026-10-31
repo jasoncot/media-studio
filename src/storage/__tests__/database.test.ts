@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { build } from 'esbuild';
 import { openStudioDatabase } from '../database';
 import { applyStudioMigrations } from '../migrations';
 import { DatabaseSync } from '../sqliteRuntime';
@@ -74,5 +78,62 @@ describe('isolated studio storage', () => {
   });
   it('rejects relative storage roots', async () => {
     await expect(openStudioDatabase({ dataDirectory: 'relative', studioId })).rejects.toThrow('absolute_data_directory_required');
+  });
+  it('recovers when the first owner is killed immediately before binding its studio identity', async () => {
+    const directory = await temporaryDirectory();
+    const output = join(await temporaryDirectory(), 'database.mjs');
+    await build({ entryPoints: [resolve('src/storage/database.ts')], outfile: output, bundle: true, platform: 'node', format: 'esm', target: 'node24' });
+    const script = `
+      import {DatabaseSync} from 'node:sqlite';
+      import {writeSync} from 'node:fs';
+      import {openStudioDatabase} from ${JSON.stringify(pathToFileURL(output).href)};
+      const prepare = DatabaseSync.prototype.prepare;
+      DatabaseSync.prototype.prepare = function(sql) {
+        if (/INSERT.*INTO workspace_meta/i.test(sql)) {
+          writeSync(1, 'identity_binding_pending\\n');
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+        }
+        return prepare.call(this, sql);
+      };
+      await openStudioDatabase(${JSON.stringify({ dataDirectory: directory, studioId })});
+    `;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      await new Promise<void>((accept, reject) => {
+        let captured = '';
+        child.stdout.on('data', (chunk: Buffer) => { captured += chunk.toString(); if (captured.includes('identity_binding_pending')) accept(); });
+        child.once('error', reject);
+        child.once('exit', () => reject(new Error('child_exited_before_binding')));
+      });
+      const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited;
+      const db = await openStudioDatabase({ dataDirectory: directory, studioId });
+      try { expect(db.studioId).toBe(studioId); }
+      finally { await db.close(); }
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited;
+      }
+    }
+  });
+  it('rolls back initial workspace creation if a later migration fails', async () => {
+    const directory = await temporaryDirectory(); await mkdir(join(directory, 'db'));
+    const file = join(directory, 'db/studio.sqlite');
+    const before = new DatabaseSync(file);
+    before.exec('CREATE TABLE projects(collision TEXT)'); before.close();
+    await expect(openStudioDatabase({ dataDirectory: directory, studioId })).rejects.toThrow('already exists');
+    const inspected = new DatabaseSync(file);
+    try {
+      expect(inspected.prepare("SELECT name FROM sqlite_master WHERE name='workspace_meta'").get()).toBeUndefined();
+      inspected.exec('DROP TABLE projects');
+    } finally { inspected.close(); }
+    const db = await openStudioDatabase({ dataDirectory: directory, studioId });
+    try { expect(db.studioId).toBe(studioId); }
+    finally { await db.close(); }
+  });
+  it('does not rebind an established workspace whose identity row was damaged', async () => {
+    const f = await workspaceFixture();
+    f.db.connection.exec('DELETE FROM workspace_meta'); await f.db.close();
+    await expect(openStudioDatabase(f.config)).rejects.toThrow('studio_identity_mismatch');
+    await expect(openStudioDatabase({ ...f.config, studioId: otherStudioId })).rejects.toThrow('studio_identity_mismatch');
   });
 });

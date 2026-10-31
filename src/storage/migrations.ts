@@ -32,11 +32,15 @@ export function applyStudioMigrations(connection: DatabaseSync, steps: readonly 
   if (current > Math.max(0, ...steps.map(step => step.version))) throw new Error('unsupported_studio_schema');
   for (const step of steps) {
     if (step.version <= current) continue;
-    connection.exec('BEGIN IMMEDIATE');
+    connection.exec('SAVEPOINT studio_migration');
     try {
       connection.exec(step.sql);
       connection.prepare('INSERT INTO studio_migrations VALUES(?,?)').run(step.version, Date.now());
-      connection.exec('COMMIT');
-    } catch (error) { connection.exec('ROLLBACK'); throw error; }
+      connection.exec('RELEASE SAVEPOINT studio_migration');
+    } catch (error) {
+      connection.exec('ROLLBACK TO SAVEPOINT studio_migration');
+      connection.exec('RELEASE SAVEPOINT studio_migration');
+      throw error;
+    }
   }
 }
