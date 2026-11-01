@@ -26,7 +26,7 @@ async function launch(directory: string, overrides: NodeJS.ProcessEnv = {}, faul
   const outputDirectory = await temporaryDirectory();
   const entry = join(outputDirectory, 'main.mjs');
   await symlink(resolve('node_modules'), join(outputDirectory, 'node_modules'), 'dir');
-  await build({ entryPoints: [resolve('src/main.ts')], outfile: entry, bundle: true, platform: 'node', format: 'esm', target: 'node24', packages: 'external', plugins: fault ? [{
+  await build({ entryPoints: [resolve('src/main.ts')], outfile: entry, bundle: true, platform: 'node', format: 'esm', target: 'node24', packages: 'external', loader: { '.txt': 'text' }, plugins: fault ? [{
     name: 'test-crash-barrier',
     setup(builder) {
       const filter = fault === 'tail' ? /intakeFiles\.ts$/ : fault === 'verifying' ? /uploadVerification\.ts$/ : /uploadTransfer\.ts$/;

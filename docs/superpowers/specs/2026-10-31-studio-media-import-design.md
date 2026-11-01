@@ -1,6 +1,6 @@
 # Studio media import and review metadata
 
-**Owner-approved milestone 3 design — 31 October 2026.** This builds on the merged [intake service](../../../studio-media-server/README.md), the approved [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md), and the [delivery roadmap](../plans/2026-10-30-studio-media-roadmap.md). The [detailed implementation plan](../plans/2026-10-31-studio-media-import.md) is ready for review; functionality is not implemented.
+**Owner-approved milestone 3 design — 31 October 2026.** This builds on the merged [intake service](../../../studio-media-server/README.md), the approved [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md), and the [delivery roadmap](../plans/2026-10-30-studio-media-roadmap.md). The [detailed implementation plan](../plans/2026-10-31-studio-media-import.md) is implemented on the feature branch; [synthetic acceptance evidence](../../manual-testing/2026-10-31-studio-media-import.md) records the checks. Final independent branch review precedes integration.
 
 ## Intent
 

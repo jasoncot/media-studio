@@ -2,7 +2,7 @@
 
 **Planning baseline:** the approved [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md), [background similarity addendum](../../proposals/2026-10-30-studio-background-similarity-proposal.md), and [collection-grouping boundary](../../proposals/2026-10-30-studio-collection-grouping-boundary.md).
 
-This roadmap splits the proposal into independently testable milestones. Milestones 1–2 implement the operator-only registry and resumable byte intake, with [foundation evidence](../../manual-testing/2026-10-30-studio-media-foundation.md) and [intake evidence](../../manual-testing/2026-10-30-studio-media-intake.md). Later milestones are not implemented here.
+This roadmap splits the proposal into independently testable milestones. Milestones 1–3 implement the operator-only registry and resumable byte intake, with [foundation evidence](../../manual-testing/2026-10-30-studio-media-foundation.md) and [intake evidence](../../manual-testing/2026-10-30-studio-media-intake.md). Milestone 3 adds contained import, original storage and review metadata; [acceptance evidence](../../manual-testing/2026-10-31-studio-media-import.md) records synthetic checks. Later analysis/UI/operating milestones remain pending.
 
 ## Engineering choices for review
 
@@ -51,6 +51,6 @@ The optional [studio collection-grouping module](../../proposals/2026-10-30-stud
 - The proposal baseline is agreed.
 - Milestone 1 is implemented as a separate operator-only metadata registry. Independent review completed; the initialization recovery finding was corrected and regression-tested, as recorded in the acceptance evidence.
 - Milestone 2 is implemented and reviewed using the owner's selected integrated Node approach; [acceptance evidence](../../manual-testing/2026-10-30-studio-media-intake.md) records the actual 1 GB checks, recovery tests, review fix, and deferred Minor.
-- Milestone 3 has an owner-approved [import and review metadata design](../specs/2026-10-31-studio-media-import-design.md) and a [detailed implementation plan](2026-10-31-studio-media-import.md) ready for review. It uses managed workers, safe expansion, retained originals, explicit per-entry outcomes, and revisioned declarations. No milestone-3 product code or dependencies have been added.
+- Milestone 3 has an owner-approved [import and review metadata design](../specs/2026-10-31-studio-media-import-design.md) and an implemented [detailed plan](2026-10-31-studio-media-import.md) on the feature branch, pending final independent review and integration. It uses managed workers, safe expansion, retained originals, explicit per-entry outcomes, and revisioned declarations. Synthetic HTTP/native-worker, crash-recovery, 1 GB intake and extension regression checks are recorded in the acceptance evidence.
 - Milestones 4–7 require their own detailed plans before implementation.
 - Chrome/native upload checks, model evaluation, deployment tests, and performance measurements remain pending. The acceptance record identifies the metadata/API/process checks that were actually performed.

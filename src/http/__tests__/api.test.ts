@@ -9,6 +9,8 @@ import { createStudioRegistry } from '../../submissions/registry';
 import type { Photographer, StudioProject, Submission } from '../../submissions/submissionTypes';
 import { otherStudioId, registerCleanup, testSecret, workspaceFixture } from '../../__tests__/fixtures';
 import { openStudioIntake } from '../../intake/intakeService';
+import { createUploadGuard } from '../../intake/uploadGuard';
+import { openImportSubsystem } from '../../imports/importSubsystem';
 
 const applications: StudioApplication[] = [];
 afterEach(async () => { for (const app of applications.splice(0).reverse()) await app.close(); });
@@ -16,9 +18,12 @@ afterEach(async () => { for (const app of applications.splice(0).reverse()) awai
 async function httpFixture() {
   const f = await workspaceFixture();
   const registry = createStudioRegistry(f.db, () => 1790000000000);
-  const intake = await openStudioIntake({ config: f.config, db: f.db, now: Date.now });
+  const uploadGuard = createUploadGuard();
+  const intake = await openStudioIntake({ config: f.config, db: f.db, now: Date.now, uploadGuard });
   registerCleanup(() => intake.close());
-  const app = createStudioApplication({ config: f.config, registry, intake });
+  const imports = await openImportSubsystem({ config: f.config, db: f.db, now: Date.now, intake, uploadGuard });
+  registerCleanup(() => imports.close());
+  const app = createStudioApplication({ config: f.config, registry, intake, ...imports });
   applications.push(app);
   const address = await app.listen();
   const project = registry.createProject('Project');
@@ -115,7 +120,7 @@ describe('operator registry API', () => {
     expect((await f.post('/api/v1/uploads', {})).status).toBe(405);
     expect((await f.post('/api/v1/ingest/observations', {})).status).toBe(404);
     expect((await f.post('/api/v1/submissions', { ...f.input, name: '../../escape.zip' })).status).toBe(201);
-    expect((await readdir(f.directory)).sort()).toEqual(['db', 'intake']);
+    expect((await readdir(f.directory)).sort()).toEqual(['db', 'intake', 'media']);
   });
   it('expires an incomplete body without creating a submission', async () => {
     const f = await httpFixture();

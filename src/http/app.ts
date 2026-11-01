@@ -8,6 +8,7 @@ import { requireStudioOperator } from './auth';
 import { readStudioJson } from './body';
 import { createUploadRoutes } from './uploadRoutes';
 import type { StudioIntake } from '../intake/intakeTypes';
+import type { OperatorRoutes } from './operatorRoutes';
 
 export interface StudioApplication {
   listen(): Promise<URL>;
@@ -27,7 +28,7 @@ function nameBody(value: unknown): string {
   return parseDisplayName(value.name);
 }
 
-export function createStudioApplication(deps: { config: StudioConfig; registry: StudioRegistry; intake: StudioIntake }): StudioApplication {
+export function createStudioApplication(deps: { config: StudioConfig; registry: StudioRegistry; intake: StudioIntake; importRoutes: OperatorRoutes; mediaReferenceRoutes: OperatorRoutes }): StudioApplication {
   const { config, registry } = deps;
   const uploads = createUploadRoutes(deps.intake);
   const active = new Set<AbortController>();
@@ -39,6 +40,8 @@ export function createStudioApplication(deps: { config: StudioConfig; registry: 
     const method = request.method ?? 'GET'; const path = url.pathname;
     if (method === 'GET' && (path === '/healthz' || path === '/readyz')) { json(response, 200, { status: 'ok' }); return; }
     requireStudioOperator(request, config.adminSecret);
+    if (await deps.importRoutes.handle(request, response, signal)) return;
+    if (await deps.mediaReferenceRoutes.handle(request, response, signal)) return;
     if (await uploads.handle(request, response, signal)) return;
     if (method === 'GET' && path === '/api/v1/submissions') {
       const after = Number(url.searchParams.get('after') ?? '0');
