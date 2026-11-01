@@ -54,7 +54,7 @@ export function createDeclarationResolver(deps:{db:StudioDatabase;references:Ref
         claims=resolveEntryClaims({policy,pathKey:entry.pathKey!,sha256:candidate?.sha256??(original?String(original.sha256):null),settings:job.settings,rows,errors:global.concat(byError.get(entry.pathKey!)??[]),references:resolved});
         c.prepare('INSERT INTO entry_claims VALUES(?,?,?)').run(entry.id,jobId,JSON.stringify(claims));
       }
-      if(claims.conflicts.length)unresolvedEntries++;for(const issue of claims.conflicts)issues.add(issue);
+      if(!c.prepare('SELECT 1 FROM entry_reviews WHERE entry_id=?').get(entry.id)){if(claims.conflicts.length)unresolvedEntries++;for(const issue of claims.conflicts)issues.add(issue);}
     }
     return{unresolvedEntries,issueCodes:[...issues]};
   }};

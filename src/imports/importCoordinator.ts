@@ -33,7 +33,7 @@ export function createImportCoordinator(deps:ImportCoordinatorDeps):ImportCoordi
   const available=():boolean=>ready&&!closed&&!blocked;
   function counts(jobId:string):ImportCounts{
     const entries=journal.entries(jobId);const count=emptyImportCounts();count.entries=entries.length;
-    for(const entry of entries){if(entry.outcome==='rejected')count.rejected++;else if(entry.outcome==='ignored')count.ignored++;else if(entry.outcome==='not_processed')count.notProcessed++;if(entry.outcome==='staged'&&entry.kind==='image'){count.importedImages++;count.pendingReviews++;}if(entry.outcome==='staged'&&entry.kind==='manifest')count.retainedManifests++;}
+    for(const entry of entries){if(entry.outcome==='rejected')count.rejected++;else if(entry.outcome==='ignored')count.ignored++;else if(entry.outcome==='not_processed')count.notProcessed++;if(entry.outcome==='staged'&&entry.kind==='image'){count.importedImages++;if(!c.prepare('SELECT 1 FROM entry_reviews WHERE entry_id=?').get(entry.id))count.pendingReviews++;}if(entry.outcome==='staged'&&entry.kind==='manifest')count.retainedManifests++;}
     return count;
   }
   async function stopWorkers(jobId:string,reader?:ArchiveSession):Promise<boolean>{

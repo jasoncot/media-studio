@@ -11,7 +11,7 @@ const activeStates = "('hashing','inventory','streaming','validating','publishin
 const textOrNull = (value: SQLOutputValue): string | null => value === null ? null : String(value);
 function summary(r: Row): ImportSummary {
   return {
-    id: String(r.id), uploadId: String(r.upload_id), submissionId: String(r.submission_id), settings: JSON.parse(String(r.settings_json)) as ImportSettings,
+    id: String(r.id), uploadId: String(r.upload_id), submissionId: String(r.submission_id), settings: r.state==='withdrawn'?{manifestPath:null,defaults:{profileRef:null,permissionRef:null},folders:[]}:JSON.parse(String(r.settings_json)) as ImportSettings,
     state: r.state as ImportSummary['state'], importerId: String(r.importer_id), activeAttemptId: textOrNull(r.active_attempt_id),
     createdAt: Number(r.created_at), updatedAt: Number(r.updated_at), inventoryComplete: Boolean(r.inventory_complete),
     reportRevision: Number(r.report_revision), counts: JSON.parse(String(r.counts_json)) as ImportSummary['counts'],
