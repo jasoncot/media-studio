@@ -67,7 +67,7 @@ export function createImportJournal(db: StudioDatabase, now: () => number): Impo
     claimNext(importerId): ImportAttempt | null {
       return db.transaction(() => {
         if (c.prepare(`SELECT 1 FROM import_jobs WHERE state IN ${activeStates}`).get()) return null;
-        const row = c.prepare("SELECT * FROM import_jobs WHERE state IN ('queued','waiting_capacity') ORDER BY created_at,id LIMIT 1").get();
+        const row = c.prepare("SELECT * FROM import_jobs WHERE state IN ('queued','waiting_capacity') ORDER BY (state='waiting_capacity'),created_at,id LIMIT 1").get();
         if (!row) return null;
         const job = summary(row);
         if (job.importerId !== importerId || job.elapsedMs >= JOB_BUDGET_MS) {
