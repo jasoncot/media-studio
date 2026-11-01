@@ -12,6 +12,7 @@ function header(name: string,ordinal=1): EntryHeader { return { ordinal,name,raw
 beforeAll(async () => { policy=createArchivePolicy(await loadCaseFold17(fileURLToPath(new URL('../../../resources/unicode-17.0.0/CaseFolding.txt',import.meta.url)))); });
 describe('studio archive policy', () => {
   it.each(['../a','/absolute','C:/drive','\\\\host\\share','x\\y','a//b','a/./b','a/../b','x:y','a.','a ','a/\u0001.jpg','x/'.repeat(33)+'a','x'.repeat(256)])('rejects unsafe path %j', name => { expect(() => policy.path(name,false)).toThrow('unsafe_archive_path'); });
+  it('bounds canonical lookup paths as well as source names',()=>{expect(()=>policy.path('İ'.repeat(100)+'.jpg',false)).toThrow('unsafe_archive_path');});
   it('canonicalCollisionsRejectTheArchive', () => {
     expect(policy.path('Straße/a.JPG',false).key).toBe('strasse/a.jpg');
     for (const pair of [['é/a.jpg','e\u0301/a.jpg'],['Straße/a.JPG','STRASSE/a.jpg'],['ΐ.jpg','Ι\u0308\u0301.JPG'],['set','set/a.jpg']]) expect(policy.inventory(pair.map((name,index) => header(name,index+1)),settings).fatalReason).toBe('archive_path_collision');

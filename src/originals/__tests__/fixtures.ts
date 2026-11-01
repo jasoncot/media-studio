@@ -3,18 +3,18 @@ import { crc32 } from 'node:zlib';
 import { intakeFixture } from '../../intake/__tests__/fixtures';
 import { createImportJournal } from '../../imports/importJournal';
 import { emptyImportCounts } from '../../imports/importTypes';
-import type { TechnicalMetadata } from '../../imports/importTypes';
+import type { ImportSettings,TechnicalMetadata } from '../../imports/importTypes';
 import { openOriginalStore } from '../originalStore';
 import type { Candidate, OriginalStore } from '../originalTypes';
 import { registerCleanup } from '../../__tests__/fixtures';
 export const metadata:TechnicalMetadata={format:'jpeg',width:1,height:1,orientation:null,channels:3,bitsPerSample:8,colourSpace:'srgb',hasAlpha:false,hasIccProfile:false};
 export async function storeFixture(originalQuotaBytes=85_899_345_920) {
   const f=await intakeFixture();f.config.originalQuotaBytes=originalQuotaBytes;const imports=createImportJournal(f.db,f.now);const store=await openOriginalStore({config:f.config,db:f.db,now:f.now});registerCleanup(()=>store.close());
-  function job(bytes:Buffer=Buffer.from('abc')) {
+  function job(bytes:Buffer=Buffer.from('abc'),settings:ImportSettings={manifestPath:null,defaults:{profileRef:null,permissionRef:null},folders:[]}) {
     const submission=f.registry.createSubmission({...f.input,declaredBytes:bytes.length},randomUUID()).submission;
     const upload=f.journal.reserve(submission.id,f.config.intakeQuotaBytes).record;
     f.journal.transition(upload.id,['allocating'],{state:'bytes_verified',committedBytes:bytes.length,actualSha256:'a'.repeat(64)});
-    const {job}=imports.start(upload.id,{manifestPath:null,defaults:{profileRef:null,permissionRef:null},folders:[]},randomUUID(),'test-v1');const attempt=imports.claimNext('test-v1')!;
+    const {job}=imports.start(upload.id,settings,randomUUID(),'test-v1');const attempt=imports.claimNext('test-v1')!;
     const entry=imports.checkpointEntry(job.id,attempt.id,1,{kind:'image',header:{ordinal:1,name:'x.jpg',rawName:'eC5qcGc=',flags:0,method:0,crc32:crc32(bytes),compressedBytes:bytes.length,uncompressedBytes:bytes.length,externalAttributes:0,versionMadeBy:20,localHeaderOffset:0,dataStart:35,dataEnd:35+bytes.length,directory:false,special:false}});
     return {job,attempt,entry,bytes};
   }

@@ -26,7 +26,8 @@ export function createArchivePolicy(folder: CaseFolder): ArchivePolicy {
     const parts=source.split('/');
     if (parts.length>32 || parts.some(part => !part || part==='.' || part==='..' || /[. ]$/.test(part) || Buffer.byteLength(part)>255)) return invalid();
     const displayPath=source.normalize('NFC'); if (Buffer.byteLength(displayPath)>1024 || displayPath.split('/').some(part => Buffer.byteLength(part)>255)) return invalid();
-    return { displayPath,key:folder.fold(displayPath).normalize('NFC') };
+    const key=folder.fold(displayPath).normalize('NFC');if(Buffer.byteLength(key)>1024||key.split('/').some(part=>Buffer.byteLength(part)>255))return invalid();
+    return { displayPath,key };
   };
   return {
     path,

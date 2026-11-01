@@ -73,6 +73,19 @@ CREATE TABLE media_publications(job_id TEXT NOT NULL REFERENCES import_jobs(id),
 CREATE TABLE media_refs(id TEXT PRIMARY KEY,entry_id TEXT NOT NULL UNIQUE REFERENCES import_entries(id),job_id TEXT NOT NULL REFERENCES import_jobs(id),sha256 TEXT NOT NULL REFERENCES media_blobs(sha256),kind TEXT NOT NULL,metadata_json TEXT,created_at INTEGER NOT NULL);
 CREATE TABLE media_deletions(sha256 TEXT PRIMARY KEY REFERENCES media_blobs(sha256),created_at INTEGER NOT NULL);
 CREATE TABLE media_read_pins(id TEXT PRIMARY KEY,candidate_id TEXT NOT NULL REFERENCES media_candidates(id),job_id TEXT NOT NULL REFERENCES import_jobs(id),created_at INTEGER NOT NULL);
+` }, { version: 6, sql: `
+CREATE TABLE media_references(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,kind TEXT NOT NULL CHECK(kind IN ('profile','permission','scene')),ref TEXT NOT NULL,name TEXT,created_at INTEGER NOT NULL,UNIQUE(kind,ref));
+CREATE TABLE declaration_documents(job_id TEXT PRIMARY KEY REFERENCES import_jobs(id),entry_id TEXT REFERENCES import_entries(id),sha256 TEXT,result_json TEXT NOT NULL);
+CREATE TABLE entry_claims(entry_id TEXT PRIMARY KEY REFERENCES import_entries(id),job_id TEXT NOT NULL REFERENCES import_jobs(id),claims_json TEXT NOT NULL);
+CREATE TABLE entry_reviews(entry_id TEXT NOT NULL REFERENCES import_entries(id),revision INTEGER NOT NULL,review_json TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(entry_id,revision));
+CREATE TABLE media_actions(key TEXT PRIMARY KEY REFERENCES import_requests(key),job_id TEXT REFERENCES import_jobs(id),entry_id TEXT REFERENCES import_entries(id),kind TEXT NOT NULL,revision INTEGER,created_at INTEGER NOT NULL);
+CREATE INDEX media_candidate_jobs ON media_candidates(job_id);
+CREATE INDEX media_blob_owners ON media_blobs(owner_job_id);
+CREATE INDEX media_ref_hashes ON media_refs(sha256);
+CREATE INDEX media_ref_jobs ON media_refs(job_id);
+CREATE INDEX media_publication_hashes ON media_publications(sha256);
+CREATE INDEX media_read_candidates ON media_read_pins(candidate_id);
+CREATE INDEX entry_claim_jobs ON entry_claims(job_id);
 ` }];
 
 export function applyStudioMigrations(connection: DatabaseSync, steps: readonly StudioMigration[] = studioMigrations): void {
