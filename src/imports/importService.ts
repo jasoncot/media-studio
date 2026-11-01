@@ -23,12 +23,13 @@ export function createImportService(deps:{config:StudioConfig;db:StudioDatabase;
   return{
     async start(submissionId,settings,key){
       requireUuid(key,'invalid_idempotency_key');requireSubmission(submissionId);
+      if(c.prepare('SELECT 1 FROM media_withdrawals WHERE submission_id=?').get(submissionId))throw new StudioError(410,'media_withdrawn');
       const upload=c.prepare('SELECT id FROM studio_uploads WHERE submission_id=?').get(submissionId);const existing=journal.getForSubmission(submissionId);const request=c.prepare('SELECT job_id,operation FROM import_requests WHERE key=?').get(key);
       if(request&&(!existing||request.job_id!==existing.id||request.operation!=='start'))throw new StudioError(409,'import_request_conflict');
       if(!upload)throw new StudioError(409,'archive_not_verified');
       if(existing){const result=await uploadGuard(String(upload.id),()=>Promise.resolve(journal.start(String(upload.id),settings,key,existing.importerId)));return{import:result.job,replayed:result.replayed};}
       requireAvailable();const caps=await runner.capabilities();if(!caps.available)throw new StudioError(503,caps.reasonCode??'worker_isolation_unavailable');requireAvailable();
-      const result=await uploadGuard(String(upload.id),()=>Promise.resolve(journal.start(String(upload.id),settings,key,caps.importerId)));coordinator.wake();return{import:result.job,replayed:result.replayed};
+      const result=await uploadGuard(String(upload.id),()=>{if(c.prepare('SELECT 1 FROM media_withdrawals WHERE submission_id=?').get(submissionId))throw new StudioError(410,'media_withdrawn');return Promise.resolve(journal.start(String(upload.id),settings,key,caps.importerId));});coordinator.wake();return{import:result.job,replayed:result.replayed};
     },
     get(id){requireUuid(id,'invalid_import_id');return journal.get(id);},getForSubmission(id){requireSubmission(id);return journal.getForSubmission(id);},
     retry(id,key){requireJob(id);return coordinator.retry(id,key);},

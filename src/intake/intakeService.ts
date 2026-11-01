@@ -32,6 +32,9 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
     requireUuid(id, 'invalid_submission_id');
     if (!db.connection.prepare('SELECT 1 FROM submissions WHERE id=?').get(id)) throw new StudioError(404, 'submission_not_found');
   };
+  const requireLive = (submissionId: string): void => {
+    if (db.connection.prepare('SELECT 1 FROM media_withdrawals WHERE submission_id=?').get(submissionId)) throw new StudioError(410, 'media_withdrawn');
+  };
   const deleteUpload = async (row: UploadRecord, reason: DeleteReason): Promise<void> => {
     if (row.state === 'cancelled' || row.state === 'expired' || row.state === 'retired') return;
     if (db.connection.prepare('SELECT 1 FROM archive_leases WHERE upload_id=?').get(row.id)) throw new StudioError(409, 'archive_in_use');
@@ -85,6 +88,7 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
   return {
     async ensureUpload(submissionId): Promise<{ upload: UploadStatus; replayed: boolean }> {
       requireSubmission(submissionId);
+      requireLive(submissionId);
       return withUploadGuard('submission:' + submissionId, async () => {
         await expire();
         const previous = journal.getForSubmission(submissionId);
@@ -96,6 +100,7 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
         const unwritten = journal.list().filter(row => !['cancelled', 'expired', 'retired'].includes(row.state)).reduce((sum, row) => sum + BigInt(row.declaredBytes - row.committedBytes), 0n);
         if (await files.freeBytes() < BigInt(bytes) + unwritten + outstandingOriginalBytes(db) + BigInt(FREE_HEADROOM_BYTES)) throw new StudioError(507, 'intake_storage_unavailable');
         if (closed) throw new StudioError(503, 'service_closing');
+        requireLive(submissionId);
         const result = journal.reserve(submissionId, config.intakeQuotaBytes);
         // Reserve and acquire the UUID guard without yielding: cancellation and
         // expiry must not delete a file that allocation is still publishing.
@@ -108,13 +113,14 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
     getResumableUpload(id): UploadStatus {
       requireUuid(id, 'invalid_upload_id'); const row = journal.get(id);
       if (!row) throw new StudioError(404, 'upload_not_found');
+      requireLive(row.submissionId);
       if (row.state === 'cancelled' || row.state === 'expired' || row.state === 'retired' || expired(row)) throw new StudioError(410, 'upload_gone');
       if (!['uploading', 'verifying', 'bytes_verified'].includes(row.state)) throw new StudioError(409, 'upload_not_writable');
       return status(row);
     },
     getCapacity: () => journal.capacity(config.intakeQuotaBytes),
     async append(id, offset, source, signal): Promise<number> {
-      return withUploadGuard(id, () => appendUpload({ journal, files, now, signal: AbortSignal.any([signal, shutdown.signal]) }, id, offset, source));
+      return withUploadGuard(id, () => { const row = journal.get(id); if (row) requireLive(row.submissionId); return appendUpload({ journal, files, now, signal: AbortSignal.any([signal, shutdown.signal]) }, id, offset, source); });
     },
     async cancel(submissionId): Promise<void> {
       requireSubmission(submissionId); const row = journal.getForSubmission(submissionId);

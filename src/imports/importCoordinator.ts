@@ -119,8 +119,8 @@ export function createImportCoordinator(deps:ImportCoordinatorDeps):ImportCoordi
   }
   function cancel(jobId:string):Promise<void>{
       const existing=cancellations.get(jobId);if(existing)return existing;const job=requireJob(jobId);
-      if(terminal(job)&&!(job.state==='cancelled'&&job.cleanupPending))return Promise.resolve();
-      if(job.state!=='cancelled')journal.transition(job.id,job.activeAttemptId,[job.state],{state:'cancel_requested',activeAttemptId:null,cleanupPending:true,reasonCode:'operator_cancelled'});
+      if(terminal(job)&&!(['cancelled','withdrawn'].includes(job.state)&&job.cleanupPending))return Promise.resolve();
+      if(!['cancelled','withdrawn'].includes(job.state))journal.transition(job.id,job.activeAttemptId,[job.state],{state:'cancel_requested',activeAttemptId:null,cleanupPending:true,reasonCode:'operator_cancelled'});
       const active=current?.jobId===jobId?current:undefined;active?.controller.abort(new Error('import_cancelled'));
       const task=(async()=>{
         await active?.done;if(!await stopWorkers(jobId))throw new StudioError(503,'worker_stop_unconfirmed');

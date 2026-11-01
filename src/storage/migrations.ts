@@ -86,6 +86,8 @@ CREATE INDEX media_ref_jobs ON media_refs(job_id);
 CREATE INDEX media_publication_hashes ON media_publications(sha256);
 CREATE INDEX media_read_candidates ON media_read_pins(candidate_id);
 CREATE INDEX entry_claim_jobs ON entry_claims(job_id);
+` }, { version: 7, sql: `
+CREATE TABLE media_withdrawals(submission_id TEXT PRIMARY KEY REFERENCES submissions(id),job_id TEXT REFERENCES import_jobs(id),state TEXT NOT NULL CHECK(state IN ('pending','complete')),created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
 ` }];
 
 export function applyStudioMigrations(connection: DatabaseSync, steps: readonly StudioMigration[] = studioMigrations): void {
