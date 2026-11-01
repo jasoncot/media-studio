@@ -1,6 +1,6 @@
 # Studio import acceptance — 31 October 2026
 
-Milestone 3 implements the [approved design](../superpowers/specs/2026-10-31-studio-media-import-design.md) and [ten-task plan](../superpowers/plans/2026-10-31-studio-media-import.md) on feat/studio-media-import. Checks below use disposable workspaces, synthetic images/archives and temporary credentials. No studio material, external image services or production workspace was used. Independent review and its regression fixes are recorded below; integration remains the owner's choice.
+Milestone 3 implements the [approved design](../superpowers/specs/2026-10-31-studio-media-import-design.md) and [ten-task plan](../superpowers/plans/2026-10-31-studio-media-import.md) merged locally into `main` on 1 November 2026. Checks below use disposable workspaces, synthetic images/archives and temporary credentials. No studio material, external image services or production workspace was used. Independent review, its regression fixes and local integration verification are recorded below.
 
 ## Performed
 
@@ -45,3 +45,10 @@ One fresh reviewer evaluated the entire branch and reproduced two Important find
 Post-fix checks: **244/244 portable studio tests**, **29/29 contained worker tests**, studio typecheck/lint/build all pass. Built-service acceptance passed again with **14 synthetic contributions**, all four SIGKILL/restart boundaries and all four hidden-directory variants: **10,096 ms**, peak API RSS **89,731,072 bytes**, zero final charges or running worker units. Extension suite **3,590/3,590**, typecheck/lint/build all pass after the review fixes. The earlier 1 GB intake check remains applicable; these fixes do not change upload transfer code.
 
 The reviewer explicitly set aside production roles/purpose grants, scheduled expiry/restore, browser/download UI, absent models/artwork, real throughput, hostile local path replacement, native-runtime redistribution and the documented pre-existing header timing. Those remain the stated pilot/operating boundaries rather than claims established by this review.
+
+
+## Local main integration — 1 November 2026
+
+The owner selected a local merge. Upstream main had advanced to 9066d13 while the studio work was in progress; origin/main and existing local commits were merged without conflicts (9c7bba0), followed by the reviewed studio branch (72526fa). The merged studio package is byte-for-byte unchanged from reviewed commit 9d1b2bb.
+
+Merged verification passed: **4,046/4,046 extension tests**, **244/244 studio portable tests**, **29/29 contained-worker tests**. Root and studio typecheck, lint and production build also passed. The extension count includes the newly incorporated upstream tests. Existing browser/production acceptance boundaries above remain pending.
