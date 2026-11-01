@@ -125,6 +125,10 @@ export function createLinuxWorkerRunner(deps: { config: StudioConfig; journal: I
       if (!cg) throw new Error('worker_cgroup_missing');
       journal.updateWorker(run.id,{ cgroupPath:cg,state:'running' }); run={ ...run,cgroupPath:cg,state:'running' };
       await verifyControls(run,cg,hello.value.payload);
+      if(run.kind==='decode'){
+        const manifest=JSON.parse(await readFile(join(config.workerRuntimeDirectory,'runtime.json'),'utf8')) as Record<string,unknown>;
+        if(JSON.stringify((hello.value.payload as Record<string,unknown>).nativeVersions)!==JSON.stringify(manifest.nativeVersions))throw new Error('native_runtime_mismatch');
+      }
       await writeWorkerControl(child.stdin,{ ...identity,type:'init',payload:{ kind:run.kind,inputPath:source ? '/input' : null,importerId:input.importerId } });
       return {
         clientPid:child.pid!,
@@ -155,7 +159,8 @@ export function createLinuxWorkerRunner(deps: { config: StudioConfig; journal: I
         if (process.platform!=='linux' || process.versions.unicode!=='17.0') throw new Error('unsupported_worker_host');
         const names=(await readdir(config.workerRuntimeDirectory)).filter(name => /^(probe|archive|image)\.mjs$/.test(name)).sort();
         if (!names.includes('probe.mjs')) throw new Error('worker_runtime_missing');
-        const hash=createHash('sha256').update(JSON.stringify(process.versions));
+        if(!names.includes('archive.mjs')||!names.includes('image.mjs'))throw new Error('worker_runtime_missing');
+        const hash=createHash('sha256').update(JSON.stringify(process.versions)).update(await readFile(join(config.workerRuntimeDirectory,'runtime.json')));
         for (const name of names) hash.update(name).update(await readFile(join(config.workerRuntimeDirectory,name)));
         importerId=hash.digest('hex');
         const run=journal.prepareWorker(null,'probe',null);

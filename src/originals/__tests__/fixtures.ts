@@ -10,7 +10,7 @@ import { registerCleanup } from '../../__tests__/fixtures';
 export const metadata:TechnicalMetadata={format:'jpeg',width:1,height:1,orientation:null,channels:3,bitsPerSample:8,colourSpace:'srgb',hasAlpha:false,hasIccProfile:false};
 export async function storeFixture(originalQuotaBytes=85_899_345_920) {
   const f=await intakeFixture();f.config.originalQuotaBytes=originalQuotaBytes;const imports=createImportJournal(f.db,f.now);const store=await openOriginalStore({config:f.config,db:f.db,now:f.now});registerCleanup(()=>store.close());
-  function job(bytes=Buffer.from('abc')) {
+  function job(bytes:Buffer=Buffer.from('abc')) {
     const submission=f.registry.createSubmission({...f.input,declaredBytes:bytes.length},randomUUID()).submission;
     const upload=f.journal.reserve(submission.id,f.config.intakeQuotaBytes).record;
     f.journal.transition(upload.id,['allocating'],{state:'bytes_verified',committedBytes:bytes.length,actualSha256:'a'.repeat(64)});
