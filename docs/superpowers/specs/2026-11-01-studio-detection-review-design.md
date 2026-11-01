@@ -1,6 +1,6 @@
 # Studio detection, crop correction and exclusion review
 
-**Milestone 4 design for owner review — 1 November 2026.** Builds on the merged [import service](../../../studio-media-server/README.md), [delivery roadmap](../plans/2026-10-30-studio-media-roadmap.md), [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md) and [background addendum](../../proposals/2026-10-30-studio-background-similarity-proposal.md). The owner selected YuNet plus MediaPipe and a private page for inspecting and correcting results. This document does not approve product implementation or claim measured model quality.
+**Owner-approved milestone 4 design — 1 November 2026.** Builds on the merged [import service](../../../studio-media-server/README.md), [delivery roadmap](../plans/2026-10-30-studio-media-roadmap.md), [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md) and [background addendum](../../proposals/2026-10-30-studio-background-similarity-proposal.md). The owner selected YuNet plus MediaPipe and a private page for inspecting and correcting results. The [detailed implementation plan](../plans/2026-11-01-studio-detection-review.md) is ready for owner review; product implementation and model-quality measurements remain pending.
 
 ## Intent and scope
 
@@ -184,10 +184,10 @@ This is a project spanning runtime packaging/evaluation, derived storage/lifecyc
 
 The builder settles exact package/model pins, initial detection/mask numerical thresholds, module/SQL/route names, brush-chunk representation, queue fairness, pinned artifact layout, test-fixture packaging and visual styling within these contracts. Record each choice as an engineering default with evidence. Do not change the selected model families, move processing to an outside provider, add automatic identity grouping, expand rollout scope or weaken containment as an implementation convenience.
 
-No product code, dependencies, model assets, browser server or production material is changed by writing this design. After the owner approves the checked document, write the detailed implementation plan for review.
+No product code, dependencies, model assets, browser server or production material is changed by writing this design. The owner approved the checked design and the detailed implementation plan is ready for review.
 
-## Builder check and proposed engineering calls
+## Builder check and approved engineering calls
 
 One fresh builder check found a single planning ambiguity: the independent stage/artifact permissions when only one pilot purpose is active or later ends. The capability matrix above resolves it using the owner's existing face/person-exclusion intent and explicit per-purpose references. No new owner-only question was required. The check did not evaluate code or model quality.
 
-Calls proposed for owner approval with this design: dedicated Python 3.12 CPU runtime; YuNet's OpenCV-4-compatible export as the initial candidate; EfficientDet-Lite0 person boxes and SelfieMulticlass masks; the separate pilot-purpose matrix; entry-scoped derived results with no initial cross-contribution analysis reuse; memory/queue/output/20-GiB derived-quota budgets; immutable manual reviews; bounded low-resolution previews; explicit continuation for oversized analysis batches; local Bearer-authenticated React review with no original download/export. Exact artifact/runtime pins and measured acceptance thresholds remain implementation-plan work as specified above.
+Calls approved with this design: dedicated Python 3.12 CPU runtime; YuNet's OpenCV-4-compatible export as the initial candidate; EfficientDet-Lite0 person boxes and SelfieMulticlass masks; the separate pilot-purpose matrix; entry-scoped derived results with no initial cross-contribution analysis reuse; memory/queue/output/20-GiB derived-quota budgets; immutable manual reviews; bounded low-resolution previews; explicit continuation for oversized analysis batches; local Bearer-authenticated React review with no original download/export. Exact artifact/runtime pins are recorded in the implementation plan. Runtime compatibility, resource use and model quality require implementation-time measurements; representative studio-quality acceptance remains pending.
