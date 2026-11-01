@@ -163,6 +163,8 @@ Original retention is manual until explicit contribution withdrawal. Withdrawal 
 
 Runtime pins: yauzl 3.4.0 (MIT), csv-parse 7.0.3 (MIT), Sharp 0.35.5 (Apache-2.0), @types/yauzl 3.4.0 (MIT, development). The installed Linux libvips bundle @img/sharp-libvips-linux-x64 1.3.4 is LGPL-3.0-or-later, libvips 8.18.7; codec components carry their own notices. Preserve package licenses and the native bundle's notices when distributing it. dist/workers/runtime.json records all native component versions. Vendored CaseFolding.txt uses Unicode License V3 with SHA-256 `ff8d8fefbf123574205085d6714c36149eb946d717a0c585c27f0f4ef58c4183`. Node Unicode 17.0 is required by the pinned policy.
 
+Local entries and standard 32/64-bit data descriptors must account for the complete span from byte zero to the directory; central records must account for its exact count/span through ZIP/ZIP64 end records. Self-extracting prefixes, unexplained padding and unrecognized records/gaps are rejected. Recovery preserves durable execution checkpoints when workers were already confirmed stopped. First stop confirmation commits elapsed accounting atomically; potentially surviving workers conservatively consume time up to their enforced remaining budget. Repeated stop confirmation cannot consume later downtime.
+
 ## Verification and remaining milestones
 
 ```sh

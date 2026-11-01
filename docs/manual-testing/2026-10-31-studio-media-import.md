@@ -1,6 +1,6 @@
 # Studio import acceptance — 31 October 2026
 
-Milestone 3 implements the [approved design](../superpowers/specs/2026-10-31-studio-media-import-design.md) and [ten-task plan](../superpowers/plans/2026-10-31-studio-media-import.md) on feat/studio-media-import. Checks below use disposable workspaces, synthetic images/archives and temporary credentials. No studio material, external image services or production workspace was used. Final independent review and integration follow this record.
+Milestone 3 implements the [approved design](../superpowers/specs/2026-10-31-studio-media-import-design.md) and [ten-task plan](../superpowers/plans/2026-10-31-studio-media-import.md) on feat/studio-media-import. Checks below use disposable workspaces, synthetic images/archives and temporary credentials. No studio material, external image services or production workspace was used. Independent review and its regression fixes are recorded below; integration remains the owner's choice.
 
 ## Performed
 
@@ -23,7 +23,7 @@ Host validation used Node 24.18.0 / Unicode 17.0 / ICU 78.3, cgroup v2, systemd 
 {"aom":"3.15.1","archive":"3.8.9","cairo":"1.18.6","cgif":"0.5.4","exif":"0.6.26","expat":"2.8.5","ffi":"3.8.0","fontconfig":"2.18.3","freetype":"2.14.3","fribidi":"1.0.17","glib":"2.90.0","harfbuzz":"14.5.0","heif":"1.23.5","highway":"1.4.0","imagequant":"2.4.1","lcms":"2.19.1","mozjpeg":"0826579","pango":"1.58.2","pixman":"0.46.4","png":"1.6.58","proxy-libintl":"0.5","rsvg":"2.63.2","tiff":"4.7.2","uhdr":"2.0.2","vips":"8.18.7","webp":"1.6.0","xml2":"2.15.4","zlib-ng":"2.3.3","sharp":"0.35.5"}
 ```
 
-Only JPEG/PNG/WebP file loaders are enabled by the decoder; presence in this native inventory does not enable other input formats. Keep dependency licenses/native component notices with any redistributed runtime; the installed libvips npm artifact does not include a standalone NOTICE file. Distribution packaging must collect component notices before redistribution. Unicode 17 CaseFolding.txt and LicenseV3.txt are vendored; data SHA-256 is `ff8d8fefbf123574205085d6714c36149eb946d717a0c585c27f0f4ef58c4183`. The loader verifies that hash and Node Unicode version. Build embeds the same verified official text so a missing custom worker directory cannot break metadata-only startup.
+Only JPEG/PNG/WebP file loaders are enabled by the decoder; presence in this native inventory does not enable other input formats. Keep dependency licenses/native component notices with any redistributed runtime; the installed libvips npm artifact does not include a standalone NOTICE file. Distribution packaging must collect component notices before redistribution. Unicode 17 CaseFolding.txt and LICENSE.txt (Unicode License V3) are vendored; data SHA-256 is `ff8d8fefbf123574205085d6714c36149eb946d717a0c585c27f0f4ef58c4183`. The loader verifies that hash and Node Unicode version. Build embeds the same verified official text so a missing custom worker directory cannot break metadata-only startup.
 
 ## Remaining acceptance
 
@@ -34,3 +34,14 @@ The pre-existing headersTimeout=10-second setting is checked on Node's connectio
 ## Plan-to-design check
 
 All design sections have implemented owners: journal/leases, contained protocol/launcher, ZIP inventory/policy/streaming, original reservations/publication/pins, full static decode, resumable coordinator/budgets, explicit declarations, report/review actions, withdrawal/retirement, and authenticated service composition. A small seventh migration adds a durable pre-upload withdrawal tombstone. Router settings validation receives the canonical path policy. Actual process kill checks were completed during service integration. The optional collection-grouping architecture boundary remains documentation only.
+
+## Final independent review and fixes — 1 November 2026
+
+One fresh reviewer evaluated the entire branch and reproduced two Important findings; no Critical or Minor findings were raised. Both were fixed in one pass with tests observed failing before each implementation change. No second review was dispatched.
+
+1. Under-declared central-directory count/size could hide entries while claiming a complete inventory. The envelope now checks every fixed central header/variable-length span, exact record count and complete span through ZIP/ZIP64 end records. A related forged-offset variant also failed first; local entry spans now account for byte zero through the directory, accepting standard signed/unsigned 32/64-bit descriptors and rejecting unexplained prefixes/padding. Actual worker regressions fail for honest/forged directory sizes under both ZIP and ZIP64, and pass after the fix. Built-service cases reject both hidden-count variants with incomplete inventory and zero contribution references.
+2. Recovery previously counted all time since attempt start, including a long outage after workers stopped. Confirmed stop now commits bounded execution accounting in the same transaction as stopped state. Recovery retains that durable elapsed value; uncertain surviving workers conservatively consume no more than the remaining enforced budget. Tests reproduced a 1,000-ms job becoming exhausted after two offline hours, then proved resumption preserves its budget; stop replay and potentially surviving workers are also covered.
+
+Post-fix checks: **244/244 portable studio tests**, **29/29 contained worker tests**, studio typecheck/lint/build all pass. Built-service acceptance passed again with **14 synthetic contributions**, all four SIGKILL/restart boundaries and all four hidden-directory variants: **10,096 ms**, peak API RSS **89,731,072 bytes**, zero final charges or running worker units. Extension suite **3,590/3,590**, typecheck/lint/build all pass after the review fixes. The earlier 1 GB intake check remains applicable; these fixes do not change upload transfer code.
+
+The reviewer explicitly set aside production roles/purpose grants, scheduled expiry/restore, browser/download UI, absent models/artwork, real throughput, hostile local path replacement, native-runtime redistribution and the documented pre-existing header timing. Those remain the stated pilot/operating boundaries rather than claims established by this review.

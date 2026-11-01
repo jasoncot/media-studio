@@ -131,6 +131,24 @@ try {
     const item = await upload(zip([[name, payload]]), first.id, project.id); const job = (await call(`submissions/${item.submission.id}/import`, 'POST', { settings })).import;
     const rejected = await waitJob(job.id, ['rejected']); assert.equal(rejected.reasonCode, expected);
   }
+  for (const forgeSize of [false, true]) {
+    const concealed = zip([['visible.jpg', jpeg], ['../hidden.jpg', jpeg]]); const end = concealed.length - 22;
+    concealed.writeUInt16LE(1, end + 8); concealed.writeUInt16LE(1, end + 10);
+    if (forgeSize) concealed.writeUInt32LE(46 + Buffer.byteLength('visible.jpg'), end + 12);
+    const item = await upload(concealed, first.id, project.id);
+    const job = (await call(`submissions/${item.submission.id}/import`, 'POST', { settings })).import;
+    const rejected = await waitJob(job.id, ['rejected']); assert.equal(rejected.reasonCode, 'invalid_zip_structure'); assert.equal(rejected.inventoryComplete, false);
+    assert.equal(inspect('SELECT * FROM media_refs WHERE job_id=?', job.id).length, 0);
+  }
+  for (const hideAll of [false, true]) {
+    const concealed = zip([['../hidden.jpg', jpeg], ['visible.jpg', jpeg]]); const end = concealed.length - 22;
+    const size = concealed.readUInt32LE(end + 12); const offset = concealed.readUInt32LE(end + 16); const skip = 46 + Buffer.byteLength('../hidden.jpg');
+    concealed.writeUInt16LE(hideAll ? 0 : 1, end + 8); concealed.writeUInt16LE(hideAll ? 0 : 1, end + 10);
+    concealed.writeUInt32LE(hideAll ? 0 : size - skip, end + 12); concealed.writeUInt32LE(offset + (hideAll ? size : skip), end + 16);
+    const item = await upload(concealed, first.id, project.id); const job = (await call(`submissions/${item.submission.id}/import`, 'POST', { settings })).import;
+    const rejected = await waitJob(job.id, ['rejected']); assert.equal(rejected.reasonCode, 'invalid_zip_structure'); assert.equal(rejected.inventoryComplete, false);
+    assert.equal(inspect('SELECT * FROM media_refs WHERE job_id=?', job.id).length, 0);
+  }
   const mismatch = await upload(zip([['portrait.jpg', jpeg]]), first.id, project.id); await stop(service);
   const sourcePath = join(data, 'intake', mismatch.upload.id + '.bin'); const changed = await readFile(sourcePath); changed[35] ^= 1; await writeFile(sourcePath, changed, { mode: 0o600 });
   service = await launch(); const mismatchJob = (await call(`submissions/${mismatch.submission.id}/import`, 'POST', { settings })).import;

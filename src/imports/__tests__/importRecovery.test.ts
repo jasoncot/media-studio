@@ -4,6 +4,26 @@ import { StudioError } from '../../errors';
 import { coordinatorFixture } from './coordinatorFixtures';
 import { metadata } from '../../originals/__tests__/fixtures';
 describe('durable import attempts',()=>{
+  it('confirmed worker stop persists execution without charging a later outage',async()=>{
+    const f=await coordinatorFixture();const attempt=f.journal.claimNext('test-v1')!;
+    const run=f.journal.prepareWorker(attempt.id,'archive',null);f.advance(1000);f.journal.transition(f.job.id,attempt.id,['hashing'],{elapsedMs:1000});f.journal.updateWorker(run.id,{state:'stopped'});
+    f.advance(7_200_000);await f.coordinator.recover();
+    expect(f.journal.get(f.job.id)).toMatchObject({state:'interrupted',elapsedMs:1000});
+    await expect(f.coordinator.retry(f.job.id,randomUUID())).resolves.toHaveProperty('id',f.job.id);
+    await f.wait(['completed_with_issues']);
+  });
+  it('worker stop checkpoints execution atomically and replay cannot charge downtime',async()=>{
+    const f=await coordinatorFixture();const attempt=f.journal.claimNext('test-v1')!;const run=f.journal.prepareWorker(attempt.id,'archive',null);
+    f.advance(1000);f.journal.updateWorker(run.id,{state:'stopped'});expect(f.journal.get(f.job.id)?.elapsedMs).toBe(1000);
+    f.advance(7_200_000);f.journal.updateWorker(run.id,{state:'stopped'});expect(f.journal.get(f.job.id)?.elapsedMs).toBe(1000);
+  });
+  it('potentially surviving workers conservatively consume at most the remaining budget',async()=>{
+    const f=await coordinatorFixture();const attempt=f.journal.claimNext('test-v1')!;
+    f.journal.prepareWorker(attempt.id,'archive',null);f.advance(7_200_000);await f.coordinator.recover();
+    expect(f.journal.get(f.job.id)?.elapsedMs).toBe(3_600_000);
+    expect(f.journal.listWorkers(f.job.id).every(run=>run.state==='stopped')).toBe(true);
+    await expect(f.coordinator.retry(f.job.id,randomUUID())).rejects.toMatchObject({code:'import_budget_exhausted'});
+  });
   it('recoveryReusesValidatedCheckpoints',async()=>{
     const f=await coordinatorFixture([{name:'first.jpg',bytes:Buffer.from('ffd8ff616263','hex')},{name:'second.jpg',bytes:Buffer.from('ffd8ff646566','hex')}]);let failed=false;
     f.images.validate=(_attempt,entry)=>{if(entry.ordinal===2){failed=true;return Promise.reject(new StudioError(503,'worker_isolation_unavailable'));}return Promise.resolve({ok:true,metadata});};

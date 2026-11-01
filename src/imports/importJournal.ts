@@ -122,6 +122,14 @@ export function createImportJournal(db: StudioDatabase, now: () => number): Impo
         const row = c.prepare('SELECT * FROM import_worker_runs WHERE id=?').get(runId);
         if (!row) throw new StudioError(404, 'worker_not_found');
         if (row.state === 'stopped' && change.state && change.state !== 'stopped') throw new StudioError(409, 'worker_state_conflict');
+        if(row.state!=='stopped'&&change.state==='stopped'&&row.attempt_id!==null){
+          const attempt=c.prepare('SELECT * FROM import_attempts WHERE id=?').get(row.attempt_id)!;
+          // Confirmed stop and execution accounting commit together. Recovery
+          // conservatively charges potentially surviving workers up to their
+          // enforced remaining budget, but replaying a stop never charges outage.
+          const elapsed=Math.min(JOB_BUDGET_MS,JOB_BUDGET_MS-Number(attempt.remaining_ms)+Math.max(0,now()-Number(attempt.started_at)));
+          c.prepare('UPDATE import_jobs SET elapsed_ms=MAX(elapsed_ms,?) WHERE id=?').run(elapsed,attempt.job_id);
+        }
         c.prepare('UPDATE import_worker_runs SET cgroup_path=?,state=? WHERE id=?').run(change.cgroupPath === undefined ? row.cgroup_path : change.cgroupPath,change.state ?? row.state,runId);
       });
     },

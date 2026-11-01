@@ -146,8 +146,10 @@ export function createImportCoordinator(deps:ImportCoordinatorDeps):ImportCoordi
     async recover(){
       if(current)throw new StudioError(409,'import_busy');ready=false;
       for(const job of journal.listRecoverable())if(job.activeAttemptId){
-        const attempt=c.prepare('SELECT * FROM import_attempts WHERE id=?').get(job.activeAttemptId);const elapsed=Math.min(JOB_BUDGET_MS,Math.max(job.elapsedMs,attempt?JOB_BUDGET_MS-Number(attempt.remaining_ms)+Math.max(0,now()-Number(attempt.started_at)):job.elapsedMs));
-        journal.transition(job.id,job.activeAttemptId,[job.state],{state:job.state==='cancel_requested'?'cancel_requested':'interrupted',activeAttemptId:null,elapsedMs:elapsed,reasonCode:'process_interrupted'});
+        // Keep durable execution checkpoints when no worker could still be
+        // running. Stopping any surviving worker journals its conservative
+        // elapsed charge atomically before recovery can release its lease.
+        journal.transition(job.id,job.activeAttemptId,[job.state],{state:job.state==='cancel_requested'?'cancel_requested':'interrupted',activeAttemptId:null,elapsedMs:job.elapsedMs,reasonCode:'process_interrupted'});
       }
       const result=await runner.recover(journal.listWorkers());blocked=result.blockedRunIds.length>0;if(blocked)return;
       await originals.recover();

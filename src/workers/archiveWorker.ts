@@ -3,7 +3,7 @@ import { crc32 } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import type { EntryHeader } from '../imports/importTypes';
 import { openWorkerRuntime } from './workerRuntime';
-import { zipEnvelope } from './zipEnvelope';
+import { validateLocalSpans, zipEnvelope } from './zipEnvelope';
 
 function decodeName(flags:number,raw:Buffer,extra:yauzl.ExtraField[]):string {
   if (raw.length>1024) throw new Error('archive_name_limit');
@@ -52,6 +52,7 @@ async function main():Promise<void> {
             records.push({entry,header});await runtime.send('entry',header);
           } catch (error) { await runtime.send('entry_error',{ordinal,reasonCode:'invalid_archive_entry',rawNameSha256:createHash('sha256').update(entry.fileNameRaw).digest('hex')});throw error; }
         }
+        await validateLocalSpans(path,records.map(record=>record.header),bounds.centralOffset);
         inventoried=true;await runtime.send('inventory_end',{count:records.length});continue;
       }
       if (!inventoried || !zip || !Number.isInteger(p.ordinal) || Number(p.ordinal)<1 || Number(p.ordinal)>records.length) throw new Error('invalid_worker_command');
