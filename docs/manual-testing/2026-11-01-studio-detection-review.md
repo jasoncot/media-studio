@@ -21,7 +21,7 @@ This verifies installation, artifact integrity and OpenCV module loading. Actual
 - Purpose grants, expiry, revocation/regrant and action-key isolation: tests passed before the task 1 commit.
 - Retained original reads after ZIP retirement, source/derived read and native-input pins, partial-purpose cleanup, shared-disk admission, short writes, ENOSPC, fsync/unlink failure and promotion-before-reference recovery: tested with real temporary files and SQLite. The final task 3 gate passed 22/22 dedicated tests.
 - All eight EXIF coordinate transforms, zoom/mirror/letterbox mappings, exact crop rounding, bounded draft chunks, replay conflicts, expiry/regrant, missing chunks and stale review revisions: tested.
-- Full studio suite: 301/301 tests passed, zero pending. Typecheck, lint and build passed. Process/socket tests ran with loopback access outside the filesystem sandbox.
+- Full studio suite: 302/302 tests passed, zero pending. Typecheck, lint and build passed. Process/socket tests ran with loopback access outside the filesystem sandbox.
 
 ## Pending milestone acceptance
 

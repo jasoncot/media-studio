@@ -43,6 +43,9 @@ export interface ExclusionReviewInput {
   expectedRevision: number; preparedId: string; basisRunId: string | null; draftId: string;
   decision: 'draft' | 'needs_review' | 'reviewed'; acknowledgeFullImage: boolean;
 }
+export interface MaskDraftInput { preparedId: string; basisRunId: string | null; baseReviewRevision: number }
+export interface MaskDraftDTO extends MaskDraftInput { id: string; entryId: string; expiresAt: number; replayed: boolean }
+export interface MaskChunkReceipt { draftId: string; index: number; digest: string; replayed: boolean }
 export type ArtifactKind = 'rgb' | 'mask_work' | 'preview' | 'thumbnail' | 'auto_mask' | 'effective_mask' | 'crop_preview';
 export interface DerivedReferenceDTO {
   id: string; entryId: string; purpose: Purpose; generation: number;

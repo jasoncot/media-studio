@@ -1,6 +1,6 @@
 # Studio detection, crop correction and exclusion review
 
-**Owner-approved milestone 4 design — 1 November 2026.** Builds on the merged [import service](../../../studio-media-server/README.md), [delivery roadmap](../plans/2026-10-30-studio-media-roadmap.md), [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md) and [background addendum](../../proposals/2026-10-30-studio-background-similarity-proposal.md). The owner selected YuNet plus MediaPipe and a private page for inspecting and correcting results. The [detailed implementation plan](../plans/2026-11-01-studio-detection-review.md) is ready for owner review; product implementation and model-quality measurements remain pending.
+**Owner-approved milestone 4 design — 1 November 2026.** Builds on the merged [import service](../../../studio-media-server/README.md), [delivery roadmap](../plans/2026-10-30-studio-media-roadmap.md), [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md) and [background addendum](../../proposals/2026-10-30-studio-background-similarity-proposal.md). The owner selected YuNet plus MediaPipe and a private page for inspecting and correcting results. The [detailed implementation plan](../plans/2026-11-01-studio-detection-review.md) was approved for direct implementation. Runtime, storage and geometry foundations are implemented; contained image processing, browser review and model-quality measurements remain in progress.
 
 ## Intent and scope
 

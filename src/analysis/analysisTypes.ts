@@ -1,4 +1,4 @@
-import type { ArtifactKind, GrantReceipt, InvalidationReceipt, MachineRun, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RevocationInput } from '../../shared/analysisDtos';
+import type { ArtifactKind, GrantReceipt, InvalidationReceipt, MachineRun, MaskChunkReceipt, MaskDraftDTO, MaskDraftInput, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RevocationInput } from '../../shared/analysisDtos';
 
 export interface Permit { entryId: string; purpose: Purpose; generation: number; grantId: string }
 export interface PilotAuthorizations {
@@ -25,3 +25,9 @@ export interface StagedGeneration { artifacts: Artifact[]; uses: ArtifactUse[] }
 export interface StagedPreparation { prepared: PreparedImage; generation: StagedGeneration; rgbArtifactId: string }
 export interface VisionResult { faceRegions: MachineRun['faceRegions']; personRegions: MachineRun['personRegions']; maskWorkArtifactId: string | null; completeness: 'proposed' | 'incomplete'; reasonCodes: string[] }
 export interface MaskEditSnapshot { draftId: string; entryId: string; preparedId: string; basisRunId: string | null; baseReviewRevision: number; operations: MaskOperation[]; digest: string }
+export interface MaskDrafts {
+  create(entryId: string, input: MaskDraftInput, key: string): MaskDraftDTO;
+  append(draftId: string, index: number, operations: unknown, key: string): MaskChunkReceipt;
+  readForSave(draftId: string, entryId: string, expectedBaseRevision: number): MaskEditSnapshot;
+  expire(): void;
+}
