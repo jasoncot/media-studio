@@ -1,53 +1,14 @@
-import { spawn, execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile, readdir, realpath, lstat, readlink } from 'node:fs/promises';
+import { readFile, readdir, realpath, lstat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
 import type { StudioConfig } from '../config';
 import { StudioError } from '../errors';
 import type { ImportJournal, WorkerRun } from '../imports/importTypes';
+import { helperEnv, deadline, unitProperties, verifyControls, stopContainedUnit } from './linuxContainment';
 import { readWorkerFrames, writeWorkerControl } from './workerProtocol';
 import type { WorkerCapabilities, WorkerCommand, WorkerExit, WorkerIdentity, WorkerInput, WorkerRunner, WorkerSession } from './workerTypes';
-
-const namespaces = ['mnt','net','pid','user','ipc','uts','cgroup'];
-const helperEnv = (): NodeJS.ProcessEnv => ({ PATH:'/usr/bin:/bin', XDG_RUNTIME_DIR:process.env.XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS:process.env.DBUS_SESSION_BUS_ADDRESS });
-function command(file: string, args: string[], timeout = 5000): Promise<string> {
-  return new Promise((resolve,reject) => { execFile(file,args,{ env:helperEnv(),timeout,maxBuffer:16_384 },(error,stdout) => error ? reject(new Error('worker_helper_failed',{ cause:error })) : resolve(stdout)); });
-}
-async function deadline<T>(work: Promise<T>, milliseconds: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try { return await Promise.race([work,new Promise<never>((_,reject) => { timer=setTimeout(() => reject(new Error('worker_deadline')),milliseconds); })]); }
-  finally { clearTimeout(timer); }
-}
-async function unitProperties(name: string): Promise<Record<string,string>> {
-  const text = await command('/usr/bin/systemctl',['--user','show',name,'--property=LoadState,ActiveState,ControlGroup,Result']);
-  return Object.fromEntries(text.trim().split('\n').map(line => { const index=line.indexOf('='); return [line.slice(0,index),line.slice(index+1)]; }));
-}
-function cgroupRoot(path: string, run: WorkerRun): string {
-  if (!path.startsWith('/user.slice/') || path.includes('..') || basename(path) !== run.unitName) throw new Error('invalid_worker_cgroup');
-  return '/sys/fs/cgroup'+path;
-}
-async function verifyControls(run: WorkerRun, path: string, hello: unknown): Promise<void> {
-  const root=cgroupRoot(path,run);
-  const [memory,swap,cpu,pids,processes] = await Promise.all(['memory.max','memory.swap.max','cpu.max','pids.max','cgroup.procs'].map(file => readFile(join(root,file),'utf8')));
-  const [quota,period]=cpu.trim().split(' ').map(Number);
-  if (Number(memory.trim()) !== (run.kind === 'decode' ? 2_147_483_648 : 268_435_456) || swap.trim() !== '0' || pids.trim() !== '32' || !Number.isSafeInteger(quota) || !Number.isSafeInteger(period) || quota<=0 || period<=0 || quota>period) throw new Error('worker_controls_unavailable');
-  if (!hello || typeof hello !== 'object') throw new Error('invalid_worker_hello');
-  const payload = hello as Record<string,unknown>; const ns=payload.namespaces as Record<string,unknown> | undefined;
-  if (!ns || payload.capEff !== '0000000000000000' || payload.noNewPrivileges !== true) throw new Error('worker_namespaces_unavailable');
-  for (const name of namespaces) {
-    if (typeof ns[name] !== 'string' || ns[name] === await readlink('/proc/self/ns/'+name)) throw new Error('worker_namespaces_unavailable');
-  }
-  // A forged hello cannot substitute for a process actually inside these namespaces.
-  let matched = false;
-  for (const pid of processes.trim().split(/\s+/)) {
-    if (!/^\d+$/.test(pid)) continue;
-    try {
-      if ((await Promise.all(namespaces.map(name => readlink(`/proc/${pid}/ns/${name}`)))).every((value,index) => value === ns[namespaces[index]])) matched=true;
-    } catch { /* A process can exit during inspection; a live matching worker is required. */ }
-  }
-  if (!matched) throw new Error('worker_namespace_process_missing');
-}
 
 export function createLinuxWorkerRunner(deps: { config: StudioConfig; journal: ImportJournal; now: () => number }): WorkerRunner {
   const { config,journal }=deps; const stopping=new Map<string,Promise<WorkerExit>>();
@@ -60,25 +21,7 @@ export function createLinuxWorkerRunner(deps: { config: StudioConfig; journal: I
     const operation=(async (): Promise<WorkerExit> => {
       try {
         if (run.unitName!==`studio-media-${config.studioId}-${run.id}.service` || run.studioId!==config.studioId || !/^[0-9a-f-]{36}$/.test(run.id)) throw new Error('invalid_worker_identity');
-        const end=Date.now()+5000; const props=await unitProperties(run.unitName);
-        const cg=props.ControlGroup || run.cgroupPath;
-        if (props.LoadState!=='not-found') {
-          await command('/usr/bin/systemctl',['--user','kill','--kill-whom=all','--signal=KILL',run.unitName],Math.max(1,end-Date.now())).catch(() => undefined);
-          // --collect can remove the unit between kill and stop. Commands are not the proof: verify cgroup emptiness and final unit state below.
-          await command('/usr/bin/systemctl',['--user','stop',run.unitName],Math.max(1,end-Date.now())).catch(() => undefined);
-        }
-        if (cg) {
-          const path=join(cgroupRoot(cg,run),'cgroup.events');
-          for (;;) {
-            let events: string;
-            try { events=await readFile(path,'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code==='ENOENT') break; throw error; }
-            if (/^populated 0$/m.test(events)) break;
-            if (Date.now()>=end) throw new Error('worker_stop_unconfirmed');
-            await new Promise(resolve => setTimeout(resolve,20));
-          }
-        }
-        const after=await unitProperties(run.unitName);
-        if (!['inactive','failed',''].includes(after.ActiveState ?? '') && after.LoadState!=='not-found') throw new Error('worker_stop_unconfirmed');
+        await stopContainedUnit(run);
         journal.updateWorker(run.id,{ state:'stopped' });
         return { code:null,signal:null,reasonCode:null,confirmedStopped:true };
       } catch (error) { return { code:null,signal:null,reasonCode:'worker_stop_unconfirmed',confirmedStopped:false,diagnostic:error }; }
@@ -124,7 +67,7 @@ export function createLinuxWorkerRunner(deps: { config: StudioConfig; journal: I
       const props=await unitProperties(run.unitName); const cg=props.ControlGroup;
       if (!cg) throw new Error('worker_cgroup_missing');
       journal.updateWorker(run.id,{ cgroupPath:cg,state:'running' }); run={ ...run,cgroupPath:cg,state:'running' };
-      await verifyControls(run,cg,hello.value.payload);
+      await verifyControls(run,cg,hello.value.payload,run.kind==='decode' ? 2_147_483_648 : 268_435_456);
       if(run.kind==='decode'){
         const manifest=JSON.parse(await readFile(join(config.workerRuntimeDirectory,'runtime.json'),'utf8')) as Record<string,unknown>;
         if(JSON.stringify((hello.value.payload as Record<string,unknown>).nativeVersions)!==JSON.stringify(manifest.nativeVersions))throw new Error('native_runtime_mismatch');

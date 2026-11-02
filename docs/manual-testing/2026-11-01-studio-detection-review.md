@@ -21,8 +21,15 @@ This verifies installation, artifact integrity and OpenCV module loading. Actual
 - Purpose grants, expiry, revocation/regrant and action-key isolation: tests passed before the task 1 commit.
 - Retained original reads after ZIP retirement, source/derived read and native-input pins, partial-purpose cleanup, shared-disk admission, short writes, ENOSPC, fsync/unlink failure and promotion-before-reference recovery: tested with real temporary files and SQLite. The final task 3 gate passed 22/22 dedicated tests.
 - All eight EXIF coordinate transforms, zoom/mirror/letterbox mappings, exact crop rounding, bounded draft chunks, replay conflicts, expiry/regrant, missing chunks and stale review revisions: tested.
-- Full studio suite: 302/302 tests passed, zero pending. Typecheck, lint and build passed. Process/socket tests ran with loopback access outside the filesystem sandbox.
+- Full studio suite: 314/314 tests passed, zero pending. Typecheck, lint and build passed. Process/socket tests ran with loopback access outside the filesystem sandbox.
+
+## Analysis containment — performed 2 November 2026
+
+- Node and Python probes ran inside actual Linux namespaces with verified 2-GiB memory, zero swap, one CPU, 32-task and 64-MiB tmpfs limits. Inputs, model files and runtime were read-only; existing private database reads, host TCP connectivity and GPU devices were denied. Filling tmpfs produced ENOSPC.
+- Five native analysis tests passed, including observed `memory.events` OOM-kill enforcement, stderr overflow termination and API-client death with descendant cleanup. Stop proof checks both cgroup emptiness and final unit state.
+- All 29 existing native import-worker tests passed after the shared containment helper extraction.
+- Cross-language UTF-8 framing fixture and malformed/bounded protocol checks passed (six Node framing tests, five Python tests); six analysis journal tests passed. Explicit build/staging creates immutable worker version directories and atomically switches the verified runtime inventory.
 
 ## Pending milestone acceptance
 
-Actual analysis containment/OOM/process-death checks, model inference, prepared/crop/mask render checks, queue/recovery/lifecycle integration, private browser review, complete built-service/SIGKILL acceptance and extension regression checks remain pending. No Chrome review checks or representative studio benchmark have been performed. No studio photographs have been used.
+Model inference, prepared/crop/mask render checks, queue/recovery/lifecycle integration, private browser review, complete built-service/SIGKILL acceptance and extension regression checks remain pending. No Chrome review checks or representative studio benchmark have been performed. No studio photographs have been used.

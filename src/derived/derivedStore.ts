@@ -101,7 +101,7 @@ export async function openDerivedStore(deps: { config: StudioConfig; db: StudioD
       c.prepare('INSERT INTO derived_job_pins VALUES(?,?,?,?,?,?)').run(pin, input.id, value.jobId, value.attemptId, value.entryId, now());
       try {
         await files.verify(input.path, input); owner(value, true); authorizations.assertCurrent(permit);
-        const result = await work(input);
+        const result = await work({ ...input, pinId: pin });
         if (c.prepare("SELECT 1 FROM analysis_worker_runs WHERE attempt_id=? AND state!='stopped'").get(value.attemptId)) throw new StudioError(409, 'media_in_use');
         return result;
       } finally {

@@ -4,7 +4,7 @@ import { requireUuid } from '../submissions/validation';
 import type { TechnicalMetadata } from '../imports/importTypes';
 import type { OriginalContext } from './originalContext';
 
-export interface RetainedInput { entryId: string; sha256: string; path: string; bytes: number; metadata: TechnicalMetadata }
+export interface RetainedInput { pinId: string; entryId: string; sha256: string; path: string; bytes: number; metadata: TechnicalMetadata }
 export interface SourceOwner { kind: 'analysis' | 'media_read'; id: string }
 
 export async function withRetainedInput<T>(ctx: OriginalContext, entryId: string, owner: SourceOwner, work: (source: RetainedInput) => Promise<T>): Promise<T> {
@@ -29,7 +29,7 @@ export async function withRetainedInput<T>(ctx: OriginalContext, entryId: string
       const path = ctx.files.objectPath(hash), actual = await ctx.files.hash(path);
       if (actual.sha256 !== hash || actual.bytes !== Number((c.prepare('SELECT bytes FROM media_blobs WHERE sha256=?').get(hash))?.bytes)) throw new StudioError(507, 'media_storage_corrupt');
       current();
-      return { entryId, sha256: hash, path, bytes: actual.bytes, metadata: JSON.parse(String(row.metadata_json)) as TechnicalMetadata };
+      return { pinId: pin, entryId, sha256: hash, path, bytes: actual.bytes, metadata: JSON.parse(String(row.metadata_json)) as TechnicalMetadata };
     });
     return await work(source);
   } finally {

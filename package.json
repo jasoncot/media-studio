@@ -13,8 +13,10 @@
     "build": "node scripts/build.mjs",
     "start": "node dist/main.mjs",
     "test:worker": "vitest run --config vitest.worker.config.ts",
+    "test:analysis:worker": "vitest run --config vitest.analysis-worker.config.ts",
     "runtime:analysis:provision": "node scripts/provision-analysis-runtime.mjs",
-    "runtime:analysis:verify": "node scripts/provision-analysis-runtime.mjs --verify"
+    "runtime:analysis:verify": "node scripts/provision-analysis-runtime.mjs --verify",
+    "runtime:analysis:stage": "node scripts/stage-analysis-workers.mjs"
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",

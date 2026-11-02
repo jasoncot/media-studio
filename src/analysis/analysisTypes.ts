@@ -1,4 +1,4 @@
-import type { ArtifactKind, GrantReceipt, InvalidationReceipt, MachineRun, MaskChunkReceipt, MaskDraftDTO, MaskDraftInput, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RevocationInput } from '../../shared/analysisDtos';
+import type { AnalysisCapabilities, AnalysisCounts, AnalysisJob, AnalysisRequest, AnalysisState, ArtifactKind, GrantReceipt, InvalidationReceipt, MachineRun, MaskChunkReceipt, MaskDraftDTO, MaskDraftInput, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RevocationInput } from '../../shared/analysisDtos';
 
 export interface Permit { entryId: string; purpose: Purpose; generation: number; grantId: string }
 export interface PilotAuthorizations {
@@ -16,10 +16,12 @@ export interface AnalysisWorkerRun {
   id: string; jobId: string | null; attemptId: string | null; entryId: string | null; studioId: string;
   kind: 'prepare' | 'vision' | 'render' | 'raster' | 'probe'; unitName: string; cgroupPath: string | null;
   state: 'prepared' | 'running' | 'stopped';
+  budgetMs: number;
 }
 export interface ArtifactOwner { jobId: string; attemptId: string; entryId: string }
 export interface ArtifactSpec { bytes: number; sha256: string; encoding: 'rgb8' | 'mask8' | 'webp' | 'png'; width: number; height: number; pixelsSha256: string | null }
 export interface Artifact extends ArtifactSpec { id: string; owner: ArtifactOwner; kind: ArtifactKind; path: string }
+export interface PinnedArtifact extends Artifact { pinId: string }
 export interface ArtifactUse { artifactId: string; permit: Permit; preparedId: string | null; reviewId: string | null; reviewRevision: number | null }
 export interface StagedGeneration { artifacts: Artifact[]; uses: ArtifactUse[] }
 export interface StagedPreparation { prepared: PreparedImage; generation: StagedGeneration; rgbArtifactId: string }
@@ -30,4 +32,45 @@ export interface MaskDrafts {
   append(draftId: string, index: number, operations: unknown, key: string): MaskChunkReceipt;
   readForSave(draftId: string, entryId: string, expectedBaseRevision: number): MaskEditSnapshot;
   expire(): void;
+}
+export interface AnalysisIdentity { protocol: 2; domain: 'analysis'; studioId: string; jobId: string | null; attemptId: string | null; entryId: string | null; runId: string }
+export type AnalysisControlType = 'hello' | 'init' | 'batch' | 'batch_end' | 'execute' | 'artifact_begin' | 'artifact_end' | 'regions' | 'result' | 'failure';
+export interface AnalysisControl extends AnalysisIdentity { type: AnalysisControlType; payload: unknown }
+export type AnalysisMessage = AnalysisControl | { type: 'data'; data: Buffer };
+interface AnalysisInputBase { fingerprint: string; remainingMs: number }
+export type AnalysisWorkerInput = AnalysisInputBase & (
+  | { kind: 'probe'; runtime: 'node' | 'python'; probeInput?: 'none' | 'model' }
+  | { kind: 'prepare'; sourcePinId: string; payload: Record<string, unknown> }
+  | { kind: 'render'; sourcePinId: string; payload: Record<string, unknown> }
+  | { kind: 'vision'; inputPinId: string; payload: Record<string, unknown> }
+  | { kind: 'raster'; inputPinId: string | null; payload: Record<string, unknown> }
+);
+export interface AnalysisCheckpoint { workState?: 'queued' | 'processing' | 'prepared' | 'complete' | 'failed' | 'skipped'; checkpoint?: Record<string, unknown>; jobState?: AnalysisState; reasonCode?: string | null; counts?: AnalysisCounts; cleanupPending?: boolean }
+export interface AnalysisSource { relativePath: string; bytes: number; sha256: string; artifactKind: ArtifactKind | 'source' }
+export interface AnalysisJournal {
+  start(request: AnalysisRequest, fingerprint: string, key: string): AnalysisJob & { replayed: boolean };
+  get(jobId: string): AnalysisJob | null;
+  claimNext(): AnalysisAttempt | null;
+  attempt(attemptId: string): AnalysisAttempt;
+  checkpoint(attemptId: string, change: AnalysisCheckpoint): void;
+  prepareWorker(attemptId: string | null, kind: AnalysisWorkerRun['kind']): AnalysisWorkerRun;
+  updateWorker(runId: string, change: { state?: AnalysisWorkerRun['state']; cgroupPath?: string | null }): void;
+  workers(jobId?: string): AnalysisWorkerRun[];
+  validateInput(run: AnalysisWorkerRun, input: AnalysisWorkerInput): AnalysisSource | null;
+  invalidate(entryId: string, purpose: Purpose, generation: number): void;
+  recoverable(): AnalysisJob[];
+}
+export interface AnalysisWorkerExit { code: number | null; signal: NodeJS.Signals | null; reasonCode: string | null; confirmedStopped: boolean; diagnostic?: unknown }
+export interface AnalysisWorkerSession {
+  readonly clientPid: number;
+  messages: AsyncIterable<AnalysisMessage>;
+  send(message: AnalysisControl): Promise<void>;
+  exited: Promise<AnalysisWorkerExit>;
+  stop(): Promise<AnalysisWorkerExit>;
+}
+export interface AnalysisRunner {
+  capabilities(): Promise<AnalysisCapabilities>;
+  start(run: AnalysisWorkerRun, input: AnalysisWorkerInput): Promise<AnalysisWorkerSession>;
+  stop(run: AnalysisWorkerRun): Promise<AnalysisWorkerExit>;
+  recover(runs: readonly AnalysisWorkerRun[]): Promise<{ stoppedRunIds: string[]; blockedRunIds: string[] }>;
 }

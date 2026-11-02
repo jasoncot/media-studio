@@ -1,5 +1,5 @@
 import type { ArtifactKind, DerivedCapacity, Purpose } from '../../shared/analysisDtos';
-import type { Artifact, ArtifactOwner, ArtifactSpec, ArtifactUse, Permit, PilotAuthorizations } from '../analysis/analysisTypes';
+import type { Artifact, ArtifactOwner, ArtifactSpec, ArtifactUse, Permit, PilotAuthorizations, PinnedArtifact } from '../analysis/analysisTypes';
 import type { StudioConfig } from '../config';
 import type { StudioDatabase } from '../storage/storageTypes';
 
@@ -10,7 +10,7 @@ export interface DerivedStore {
   publish(owner: ArtifactOwner, uses: ArtifactUse[], commit?: () => undefined): Promise<void>;
   finishImage(owner: ArtifactOwner): Promise<void>;
   withRead<T>(refId: string, permit: Permit, work: (reader: AsyncIterable<Uint8Array>, meta: MediaMeta) => Promise<T>): Promise<T>;
-  withInput<T>(artifactId: string, owner: ArtifactOwner, purpose: Purpose, work: (input: Artifact) => Promise<T>): Promise<T>;
+  withInput<T>(artifactId: string, owner: ArtifactOwner, purpose: Purpose, work: (input: PinnedArtifact) => Promise<T>): Promise<T>;
   cleanupOwner(jobId: string): Promise<void>;
   recover(): Promise<void>;
   capacity(): DerivedCapacity;
