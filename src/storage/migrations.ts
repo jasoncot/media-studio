@@ -88,6 +88,65 @@ CREATE INDEX media_read_candidates ON media_read_pins(candidate_id);
 CREATE INDEX entry_claim_jobs ON entry_claims(job_id);
 ` }, { version: 7, sql: `
 CREATE TABLE media_withdrawals(submission_id TEXT PRIMARY KEY REFERENCES submissions(id),job_id TEXT REFERENCES import_jobs(id),state TEXT NOT NULL CHECK(state IN ('pending','complete')),created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+` }, { version: 8, sql: `
+CREATE TABLE pilot_grants(
+ id TEXT PRIMARY KEY,submission_id TEXT NOT NULL REFERENCES submissions(id),evidence_ref TEXT NOT NULL,
+ material_kind TEXT NOT NULL CHECK(material_kind IN ('synthetic','authorized_pilot')),expires_at INTEGER,
+ revision INTEGER NOT NULL CHECK(revision>=1),created_at INTEGER NOT NULL,studio_id TEXT NOT NULL
+);
+CREATE TABLE pilot_grant_revisions(
+ grant_id TEXT NOT NULL REFERENCES pilot_grants(id),revision INTEGER NOT NULL CHECK(revision>=1),
+ operation TEXT NOT NULL,scope_json TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(grant_id,revision)
+);
+CREATE TABLE pilot_purposes(
+ entry_id TEXT NOT NULL REFERENCES import_entries(id),purpose TEXT NOT NULL CHECK(purpose IN ('crop_review','exclusion_review')),
+ grant_id TEXT NOT NULL REFERENCES pilot_grants(id),generation INTEGER NOT NULL CHECK(generation>=1),
+ state TEXT NOT NULL CHECK(state IN ('active','ended')),PRIMARY KEY(entry_id,purpose)
+);
+CREATE INDEX pilot_active_grants ON pilot_purposes(grant_id,state);
+CREATE TABLE analysis_invalidation_groups(id TEXT PRIMARY KEY,grant_id TEXT REFERENCES pilot_grants(id),created_at INTEGER NOT NULL);
+CREATE TABLE analysis_invalidations(
+ id TEXT PRIMARY KEY,group_id TEXT NOT NULL REFERENCES analysis_invalidation_groups(id),entry_id TEXT NOT NULL REFERENCES import_entries(id),
+ purpose TEXT NOT NULL CHECK(purpose IN ('crop_review','exclusion_review')),generation INTEGER NOT NULL CHECK(generation>=1),
+ reason TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('pending','complete')),created_at INTEGER NOT NULL
+);
+CREATE INDEX analysis_pending_invalidations ON analysis_invalidations(state);
+CREATE TABLE analysis_jobs(
+ id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('analysis','render','evaluation')),
+ submission_id TEXT NOT NULL REFERENCES submissions(id),request_json TEXT NOT NULL,selection_json TEXT NOT NULL,settings_json TEXT NOT NULL,
+ fingerprint TEXT NOT NULL,parent_continuation_id TEXT REFERENCES analysis_jobs(id),
+ state TEXT NOT NULL CHECK(state IN ('queued','processing','publishing','waiting_capacity','interrupted','cancel_requested','cancelled','completed','completed_with_issues','withdrawn')),
+ active_attempt_id TEXT,elapsed_ms INTEGER NOT NULL DEFAULT 0 CHECK(elapsed_ms>=0),counts_json TEXT NOT NULL,
+ cleanup_pending INTEGER NOT NULL DEFAULT 0 CHECK(cleanup_pending IN (0,1)),created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,reason_code TEXT
+);
+CREATE UNIQUE INDEX analysis_single_active_job ON analysis_jobs((1)) WHERE state IN ('processing','publishing');
+CREATE TABLE analysis_entry_checkpoints(
+ entry_id TEXT NOT NULL REFERENCES import_entries(id),fingerprint TEXT NOT NULL,
+ elapsed_ms INTEGER NOT NULL DEFAULT 0 CHECK(elapsed_ms>=0),retry_count INTEGER NOT NULL DEFAULT 0 CHECK(retry_count BETWEEN 0 AND 2),
+ PRIMARY KEY(entry_id,fingerprint)
+);
+CREATE TABLE analysis_work_items(
+ id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES analysis_jobs(id),entry_id TEXT NOT NULL REFERENCES import_entries(id),
+ ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 1 AND 10000),permits_json TEXT NOT NULL,state TEXT NOT NULL,
+ checkpoint_json TEXT NOT NULL DEFAULT '{}',reason_code TEXT,UNIQUE(job_id,entry_id),UNIQUE(job_id,ordinal)
+);
+CREATE TABLE analysis_attempts(
+ id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES analysis_jobs(id),work_item_id TEXT NOT NULL REFERENCES analysis_work_items(id),
+ entry_id TEXT NOT NULL REFERENCES import_entries(id),number INTEGER NOT NULL CHECK(number>=1),fingerprint TEXT NOT NULL,
+ permits_json TEXT NOT NULL,remaining_image_ms INTEGER NOT NULL CHECK(remaining_image_ms>=0),remaining_job_ms INTEGER NOT NULL CHECK(remaining_job_ms>=0),
+ started_at INTEGER NOT NULL,UNIQUE(work_item_id,number)
+);
+CREATE TABLE analysis_worker_runs(
+ id TEXT PRIMARY KEY,job_id TEXT REFERENCES analysis_jobs(id),attempt_id TEXT REFERENCES analysis_attempts(id),
+ entry_id TEXT REFERENCES import_entries(id),studio_id TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('prepare','vision','render','raster','probe')),unit_name TEXT NOT NULL UNIQUE,cgroup_path TEXT,
+ state TEXT NOT NULL CHECK(state IN ('prepared','running','stopped')),started_at INTEGER,stopped_at INTEGER,charged_ms INTEGER NOT NULL DEFAULT 0 CHECK(charged_ms>=0),
+ CHECK((kind='probe' AND job_id IS NULL AND attempt_id IS NULL AND entry_id IS NULL) OR (kind!='probe' AND job_id IS NOT NULL AND attempt_id IS NOT NULL AND entry_id IS NOT NULL))
+);
+CREATE TABLE analysis_actions(
+ key TEXT PRIMARY KEY REFERENCES import_requests(key),job_id TEXT REFERENCES analysis_jobs(id),entry_id TEXT REFERENCES import_entries(id),
+ purpose TEXT CHECK(purpose IN ('crop_review','exclusion_review')),generation INTEGER CHECK(generation>=1),operation TEXT NOT NULL
+);
 ` }];
 
 export function applyStudioMigrations(connection: DatabaseSync, steps: readonly StudioMigration[] = studioMigrations): void {

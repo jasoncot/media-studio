@@ -1,0 +1,56 @@
+import type { Matrix3, Point, Rect } from './geometryTypes';
+
+export type Purpose = 'crop_review' | 'exclusion_review';
+export interface PilotGrantInput {
+  submissionId: string; entryIds: string[] | null; purposes: Purpose[];
+  evidenceRef: string; materialKind: 'synthetic' | 'authorized_pilot'; expiresAt: number | null;
+}
+export interface RevocationInput { expectedRevision: number; purposes: Purpose[]; entryIds: string[] | null }
+export interface GrantReceipt { grantId: string; revision: number; replayed: boolean }
+export interface InvalidationReceipt { id: string; grantId: string | null; cleanupPending: boolean; replayed: boolean }
+export interface ReviewReceipt { revision: number; reviewId: string; renderState: 'pending'; replayed: boolean }
+export interface RenderReceipt { jobId: string; revision: number; replayed: boolean }
+export interface AnalysisRequest { submissionId: string; entryIds: string[] | null; purposes: Purpose[]; mode: 'automatic' | 'manual' }
+export type AnalysisState = 'queued' | 'processing' | 'publishing' | 'waiting_capacity' | 'interrupted' | 'cancel_requested' | 'cancelled' | 'completed' | 'completed_with_issues' | 'withdrawn';
+export interface AnalysisCounts { entries: number; prepared: number; proposed: number; incomplete: number; failed: number; pendingReviews: number }
+export interface AnalysisJob {
+  id: string; kind: 'analysis' | 'render' | 'evaluation'; request: AnalysisRequest; fingerprint: string;
+  parentContinuationId: string | null; state: AnalysisState; activeAttemptId: string | null;
+  elapsedMs: number; counts: AnalysisCounts; cleanupPending: boolean; createdAt: number; updatedAt: number;
+}
+export interface PreparedImage {
+  id: string; entryId: string; sourceSha256: string; encodedWidth: number; encodedHeight: number;
+  uprightWidth: number; uprightHeight: number; orientation: number; sourceToUpright: Matrix3;
+  analysisWidth: number; analysisHeight: number; uprightToAnalysis: Matrix3;
+  preprocessingId: string; previewId: string; thumbnailId: string;
+}
+export interface RegionProposal { id: string; runId: string; ordinal: number; box: Rect; score: number }
+export interface MachineRun {
+  id: string; entryId: string; preparedId: string; fingerprint: string;
+  completeness: 'proposed' | 'incomplete'; reasonCodes: string[];
+  faceRegions: RegionProposal[]; personRegions: RegionProposal[]; maskArtifactId: string | null;
+}
+export interface CropChange {
+  regionId: string | null; proposalId: string | null; box: Rect | null;
+  disposition: 'accepted' | 'excluded'; profileRef: string | null;
+}
+export interface CropReviewInput { expectedRevision: number; preparedId: string; basisRunId: string | null; changes: CropChange[] }
+export type MaskOperation =
+  | { kind: 'rectangle'; mode: 'exclude' | 'restore'; box: Rect }
+  | { kind: 'polygon'; mode: 'exclude' | 'restore'; points: Point[] }
+  | { kind: 'brush'; mode: 'exclude' | 'restore'; points: Point[]; radius: number };
+export interface ExclusionReviewInput {
+  expectedRevision: number; preparedId: string; basisRunId: string | null; draftId: string;
+  decision: 'draft' | 'needs_review' | 'reviewed'; acknowledgeFullImage: boolean;
+}
+export type ArtifactKind = 'rgb' | 'mask_work' | 'preview' | 'thumbnail' | 'auto_mask' | 'effective_mask' | 'crop_preview';
+export interface DerivedReferenceDTO {
+  id: string; entryId: string; purpose: Purpose; generation: number;
+  kind: Exclude<ArtifactKind, 'rgb' | 'mask_work'>; bytes: number; mime: 'image/webp' | 'image/png';
+  width: number; height: number; reviewRevision: number | null;
+}
+export interface EntryFilter { submissionId?: string; projectId?: string; photographerId?: string; profileRef?: string; reviewState?: 'pending' | 'reviewed'; purpose?: Purpose }
+export interface Capability { available: boolean; reasonCode: string | null }
+export interface AnalysisCapabilities { fingerprint: string; stages: Record<'prepare' | 'face' | 'person' | 'segment' | 'render', Capability> }
+export interface AnalysisAvailability { ready: boolean; reasonCode: string | null }
+export interface DerivedCapacity { limitBytes: number; reservedBytes: number; committedBytes: number; chargedBytes: number; freeBudgetBytes: number }

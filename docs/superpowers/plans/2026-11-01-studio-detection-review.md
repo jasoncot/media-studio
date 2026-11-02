@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node >=24.18.0 <25, TypeScript, SQLite, existing Sharp 0.35.5, Python 3.12.16, MediaPipe 0.10.35, opencv-contrib-python 4.12.0.88, NumPy 2.2.6, React 18.3.1, Vite 8.3.5, Vitest 5.0.5 and Playwright 1.64.1.
 
-**Spec:** Owner-approved [detection/crop/exclusion review design](../specs/2026-11-01-studio-detection-review-design.md). Preserve the owner's native/direct implementation method and one final fresh whole-branch review. This plan requires owner review before implementation; planning has installed no dependencies or models.
+**Spec:** Owner-approved [detection/crop/exclusion review design](../specs/2026-11-01-studio-detection-review-design.md). Preserve the owner's native/direct implementation method and one final fresh whole-branch review. The owner approved this plan for direct implementation on 1 November 2026. Planning installed no dependencies or models; execution evidence is recorded per task.
 
 ## Global Constraints
 
@@ -140,11 +140,11 @@ Drafts expire after **86,400,000 ms** and sweep every60,000ms. Final save verifi
 
 **Interfaces:** `createPilotAuthorizations({db,now}): PilotAuthorizations` exposes `grant(input:PilotGrantInput,key:string):GrantReceipt`, `requirePermit(entryId:string,purpose:Purpose):Permit`, `assertCurrent(permit:Permit):void`, `revoke(grantId:string,input:RevocationInput,key:string):InvalidationReceipt`, `expire():InvalidationReceipt[]`; revocation/expiry creates durable intents and changes generations, without awaiting physical cleanup. Define `RevocationInput` exactly as the API row and receipts with IDs/revision/cleanupPending/replayed only. All domain types above originate here.
 
-- [ ] **Step 1: Write tests** `singlePurposeDoesNotAuthorizeTheOther`, `regrantCannotReviveAnOldGeneration`, `expiryDeniesBeforeSweep`, `migrationPreservesImportOwnership`. Pin `expect(()=>auth.requirePermit(entry,'exclusion_review')).toThrow('purpose_not_authorized')` after crop-only grant; at expiresAt exactly, old permit fails; a declared permission_ref alone never grants either purpose. Test overlapping grant conflict, per-purpose partial revocation, action-key conflict with an existing import/review key, future/unpublished entries excluded from snapshots, rollback and old-worker row preservation.
-- [ ] **Step 2: Run** `npm test -- src/analysis/__tests__/pilotAuthorizations.test.ts src/analysis/__tests__/analysisMigrations.test.ts` in studio package. Expected RED for absent factory/schema.
-- [ ] **Step 3: Implement** the contracts and migration8. Add config `derivedQuotaBytes` default21,474,836,480/min67,108,864, `analysisRuntimeDirectory` absolute default package `.analysis-runtime`, `reviewUiDirectory` absolute default `dist/ui`; env keys `STUDIO_MEDIA_DERIVED_QUOTA_BYTES`, `STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY`, `STUDIO_MEDIA_REVIEW_UI_DIRECTORY`. Preserve direct-config round trips. One current grant per entry/purpose; expired/revoked grant replacement increments generation and cannot reattach old use rows. Denied projection/replay excludes sensitive payloads.
-- [ ] **Step 4: Run** the task tests, full studio `npm test`, typecheck/lint/build. Expected all pass; no runtime/model dependency installed by this task.
-- [ ] **Step 5: Commit** `feat: add studio pilot purposes and analysis domain journal`.
+- [x] **Step 1: Write tests** `singlePurposeDoesNotAuthorizeTheOther`, `regrantCannotReviveAnOldGeneration`, `expiryDeniesBeforeSweep`, `migrationPreservesImportOwnership`. Pin `expect(()=>auth.requirePermit(entry,'exclusion_review')).toThrow('purpose_not_authorized')` after crop-only grant; at expiresAt exactly, old permit fails; a declared permission_ref alone never grants either purpose. Test overlapping grant conflict, per-purpose partial revocation, action-key conflict with an existing import/review key, future/unpublished entries excluded from snapshots, rollback and old-worker row preservation.
+- [x] **Step 2: Run** `npm test -- src/analysis/__tests__/pilotAuthorizations.test.ts src/analysis/__tests__/analysisMigrations.test.ts` in studio package. Expected RED for absent factory/schema.
+- [x] **Step 3: Implement** the contracts and migration8. Add config `derivedQuotaBytes` default21,474,836,480/min67,108,864, `analysisRuntimeDirectory` absolute default package `.analysis-runtime`, `reviewUiDirectory` absolute default `dist/ui`; env keys `STUDIO_MEDIA_DERIVED_QUOTA_BYTES`, `STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY`, `STUDIO_MEDIA_REVIEW_UI_DIRECTORY`. Preserve direct-config round trips. One current grant per entry/purpose; expired/revoked grant replacement increments generation and cannot reattach old use rows. Denied projection/replay excludes sensitive payloads.
+- [x] **Step 4: Run** the task tests, full studio `npm test`, typecheck/lint/build. Expected all pass; no runtime/model dependency installed by this task.
+- [x] **Step 5: Commit** `feat: add studio pilot purposes and analysis domain journal`.
 
 ## Task 2: Reproducible native/model runtime packaging
 

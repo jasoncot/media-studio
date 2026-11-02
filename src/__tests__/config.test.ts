@@ -8,6 +8,14 @@ const validEnvironment = {
 };
 
 describe('studio configuration', () => {
+  it('bounds derived storage and preserves explicit analysis runtime and UI paths', () => {
+    expect(parseStudioConfig(validEnvironment)).toMatchObject({ derivedQuotaBytes: 21_474_836_480 });
+    expect(parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_DERIVED_QUOTA_BYTES: '67108864', STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY: '/tmp/analysis-runtime', STUDIO_MEDIA_REVIEW_UI_DIRECTORY: '/tmp/review-ui' }))
+      .toMatchObject({ derivedQuotaBytes: 67_108_864, analysisRuntimeDirectory: '/tmp/analysis-runtime', reviewUiDirectory: '/tmp/review-ui' });
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_DERIVED_QUOTA_BYTES: '67108863' })).toThrow('invalid_derived_quota');
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY: 'relative' })).toThrow('absolute_analysis_runtime_required');
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_REVIEW_UI_DIRECTORY: 'relative' })).toThrow('absolute_review_ui_required');
+  });
   it('bounds original storage and requires an absolute worker runtime', () => {
     expect(parseStudioConfig(validEnvironment)).toMatchObject({ originalQuotaBytes: 85_899_345_920 });
     expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ORIGINAL_QUOTA_BYTES: '67108863' })).toThrow('invalid_original_quota');

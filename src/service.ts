@@ -20,6 +20,9 @@ export async function startStudioService(input: StudioConfig): Promise<StudioSer
     STUDIO_MEDIA_INTAKE_QUOTA_BYTES: String(input.intakeQuotaBytes),
     STUDIO_MEDIA_ORIGINAL_QUOTA_BYTES: String(input.originalQuotaBytes),
     STUDIO_MEDIA_WORKER_RUNTIME_DIRECTORY: input.workerRuntimeDirectory,
+    STUDIO_MEDIA_DERIVED_QUOTA_BYTES: String(input.derivedQuotaBytes),
+    STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY: input.analysisRuntimeDirectory,
+    STUDIO_MEDIA_REVIEW_UI_DIRECTORY: input.reviewUiDirectory,
   });
   const database = await openStudioDatabase(config);
   let application: StudioApplication | undefined;

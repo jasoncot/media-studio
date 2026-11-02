@@ -12,6 +12,9 @@ export interface StudioConfig {
   intakeQuotaBytes: number;
   originalQuotaBytes: number;
   workerRuntimeDirectory: string;
+  derivedQuotaBytes: number;
+  analysisRuntimeDirectory: string;
+  reviewUiDirectory: string;
 }
 
 export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
@@ -36,5 +39,12 @@ export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
   if (!/^\d+$/.test(originalValue) || !Number.isSafeInteger(originalQuotaBytes) || originalQuotaBytes < 67_108_864) throw new Error('invalid_original_quota');
   const workerRuntimeDirectory = env.STUDIO_MEDIA_WORKER_RUNTIME_DIRECTORY ?? fileURLToPath(new URL('../dist/workers', import.meta.url));
   if (!isAbsolute(workerRuntimeDirectory)) throw new Error('absolute_worker_runtime_required');
-  return { studioId, dataDirectory, adminSecret, host, port, intakeQuotaBytes, originalQuotaBytes, workerRuntimeDirectory };
+  const derivedValue = env.STUDIO_MEDIA_DERIVED_QUOTA_BYTES ?? '21474836480';
+  const derivedQuotaBytes = Number(derivedValue);
+  if (!/^\d+$/.test(derivedValue) || !Number.isSafeInteger(derivedQuotaBytes) || derivedQuotaBytes < 67_108_864) throw new Error('invalid_derived_quota');
+  const analysisRuntimeDirectory = env.STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY ?? fileURLToPath(new URL('../.analysis-runtime', import.meta.url));
+  if (!isAbsolute(analysisRuntimeDirectory)) throw new Error('absolute_analysis_runtime_required');
+  const reviewUiDirectory = env.STUDIO_MEDIA_REVIEW_UI_DIRECTORY ?? fileURLToPath(new URL('../dist/ui', import.meta.url));
+  if (!isAbsolute(reviewUiDirectory)) throw new Error('absolute_review_ui_required');
+  return { studioId, dataDirectory, adminSecret, host, port, intakeQuotaBytes, originalQuotaBytes, workerRuntimeDirectory, derivedQuotaBytes, analysisRuntimeDirectory, reviewUiDirectory };
 }
