@@ -1,0 +1,2 @@
+# Bootstrap: explicit --resolve-lock generates the complete wheel hash lock using Python 3.12.16.
+# Replace this file with the generated requirements.lock before runtime task completion.

@@ -165,6 +165,14 @@ Runtime pins: yauzl 3.4.0 (MIT), csv-parse 7.0.3 (MIT), Sharp 0.35.5 (Apache-2.0
 
 Local entries and standard 32/64-bit data descriptors must account for the complete span from byte zero to the directory; central records must account for its exact count/span through ZIP/ZIP64 end records. Self-extracting prefixes, unexplained padding and unrecognized records/gaps are rejected. Recovery preserves durable execution checkpoints when workers were already confirmed stopped. First stop confirmation commits elapsed accounting atomically; potentially surviving workers conservatively consume time up to their enforced remaining budget. Repeated stop confirmation cannot consume later downtime.
 
+## Analysis runtime work in progress
+
+Milestone 4 uses a dedicated CPython 3.12.16 CPU environment with MediaPipe 0.10.35, opencv-contrib-python 4.12.0.88 and NumPy 2.2.6. Model URLs, sizes and SHA-256 values are in `runtime/models.lock.json`. Runtime inventory verifies installed files, native shared libraries, symlink targets and model roles. Processing never downloads assets at startup.
+
+Explicit provisioning uses `npm run runtime:analysis:provision -- --directory /absolute/private/runtime`; verification after building uses `npm run runtime:analysis:verify -- --directory /absolute/private/runtime`. Initial maintainer setup may use `--resolve-lock` to generate a complete transitive wheel hash lock with the exact Python before installation; copy the resulting `requirements.lock` to `runtime/requirements.lock` before completing the runtime task. Subsequent installations use that committed lock. A ready runtime is immutable; incomplete setup has no published manifest and cannot enable model processing.
+
+Building Python requires a C toolchain and development headers for zlib, OpenSSL, libffi, bzip2 and xz. Provisioning reports missing headers and does not install system packages. An explicitly selected `--private-build-deps` fallback uses the ten hash-pinned Ubuntu 26.04 dev/runtime archives in `runtime/build-deps.lock.json` inside the private runtime; it is specific to that packaging host. The native prefix must be mounted at its configured absolute path, and the private-build prefix must use letters, numbers, `/`, `.`, `_` and `-`. `--log` retains setup diagnostics privately and prints short stage progress. Installation, the complete wheel lock, native compatibility and inference verification are still in progress. The default host Python 3.14 is not a substitute. Metadata and import service work remains available while analysis capabilities are unavailable.
+
 ## Verification and remaining milestones
 
 ```sh

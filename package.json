@@ -12,7 +12,9 @@
     "lint": "eslint --config eslint.config.mjs src",
     "build": "node scripts/build.mjs",
     "start": "node dist/main.mjs",
-    "test:worker": "vitest run --config vitest.worker.config.ts"
+    "test:worker": "vitest run --config vitest.worker.config.ts",
+    "runtime:analysis:provision": "node scripts/provision-analysis-runtime.mjs",
+    "runtime:analysis:verify": "node scripts/provision-analysis-runtime.mjs --verify"
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",
