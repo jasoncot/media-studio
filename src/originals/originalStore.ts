@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { StudioError } from '../errors';
 import type { StudioConfig } from '../config';
 import type { StudioDatabase } from '../storage/storageTypes';
-import { outstandingOriginalBytes } from '../storage/diskReservations';
+import { outstandingDerivedBytes,outstandingOriginalBytes } from '../storage/diskReservations';
 import { FREE_HEADROOM_BYTES } from '../intake/intakeTypes';
 import { createImportJournal } from '../imports/importJournal';
 import { openOriginalFiles } from './originalFiles';
@@ -11,6 +11,7 @@ import { cleanupOriginalJob,discardOriginalCandidate,cleanBlob } from './origina
 import { promoteCandidate,publishOriginals } from './originalPublication';
 import type { OriginalContext } from './originalContext';
 import type { Candidate,OriginalStore } from './originalTypes';
+import { withRetainedInput } from './retainedInputs';
 
 export async function openOriginalStore(deps:{config:StudioConfig;db:StudioDatabase;now:()=>number}):Promise<OriginalStore> {
   const {config,db,now}=deps;const c=db.connection;const files=await openOriginalFiles(config.dataDirectory);const journal=createOriginalJournal(db,files,config.originalQuotaBytes);const imports=createImportJournal(db,now);
@@ -25,6 +26,7 @@ export async function openOriginalStore(deps:{config:StudioConfig;db:StudioDatab
   async function scan():Promise<void>{const known=await files.scan();for(const file of known.candidates)if(!c.prepare('SELECT 1 FROM media_candidates WHERE job_id=? AND entry_id=?').get(file.jobId,file.entryId))throw new Error('unknown_media_file');for(const hash of known.objects)if(!c.prepare('SELECT 1 FROM media_blobs WHERE sha256=?').get(hash))throw new Error('unknown_media_file');}
   await scan();
   return {
+    withRetainedInput(entryId,owner,work){if(closed)return Promise.reject(new StudioError(503,'service_closing'));const task=withRetainedInput(ctx,entryId,owner,work);pending.add(task);void task.finally(()=>pending.delete(task)).catch(()=>undefined);return task;},
     capacity:()=>journal.capacity(),
     reserve(jobId,bytes){return operation(jobId,async()=>{
       const job=requireJob(jobId);if(!['queued','hashing','inventory','waiting_capacity','streaming','validating'].includes(job.state))throw new StudioError(409,'import_state_conflict');
@@ -33,7 +35,7 @@ export async function openOriginalStore(deps:{config:StudioConfig;db:StudioDatab
       if(bytes>journal.capacity().freeBudgetBytes)throw new StudioError(507,'original_quota_exceeded');
       const free=await files.freeBytes();
       const intake=Number(c.prepare("SELECT COALESCE(SUM(declared_bytes-committed_bytes),0) AS n FROM studio_uploads WHERE state NOT IN ('cancelled','expired','retired')").get()?.n);
-      if(free<BigInt(bytes)+outstandingOriginalBytes(db)+BigInt(intake)+BigInt(FREE_HEADROOM_BYTES))throw new StudioError(507,'original_storage_unavailable');
+      if(free<BigInt(bytes)+outstandingOriginalBytes(db)+outstandingDerivedBytes(db)+BigInt(intake)+BigInt(FREE_HEADROOM_BYTES))throw new StudioError(507,'original_storage_unavailable');
       db.transaction(()=>{if(bytes>journal.capacity().freeBudgetBytes)throw new StudioError(507,'original_quota_exceeded');c.prepare('INSERT INTO media_reservations VALUES(?,?,?)').run(jobId,bytes,bytes);});
     });},
     stage(jobId,attemptId,entry,source,signal){return operation(jobId,async()=>{
@@ -92,7 +94,8 @@ export async function openOriginalStore(deps:{config:StudioConfig;db:StudioDatab
     async recover(){
       if(pending.size||readers.size)throw new StudioError(409,'media_in_use');
       if(c.prepare("SELECT 1 FROM import_worker_runs WHERE state!='stopped'").get())throw new StudioError(409,'media_in_use');
-      c.prepare('DELETE FROM media_read_pins').run();await scan();
+      if(c.prepare("SELECT 1 FROM analysis_worker_runs WHERE state!='stopped'").get())throw new StudioError(409,'media_in_use');
+      c.prepare('DELETE FROM media_read_pins').run();c.prepare('DELETE FROM source_pins').run();await scan();
       for(const value of journal.list()){
         const job=requireJob(value.jobId);
         if(['rejected','cancelled','withdrawn'].includes(job.state))continue;

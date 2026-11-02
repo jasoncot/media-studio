@@ -13,6 +13,7 @@ export async function cleanBlob(ctx:OriginalContext,hash:string):Promise<void> {
   const c=ctx.db.connection;
   await ctx.withBlob(hash,async()=>{
     const blob=c.prepare('SELECT * FROM media_blobs WHERE sha256=?').get(hash);if(!blob)return;
+    if(c.prepare('SELECT 1 FROM source_pins WHERE sha256=?').get(hash))throw new StudioError(409,'media_in_use');
     if(c.prepare('SELECT 1 FROM media_refs WHERE sha256=?').get(hash)||c.prepare('SELECT 1 FROM media_publications WHERE sha256=?').get(hash)||c.prepare('SELECT 1 FROM media_read_pins p JOIN media_candidates m ON m.id=p.candidate_id WHERE m.sha256=?').get(hash)){c.prepare('DELETE FROM media_deletions WHERE sha256=?').run(hash);return;}
     ctx.db.transaction(()=>{c.prepare("UPDATE media_blobs SET physical_state='deleting' WHERE sha256=?").run(hash);c.prepare('INSERT INTO media_deletions VALUES(?,?) ON CONFLICT DO NOTHING').run(hash,ctx.now());});
     await ctx.files.removeObject(hash);
@@ -23,6 +24,7 @@ export async function cleanupOriginalJob(ctx:OriginalContext,jobId:string):Promi
   const {db,journal,files}=ctx;const c=db.connection;ctx.assertWorkersStopped(jobId);
   if(c.prepare('SELECT 1 FROM media_refs WHERE job_id=?').get(jobId))throw new StudioError(409,'media_contribution_live');
   if(c.prepare('SELECT 1 FROM media_read_pins WHERE job_id=?').get(jobId))throw new StudioError(409,'media_in_use');
+  if(c.prepare('SELECT 1 FROM source_pins WHERE import_job_id=?').get(jobId))throw new StudioError(409,'media_in_use');
   c.prepare('UPDATE import_jobs SET cleanup_pending=1 WHERE id=?').run(jobId);
   const hashes=new Set(c.prepare('SELECT sha256 FROM media_deletions').all().map(row=>String(row.sha256)));
   try {

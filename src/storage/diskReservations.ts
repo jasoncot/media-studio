@@ -7,3 +7,8 @@ export function outstandingOriginalBytes(db:StudioDatabase):bigint {
     FROM media_reservations r`).all();
   return rows.reduce((total,r)=>total+BigInt(Math.max(0,Number(r.bytes)-Number(r.candidates)-Number(r.objects))),0n);
 }
+export function outstandingDerivedBytes(db:StudioDatabase):bigint {
+  if(!db.connection.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='derived_reservations'").get())return 0n;
+  const rows=db.connection.prepare(`SELECT r.bytes,COALESCE((SELECT SUM(a.written_bytes) FROM derived_artifacts a WHERE a.attempt_id=r.attempt_id AND a.committed=0),0) AS written FROM derived_reservations r`).all();
+  return rows.reduce((sum,row)=>sum+BigInt(Math.max(0,Number(row.bytes)-Number(row.written))),0n);
+}

@@ -1,0 +1,41 @@
+import { randomUUID } from 'node:crypto';
+import { StudioError } from '../errors';
+import { requireUuid } from '../submissions/validation';
+import type { TechnicalMetadata } from '../imports/importTypes';
+import type { OriginalContext } from './originalContext';
+
+export interface RetainedInput { entryId: string; sha256: string; path: string; bytes: number; metadata: TechnicalMetadata }
+export interface SourceOwner { kind: 'analysis' | 'media_read'; id: string }
+
+export async function withRetainedInput<T>(ctx: OriginalContext, entryId: string, owner: SourceOwner, work: (source: RetainedInput) => Promise<T>): Promise<T> {
+  requireUuid(entryId, 'invalid_entry_id'); requireUuid(owner.id, 'invalid_source_owner');
+  if (owner.kind !== 'analysis' && owner.kind !== 'media_read') throw new StudioError(400, 'invalid_source_owner');
+  const c = ctx.db.connection, pin = randomUUID(); let hash: string | null = null;
+  function current() {
+    const row = c.prepare(`SELECT r.*,b.physical_state FROM media_refs r JOIN media_blobs b ON b.sha256=r.sha256 JOIN import_jobs j ON j.id=r.job_id
+      WHERE r.entry_id=? AND r.kind='image' AND j.state IN ('completed','completed_with_issues')
+      AND NOT EXISTS(SELECT 1 FROM media_withdrawals w WHERE w.submission_id=j.submission_id)`).get(entryId);
+    if (!row) throw new StudioError(410, 'media_withdrawn');
+    if (row.physical_state !== 'live' || !row.metadata_json) throw new StudioError(507, 'media_storage_corrupt');
+    if (owner.kind === 'analysis' && !c.prepare(`SELECT 1 FROM analysis_attempts a JOIN analysis_jobs j ON j.id=a.job_id
+      WHERE a.id=? AND a.entry_id=? AND j.active_attempt_id=a.id AND j.state IN ('processing','publishing')`).get(owner.id, entryId)) throw new StudioError(409, 'analysis_attempt_conflict');
+    return row;
+  }
+  const initial = current();
+  try {
+    const source = await ctx.withBlob(String(initial.sha256), async () => {
+      const row = current(); hash = String(row.sha256);
+      c.prepare('INSERT INTO source_pins VALUES(?,?,?,?,?,?,?)').run(pin, entryId, hash, row.job_id, owner.kind, owner.id, ctx.now());
+      const path = ctx.files.objectPath(hash), actual = await ctx.files.hash(path);
+      if (actual.sha256 !== hash || actual.bytes !== Number((c.prepare('SELECT bytes FROM media_blobs WHERE sha256=?').get(hash))?.bytes)) throw new StudioError(507, 'media_storage_corrupt');
+      current();
+      return { entryId, sha256: hash, path, bytes: actual.bytes, metadata: JSON.parse(String(row.metadata_json)) as TechnicalMetadata };
+    });
+    return await work(source);
+  } finally {
+    if (hash !== null) await ctx.withBlob(hash, () => {
+      if (owner.kind === 'analysis' && c.prepare("SELECT 1 FROM analysis_worker_runs WHERE attempt_id=? AND state!='stopped'").get(owner.id)) throw new StudioError(409, 'media_in_use');
+      c.prepare('DELETE FROM source_pins WHERE id=?').run(pin);
+    });
+  }
+}

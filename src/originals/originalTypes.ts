@@ -1,4 +1,5 @@
 import type { ImportCounts, ImportEntry, TechnicalMetadata, DeclarationResolution } from '../imports/importTypes';
+import type { RetainedInput, SourceOwner } from './retainedInputs';
 export interface Candidate {
   id:string;entryId:string;jobId:string;attemptId:string;path:string;kind:'image'|'manifest';expectedBytes:number;bytes:number;crc32:number;sha256:string;
   metadata:TechnicalMetadata|null;state:'writing'|'staged'|'validated'|'promoting'|'object'|'deleting';
@@ -6,6 +7,7 @@ export interface Candidate {
 export interface PublicationResult { state:'completed'|'completed_with_issues';counts:ImportCounts;declarations:DeclarationResolution;completedAt:number }
 export interface OriginalCapacity {limitBytes:number;reservedBytes:number;blobBytes:number;chargedBytes:number;freeBudgetBytes:number}
 export interface OriginalStore {
+  withRetainedInput<T>(entryId:string,owner:SourceOwner,work:(source:RetainedInput)=>Promise<T>):Promise<T>;
   reserve(jobId:string,bytes:number):Promise<void>;
   stage(jobId:string,attemptId:string,entry:ImportEntry,source:AsyncIterable<Uint8Array>,signal:AbortSignal):Promise<Candidate>;
   validateCandidate(id:string,metadata:TechnicalMetadata|null,kind:'image'|'manifest'):Promise<void>;

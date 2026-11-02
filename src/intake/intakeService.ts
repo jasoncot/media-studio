@@ -1,6 +1,6 @@
 import type { StudioConfig } from '../config';
 import { StudioError } from '../errors';
-import { outstandingOriginalBytes } from '../storage/diskReservations';
+import { outstandingDerivedBytes, outstandingOriginalBytes } from '../storage/diskReservations';
 import type { StudioDatabase } from '../storage/storageTypes';
 import { requireUuid } from '../submissions/validation';
 import { createUploadGuard } from './uploadGuard';
@@ -97,8 +97,9 @@ export async function openStudioIntake(deps: { config: StudioConfig; db: StudioD
         if (capacity.activeUploadId) throw new StudioError(409, 'studio_upload_active');
         const bytes = Number(db.connection.prepare('SELECT declared_bytes FROM submissions WHERE id=?').get(submissionId)?.declared_bytes);
         if (bytes > capacity.availableBytes) throw new StudioError(507, 'intake_quota_exceeded');
+        const free = await files.freeBytes();
         const unwritten = journal.list().filter(row => !['cancelled', 'expired', 'retired'].includes(row.state)).reduce((sum, row) => sum + BigInt(row.declaredBytes - row.committedBytes), 0n);
-        if (await files.freeBytes() < BigInt(bytes) + unwritten + outstandingOriginalBytes(db) + BigInt(FREE_HEADROOM_BYTES)) throw new StudioError(507, 'intake_storage_unavailable');
+        if (free < BigInt(bytes) + unwritten + outstandingOriginalBytes(db) + outstandingDerivedBytes(db) + BigInt(FREE_HEADROOM_BYTES)) throw new StudioError(507, 'intake_storage_unavailable');
         if (closed) throw new StudioError(503, 'service_closing');
         requireLive(submissionId);
         const result = journal.reserve(submissionId, config.intakeQuotaBytes);

@@ -147,6 +147,36 @@ CREATE TABLE analysis_actions(
  key TEXT PRIMARY KEY REFERENCES import_requests(key),job_id TEXT REFERENCES analysis_jobs(id),entry_id TEXT REFERENCES import_entries(id),
  purpose TEXT CHECK(purpose IN ('crop_review','exclusion_review')),generation INTEGER CHECK(generation>=1),operation TEXT NOT NULL
 );
+` }, { version: 9, sql: `
+CREATE TABLE source_pins(
+ id TEXT PRIMARY KEY,entry_id TEXT NOT NULL REFERENCES import_entries(id),sha256 TEXT NOT NULL REFERENCES media_blobs(sha256),
+ import_job_id TEXT NOT NULL REFERENCES import_jobs(id),kind TEXT NOT NULL CHECK(kind IN ('analysis','media_read')),
+ owner_id TEXT NOT NULL,created_at INTEGER NOT NULL
+);
+CREATE INDEX source_pin_hashes ON source_pins(sha256);
+CREATE INDEX source_pin_jobs ON source_pins(import_job_id);
+CREATE TABLE derived_reservations(
+ attempt_id TEXT PRIMARY KEY REFERENCES analysis_attempts(id),job_id TEXT NOT NULL REFERENCES analysis_jobs(id),
+ entry_id TEXT NOT NULL REFERENCES import_entries(id),bytes INTEGER NOT NULL CHECK(bytes BETWEEN 0 AND 67108864)
+);
+CREATE TABLE derived_artifacts(
+ id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES analysis_jobs(id),attempt_id TEXT NOT NULL REFERENCES analysis_attempts(id),
+ entry_id TEXT NOT NULL REFERENCES import_entries(id),kind TEXT NOT NULL CHECK(kind IN ('rgb','mask_work','preview','thumbnail','auto_mask','effective_mask','crop_preview')),
+ state TEXT NOT NULL CHECK(state IN ('writing','staged','promoting','published','deleting')),
+ committed INTEGER NOT NULL DEFAULT 0 CHECK(committed IN (0,1)),written_bytes INTEGER NOT NULL DEFAULT 0 CHECK(written_bytes>=0),metadata_json TEXT NOT NULL,created_at INTEGER NOT NULL
+);
+CREATE INDEX derived_artifact_jobs ON derived_artifacts(job_id);
+CREATE TABLE derived_refs(
+ id TEXT PRIMARY KEY,artifact_id TEXT NOT NULL REFERENCES derived_artifacts(id),entry_id TEXT NOT NULL REFERENCES import_entries(id),
+ purpose TEXT NOT NULL CHECK(purpose IN ('crop_review','exclusion_review')),generation INTEGER NOT NULL CHECK(generation>=1),
+ grant_id TEXT NOT NULL REFERENCES pilot_grants(id),prepared_id TEXT,review_id TEXT,review_revision INTEGER,
+ UNIQUE(artifact_id,purpose,generation,review_id)
+);
+CREATE INDEX derived_use_artifacts ON derived_refs(artifact_id);
+CREATE TABLE derived_read_pins(id TEXT PRIMARY KEY,artifact_id TEXT NOT NULL REFERENCES derived_artifacts(id),ref_id TEXT NOT NULL,created_at INTEGER NOT NULL);
+CREATE TABLE derived_job_pins(id TEXT PRIMARY KEY,artifact_id TEXT NOT NULL REFERENCES derived_artifacts(id),job_id TEXT NOT NULL REFERENCES analysis_jobs(id),attempt_id TEXT NOT NULL REFERENCES analysis_attempts(id),entry_id TEXT NOT NULL REFERENCES import_entries(id),created_at INTEGER NOT NULL);
+CREATE INDEX derived_input_artifacts ON derived_job_pins(artifact_id);
+CREATE TABLE derived_publications(attempt_id TEXT PRIMARY KEY REFERENCES analysis_attempts(id),uses_json TEXT NOT NULL,created_at INTEGER NOT NULL);
 ` }];
 
 export function applyStudioMigrations(connection: DatabaseSync, steps: readonly StudioMigration[] = studioMigrations): void {
