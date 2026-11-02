@@ -120,7 +120,7 @@ async function provision() {
     // become literal directory-name bytes. Use a simple, explicit build prefix.
     if (/[^A-Za-z0-9_./-]/.test(directory)) throw new Error('private_build_prefix_requires_simple_characters');
     const library = join(native, 'usr/lib/x86_64-linux-gnu');
-    buildEnvironment = { CPPFLAGS: includes.map(path => '-I' + path).join(' '), LDFLAGS: '-L' + library + ' -Wl,-rpath,' + library, PKG_CONFIG_PATH: join(library, 'pkgconfig'), PKG_CONFIG_SYSROOT_DIR: native };
+    buildEnvironment = { CPPFLAGS: includes.map(path => '-I' + path).join(' '), LDFLAGS: '-L' + library + ' -Wl,-rpath,' + library, PKG_CONFIG_PATH: join(library, 'pkgconfig'), PKG_CONFIG_SYSROOT_DIR: native, LD_LIBRARY_PATH: library };
   }
   const python = join(directory, 'python/bin/python3.12');
   const source = join(directory, '.build/Python-3.12.16.tar.xz');
@@ -225,7 +225,7 @@ with zipfile.ZipFile(${JSON.stringify(join(directory, models.person.path))}) as 
   for (const path of [...libraries].sort()) sharedLibraries.push({ path, bytes: (await lstat(path)).size, sha256: await hashFile(path) });
   // Build/cache material is never part of the read-only worker runtime.
   for (const name of ['.build', '.cache', '.tmp', 'wheelhouse', 'native-packages']) await rm(join(directory, name), { recursive: true, force: true });
-  const manifest = { schema: 1, complete: true, python: { version, sourceSha256: pythonPin.sha256 }, packages, nativeVersions, files, symlinks, sharedLibraries, models, personLabelIndex: 0, personNativeLimit: 25 };
+  const manifest = { schema: 1, complete: true, python: { version, sourceSha256: pythonPin.sha256 }, packages, nativeVersions, files, symlinks, sharedLibraries, models, nativeLibraryPaths: privateHeaders ? [join(native, 'usr/lib/x86_64-linux-gnu')] : [], personLabelIndex: 0, personNativeLimit: 25 };
   const pending = join(directory, 'runtime.json.part');
   await writeFile(pending, JSON.stringify(manifest), { flag: 'wx', mode: 0o600 });
   const file = await open(pending, 'r'); try { await file.sync(); } finally { await file.close(); }

@@ -103,4 +103,9 @@ describe('pinned analysis runtime inventory', () => {
     await writeFile(join(f.directory, 'native/untracked.so'), 'changed-private-library');
     expect((await readAnalysisRuntime(f.directory)).runtime.reasonCode).toBe('runtime_integrity_failed');
   });
+  it('rejectsALoaderSearchPathOutsideThePinnedRuntime', async () => {
+    const f = await fixture();
+    await writeFile(join(f.directory, 'runtime.json'), JSON.stringify({ ...f.manifest, nativeLibraryPaths: ['/tmp/untrusted-libraries'] }));
+    expect((await readAnalysisRuntime(f.directory)).runtime.available).toBe(false);
+  });
 });

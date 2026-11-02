@@ -11,6 +11,7 @@ export interface RuntimeAsset { path: string; bytes: number; sha256: string }
 export interface RuntimeInventory {
   fingerprint: string; runtime: Capability; pythonVersion: string | null;
   packageVersions: Record<string, string>; models: Partial<Record<ModelRole, RuntimeAsset>>;
+  nativeLibraryPaths: string[];
   availability: Record<ModelRole, Capability>;
 }
 const roles = Object.keys(modelPins) as ModelRole[];
@@ -78,9 +79,9 @@ async function verifyClosure(directory: string, manifest: Record<string, unknown
 }
 export async function readAnalysisRuntime(directory: string): Promise<RuntimeInventory> {
   const unavailable = (reasonCode: string): Capability => ({ available: false, reasonCode });
-  const result: RuntimeInventory = { fingerprint: createHash('sha256').update('unavailable').digest('hex'), runtime: unavailable('runtime_missing'), pythonVersion: null, packageVersions: {}, models: {}, availability: Object.fromEntries(roles.map(role => [role, unavailable('runtime_missing')])) as Record<ModelRole, Capability> };
+  const result: RuntimeInventory = { fingerprint: createHash('sha256').update('unavailable').digest('hex'), runtime: unavailable('runtime_missing'), pythonVersion: null, packageVersions: {}, models: {}, nativeLibraryPaths: [], availability: Object.fromEntries(roles.map(role => [role, unavailable('runtime_missing')])) as Record<ModelRole, Capability> };
   function fail(reasonCode: string): RuntimeInventory {
-    result.runtime = unavailable(reasonCode); result.models = {};
+    result.runtime = unavailable(reasonCode); result.models = {}; result.nativeLibraryPaths = [];
     for (const role of roles) result.availability[role] = unavailable(reasonCode);
     return result;
   }
@@ -106,6 +107,12 @@ export async function readAnalysisRuntime(directory: string): Promise<RuntimeInv
       seen.add(file.path);
     }
     if (!await verifyClosure(directory, manifest, seen)) return fail('runtime_integrity_failed');
+    const libraryPaths = manifest.nativeLibraryPaths ?? [];
+    if (!Array.isArray(libraryPaths) || libraryPaths.length > 4) return fail('invalid_runtime_manifest');
+    for (const path of libraryPaths as unknown[]) {
+      if (typeof path !== 'string' || path !== resolve(path) || !path.startsWith(directory + '/native/') || await realpath(path) !== path || !(await lstat(path)).isDirectory()) return fail('invalid_runtime_manifest');
+      result.nativeLibraryPaths.push(path);
+    }
     result.runtime = { available: true, reasonCode: null };
     const models = record(manifest.models);
     if (Object.keys(models).some(role => !roles.includes(role as ModelRole))) return fail('invalid_runtime_manifest');

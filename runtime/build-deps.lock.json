@@ -34,6 +34,30 @@
       "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/libf/libffi/libffi8_3.5.2-4_amd64.deb"
     },
     {
+      "package": "libgl1",
+      "version": "1.7.0-3",
+      "filename": "libgl1_1.7.0-3_amd64.deb",
+      "bytes": 98292,
+      "sha256": "83ec3a454b28e947a6886e9ae8167e129e25d7a2fd741aaffcdca76eddff5955",
+      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libgl1_1.7.0-3_amd64.deb"
+    },
+    {
+      "package": "libglvnd0",
+      "version": "1.7.0-3",
+      "filename": "libglvnd0_1.7.0-3_amd64.deb",
+      "bytes": 64072,
+      "sha256": "db2cd8cff67e3e210f5223dfe41f000efd4d3d887ab05bda2e88c4a622f12b36",
+      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libglvnd0_1.7.0-3_amd64.deb"
+    },
+    {
+      "package": "libglx0",
+      "version": "1.7.0-3",
+      "filename": "libglx0_1.7.0-3_amd64.deb",
+      "bytes": 38932,
+      "sha256": "e0b75c32f773201ebca2184d94dfc34f6e09470c7cf6e425d48b270e516fd909",
+      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libglx0_1.7.0-3_amd64.deb"
+    },
+    {
       "package": "liblzma-dev",
       "version": "5.8.3-1ubuntu0.1",
       "filename": "liblzma-dev_5.8.3-1ubuntu0.1_amd64.deb",
@@ -66,20 +90,20 @@
       "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl3t64_3.5.5-1ubuntu3.7_amd64.deb"
     },
     {
-      "package": "zlib1g-dev",
-      "version": "1:1.3.dfsg+really1.3.1-1ubuntu3.2",
-      "filename": "zlib1g-dev_1%3a1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb",
-      "bytes": 895424,
-      "sha256": "2e4663ab8d018aff8351ee949e53971911b2aca3491eefde61e82111ee83cbc3",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb"
-    },
-    {
       "package": "zlib1g",
       "version": "1:1.3.dfsg+really1.3.1-1ubuntu3.2",
       "filename": "zlib1g_1%3a1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb",
       "bytes": 61786,
       "sha256": "10084666f747247550c3e82f9a12cbfd9184c19241a42eb34d8893ecb8e03b35",
       "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb"
+    },
+    {
+      "package": "zlib1g-dev",
+      "version": "1:1.3.dfsg+really1.3.1-1ubuntu3.2",
+      "filename": "zlib1g-dev_1%3a1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb",
+      "bytes": 895424,
+      "sha256": "2e4663ab8d018aff8351ee949e53971911b2aca3491eefde61e82111ee83cbc3",
+      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb"
     }
   ]
 }
