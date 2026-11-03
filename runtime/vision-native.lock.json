@@ -1,0 +1,7 @@
+{
+  "distribution": "ubuntu-26.04-amd64",
+  "packages": [
+    { "package": "libgles2", "version": "1.7.0-3", "bytes": 17458, "sha256": "60113d7ec92c7ccdbd09e90b379bb9041581af3b85e28b3f250374025bb6440e", "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libgles2_1.7.0-3_amd64.deb", "filename": "libgles2_1.7.0-3_amd64.deb" },
+    { "package": "libegl1", "version": "1.7.0-3", "bytes": 29654, "sha256": "cf2a6549bbc4339671901bde97c0ca41c380c5783179ef68977bf86151f03766", "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libegl1_1.7.0-3_amd64.deb", "filename": "libegl1_1.7.0-3_amd64.deb" }
+  ]
+}

@@ -29,7 +29,8 @@ describe('parent stage ownership and bounded streaming', () => {
       },
     };
     const items = Array.from({ length: 5 }, () => ({ kind: 'polygon', mode: 'exclude', points: Array.from({ length: 128 }, (_, x) => ({ x, y: 1 })) }));
-    const work = runAnalysisStage({ runner, journal: f.journal, derived }, attempt, { kind: 'raster', inputPinId: null, fingerprint: attempt.fingerprint, remainingMs: 20_000, payload: {} }, items, new Map(), new AbortController().signal);
+    const expected = mode === 'result' ? new Map([['mask', { id: randomUUID(), kind: 'mask_work' as const, width: 1, height: 1, required: false }]]) : new Map();
+    const work = runAnalysisStage({ runner, journal: f.journal, derived }, attempt, { kind: 'raster', inputPinId: null, fingerprint: attempt.fingerprint, remainingMs: 20_000, payload: {} }, items, expected, new AbortController().signal);
     if (mode === 'result') await work;
     else await expect(work).rejects.toThrow(mode === 'failure' ? 'image_decode_failed' : 'unexpected_analysis_output');
     expect(stopped).toBe(true); expect(f.journal.workers().every(run => run.state === 'stopped')).toBe(true);

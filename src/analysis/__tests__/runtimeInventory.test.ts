@@ -3,7 +3,7 @@ import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { temporaryDirectory } from '../../__tests__/fixtures';
-import { readAnalysisRuntime } from '../runtimeInventory';
+import { parseNativeDependencies, readAnalysisRuntime } from '../runtimeInventory';
 
 async function fixture() {
   const directory = await temporaryDirectory();
@@ -23,6 +23,10 @@ async function fixture() {
   return { directory, manifest, save };
 }
 describe('pinned analysis runtime inventory', () => {
+  it('unresolvedNativeLibrariesCannotBecomeACompleteRuntime', () => {
+    expect(() => parseNativeDependencies('libGLESv2.so.2 => not found\nlibc.so.6 => /lib/libc.so.6 (0x123)')).toThrow('unresolved_native_library');
+    expect(parseNativeDependencies('linux-vdso.so.1 (0x123)\nlibc.so.6 => /lib/libc.so.6 (0x123)\n /lib/ld-linux-x86-64.so.2 (0x456)')).toEqual(['/lib/libc.so.6', '/lib/ld-linux-x86-64.so.2']);
+  });
   it('runtimeHashMismatchDisablesOnlyItsCapability', async () => {
     const f = await fixture();
     const manifest = { ...f.manifest, models: { yunet: { path: 'yunet.onnx', bytes: 232589, sha256: '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4' } } };

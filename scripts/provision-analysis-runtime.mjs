@@ -87,11 +87,12 @@ async function provision() {
   const native = join(directory, 'native');
   if (privateBuildDeps) {
     const lock = JSON.parse(await readFile(new URL('../runtime/build-deps.lock.json', import.meta.url), 'utf8'));
+    const visionLock = JSON.parse(await readFile(new URL('../runtime/vision-native.lock.json', import.meta.url), 'utf8'));
     const release = await readFile('/etc/os-release', 'utf8');
     if (!/^ID=ubuntu$/m.test(release) || !/^VERSION_ID="26\.04"$/m.test(release) || lock.distribution !== 'ubuntu-26.04-amd64') throw new Error('unsupported_private_build_dependency_host');
     await mkdir(native, { recursive: true, mode: 0o700 });
     await mkdir(join(directory, 'native-packages'), { recursive: true, mode: 0o700 });
-    for (const pin of lock.packages) {
+    for (const pin of [...lock.packages, ...visionLock.packages]) {
       const file = join(directory, 'native-packages', pin.filename);
       await download(pin.url, file, pin);
       await run('dpkg-deb', ['-x', file, native]);
@@ -211,9 +212,9 @@ with zipfile.ZipFile(${JSON.stringify(join(directory, models.person.path))}) as 
         files.push({ path: relative(directory, file), bytes: stat.size, sha256: await hashFile(file), role: 'runtime' });
         if (name.endsWith('.so') || /\.so\.\d/.test(name) || file === python) {
           const output = await run('ldd', [file], { capture: true });
-          for (const line of output.split('\n')) {
-            const match = line.match(/(?:=>\s+|^\s*)(\/[^\s]+)/);
-            if (match) { const library = await realpath(match[1]); if (!library.startsWith(directory + '/')) libraries.add(library); }
+          const { parseNativeDependencies } = await import('../dist/analysis-runtime.mjs');
+          for (const path of parseNativeDependencies(output)) {
+            const library = await realpath(path); if (!library.startsWith(directory + '/')) libraries.add(library);
           }
         }
       } else throw new Error('special_runtime_file');

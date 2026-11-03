@@ -125,7 +125,7 @@ export function createLinuxAnalysisRunner({ config, journal }: { config: StudioC
     child.stdin.on('error', () => {});
     let stderr = Buffer.alloc(0), stderrBytes = 0;
     child.stderr.on('data', (bytes: Buffer) => { stderrBytes += bytes.length; if (stderr.length < 65_536) stderr = Buffer.concat([stderr, bytes.subarray(0, 65_536 - stderr.length)]); if (stderrBytes > 65_536) void stop(run).then(() => child.kill()); });
-    const exited = closed.then(async result => ({ ...result, reasonCode: result.code === 0 ? null : 'analysis_worker_exit', confirmedStopped: (await stop(run)).confirmedStopped }));
+    const exited = closed.then(async result => ({ ...result, reasonCode: result.code === 0 ? null : 'analysis_worker_exit', confirmedStopped: (await stop(run)).confirmedStopped, ...(stderr.length ? { diagnostic: { stderr: stderr.toString() } } : {}) }));
     const iterator = readAnalysisFrames(child.stdout, identity(run))[Symbol.asyncIterator]();
     try {
       const hello = await deadline(iterator.next(), Math.min(5000, input.remainingMs));
@@ -136,9 +136,13 @@ export function createLinuxAnalysisRunner({ config, journal }: { config: StudioC
       const payload = object(hello.value.payload);
       if (payload.codeSha256 !== program.sha256 || python && payload.pythonVersion !== '3.12.16' || !python && payload.nodeVersion !== process.versions.node) throw new Error('analysis_program_mismatch');
       if (!python && run.kind !== 'probe' && JSON.stringify(payload.nativeVersions) !== JSON.stringify(pack.nativeVersions)) throw new Error('analysis_native_mismatch');
+      if (python && run.kind === 'vision') {
+        const versions = object(payload.packageVersions);
+        if (['opencv-contrib-python', 'numpy', 'mediapipe'].some(name => versions[name] !== pack.python.packageVersions[name]) || payload.opencvVersion !== '4.12.0' || payload.opencvThreads !== 1 || payload.opencl !== false || payload.delegate !== 'CPU') throw new Error('analysis_native_mismatch');
+      }
       const attempt = run.attemptId ? journal.attempt(run.attemptId) : null;
       const purposes = attempt?.permits.map(permit => permit.purpose) ?? [];
-      await writeAnalysisControl(child.stdin, { ...identity(run), type: 'init', payload: { ...(input.kind === 'probe' ? {} : input.payload), kind: input.kind, fingerprint: input.fingerprint, inputPath: source ? '/input' : null, modelInput, runtimeRoot: config.analysisRuntimeDirectory, purposes, modelPaths: Object.fromEntries(Object.entries(pack.python.models).map(([role, asset]) => [role, asset?.path])) } });
+      await writeAnalysisControl(child.stdin, { ...identity(run), type: 'init', payload: { ...(input.kind === 'probe' ? {} : input.payload), kind: input.kind, fingerprint: input.fingerprint, inputPath: source ? '/input' : null, modelInput, runtimeRoot: config.analysisRuntimeDirectory, purposes, modelPaths: Object.fromEntries(Object.entries(pack.python.models).map(([role, asset]) => [role, asset?.path])), modelSpecs: pack.python.models } });
       return {
         clientPid: child.pid!, exited,
         messages: (async function* () { yield hello.value; for (;;) { const next = await iterator.next(); if (next.done) return; yield next.value; } })(),

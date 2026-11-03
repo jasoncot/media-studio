@@ -6,7 +6,7 @@ import { validateArtifactSpec } from '../derived/derivedValidation';
 import { StudioError } from '../errors';
 import { deadline } from '../workers/linuxContainment';
 
-export interface ExpectedOutput { id: string; kind: ArtifactKind; width: number; height: number }
+export interface ExpectedOutput { id: string; kind: ArtifactKind; width: number; height: number; required?: boolean }
 export interface StageOutput { artifacts: Map<string, Artifact>; result: unknown; regions: AnalysisControl[] }
 export async function runAnalysisStage(deps: { journal: AnalysisJournal; runner: AnalysisRunner; derived: DerivedStore }, attempt: AnalysisAttempt, input: Exclude<AnalysisWorkerInput, { kind: 'probe' }>, batches: unknown[], expected: Map<string, ExpectedOutput>, signal: AbortSignal): Promise<StageOutput> {
   signal.throwIfAborted(); deps.journal.attempt(attempt.id);
@@ -58,6 +58,7 @@ export async function runAnalysisStage(deps: { journal: AnalysisJournal; runner:
               if (data.done) throw new StudioError(422, 'analysis_protocol_error');
               if (data.value.type === 'artifact_end') return;
               if (data.value.type !== 'data') throw new StudioError(422, 'analysis_protocol_error');
+              if (target!.kind === 'mask_work' && data.value.data.some(pixel => pixel !== 0 && pixel !== 255)) throw new StudioError(422, 'invalid_mask_pixels');
               yield data.value.data;
             }
           }
@@ -67,7 +68,7 @@ export async function runAnalysisStage(deps: { journal: AnalysisJournal; runner:
         if (frame.type === 'result') { result = frame.payload; complete = true; continue; }
         throw new StudioError(422, 'analysis_protocol_error');
       }
-      if (!complete || artifacts.size !== expected.size) throw new StudioError(422, 'unexpected_analysis_output');
+      if (!complete || [...expected].some(([role, target]) => target.required !== false && !artifacts.has(role))) throw new StudioError(422, 'unexpected_analysis_output');
       return { artifacts, result, regions };
     })();
     output = await deadline(operation, Math.max(1, budget - (Date.now() - began)));

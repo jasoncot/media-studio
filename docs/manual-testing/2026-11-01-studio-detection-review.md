@@ -14,14 +14,14 @@ Milestone 4 implementation is in progress. This record separates performed check
 - Initial runtime inventory fingerprint: `430d0f60e77662a6ff05671448aaeeee9be2769dd0a84a3cfbb0e876da66651a`. Later explicit worker-package staging will produce a new fingerprint.
 - Native loader paths remain inside the hashed private prefix. Native workers must mount that prefix at its configured absolute path and use the verified loader search path. This private package fallback targets Ubuntu 26.04; other supported hosts require their own suitable build prerequisites.
 
-This verifies installation, artifact integrity and OpenCV module loading. Actual contained YuNet/MediaPipe execution, detection/mask quality, throughput and peak-memory measurements remain pending.
+This initial check verified installation, artifact integrity and OpenCV module loading. Actual contained model execution is recorded below; representative quality, throughput and peak-memory measurements remain pending.
 
 ## Portable service checks — performed
 
 - Purpose grants, expiry, revocation/regrant and action-key isolation: tests passed before the task 1 commit.
 - Retained original reads after ZIP retirement, source/derived read and native-input pins, partial-purpose cleanup, shared-disk admission, short writes, ENOSPC, fsync/unlink failure and promotion-before-reference recovery: tested with real temporary files and SQLite. The final task 3 gate passed 22/22 dedicated tests.
 - All eight EXIF coordinate transforms, zoom/mirror/letterbox mappings, exact crop rounding, bounded draft chunks, replay conflicts, expiry/regrant, missing chunks and stale review revisions: tested.
-- Full studio suite: 321/321 tests passed, zero pending. Typecheck, lint and build passed. Process/socket tests ran with loopback access outside the filesystem sandbox.
+- Full studio suite: 325/325 tests passed, zero pending. Typecheck, lint and build passed. Process/socket tests ran with loopback access outside the filesystem sandbox.
 
 ## Analysis containment — performed 2 November 2026
 
@@ -35,8 +35,17 @@ This verifies installation, artifact integrity and OpenCV module loading. Actual
 - Full native analysis sweep passed15/15: all eight EXIF orientations with exact red-interior/yellow-corner pixels, white alpha compositing, private metadata removal, canonical manual PNG mask, corrupt-source rejection and the five containment regressions. A later separate large-crop check passed1/1:640x320 source geometry retained while the crop output is512x256 and within512KiB. No upscaling or original-hash changes were observed.
 - Shared Node worker hello now always includes runtime/version fields; actual startup validation caught the missing field before image processing.
 - Canonical raster tests cover non-square source/grid mapping, square automatic dilation with margin13 at1280, ordered restores, round brushes, even-odd polygons, binary pixels and the32,000,000-work limit. Parent boundary tests verify bounded edit batches and confirmed stop before return on success, stage failure and unexpected output.
-- Full portable studio suite321/321,0pending; typecheck, lint and build passed. Native image decoding/encoding ran inside the verified boundary; fixture construction/result inspection used synthetic coloured/transparent images in the test process.
+- Full portable studio suite325/325,0pending; typecheck, lint and build passed. Native image decoding/encoding ran inside the verified boundary; fixture construction/result inspection used synthetic coloured/transparent images in the test process.
+
+## Pinned model execution — performed 2 November 2026
+
+- Real YuNet/OpenCV CPU execution passed on non-square257x129 zero RGB and detected a face in the licensed512x512 NASA technical fixture. Real EfficientDet-Lite0 and SelfieMulticlass CPU execution passed on256x128 zero RGB and that positive fixture. Returned scores/geometry were finite; exclusion masks had the exact analysis-grid size and binary pixels. These technical inputs do not measure studio recall.
+- CPU delegate, OpenCV threads=1 and OpenCL disabled were verified in the worker hello along with exact package versions. Crop-only execution loaded only YuNet and produced neither person proposals nor mask work.
+- Initial actual MediaPipe loading failed for missing GLESv2/EGL dispatch libraries. The failure returned incomplete results without a mask. Two signed-index/SHA-pinned Ubuntu26.04 packages were then staged in an immutable private extension; no system install, graphics driver or GPU device was added. Exact pins/notices are in vision-native.lock.json and the private inventory. Fresh provisioning now rejects unresolved ELF dependencies.
+- Runtime inventory verification passed with13,878 files and two private native-library directories; fingerprint `88ec2e0984fd0ffad3ff1032227e1d37317a15430292cf54e66ee33c9af2150e`. Worker source package: `88183e28514d15fc1ddb9b181144eab6aad5261fe5709cd4fc29559f5e6cec06`.
+- Eleven pure Python protocol/result tests passed without unconfined inference. Tests pin the25-total native person cap before filtering, categories1–5, non-square nearest-neighbour mapping and failure/incomplete semantics. Shared Python/Node mask vectors match encoded bytes and SHA-256, including fractional boxes and margin13.
+- Complete native analysis suite19/19, existing native import suite29/29, portable studio suite325/325 with0pending; typecheck/lint/build passed. Representative studio benchmarking, API/browser integration and process recovery acceptance remain pending.
 
 ## Pending milestone acceptance
 
-Model inference, queue/recovery/lifecycle integration, private browser review, complete built-service/SIGKILL acceptance and extension regression checks remain pending. No Chrome review checks or representative studio benchmark have been performed. No studio photographs have been used.
+Queue/recovery/lifecycle integration, private browser review, complete built-service/SIGKILL acceptance and extension regression checks remain pending. No Chrome review checks or representative studio benchmark have been performed. No studio photographs have been used.

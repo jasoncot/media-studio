@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import golden from '../../../python/tests/mask-golden.json';
 import { automaticMargin, expandAutomaticMask, rasterMask } from '../../workers/maskRasterizer';
 import type { MaskOperation } from '../../../shared/analysisDtos';
 
 describe('canonical source-coordinate masks', () => {
+  it('matchesSharedPythonAutomaticMaskChecksums', () => {
+    for (const vector of golden) {
+      const raw = new Uint8Array(vector.width * vector.height);
+      for (const index of vector.foregroundIndices) raw[index] = 255;
+      const pixels = expandAutomaticMask(raw, vector, vector.boxes);
+      expect(pixels.toString('hex'), vector.name).toBe(vector.expectedHex);
+      expect(createHash('sha256').update(pixels).digest('hex')).toBe(vector.sha256);
+    }
+  });
   it('maskRasterizationIsCanonical', () => {
     const grid = { width: 4, height: 2 }, upright = { width: 40, height: 20 };
     const operations: MaskOperation[] = [

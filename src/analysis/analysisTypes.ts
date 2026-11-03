@@ -33,6 +33,9 @@ export interface DerivativeWorkers {
   render(attempt: AnalysisAttempt, prepared: PreparedImage, targets: RenderTarget[], signal: AbortSignal): Promise<StagedGeneration>;
   raster(attempt: AnalysisAttempt, prepared: PreparedImage, baseMask: Artifact | null, edits: MaskEditSnapshot, signal: AbortSignal): Promise<StagedGeneration>;
 }
+export interface AnalysisWorkers extends DerivativeWorkers {
+  infer(attempt: AnalysisAttempt, prepared: PreparedImage, rgbArtifactId: string, signal: AbortSignal): Promise<VisionResult>;
+}
 export interface VisionResult { faceRegions: MachineRun['faceRegions']; personRegions: MachineRun['personRegions']; maskWorkArtifactId: string | null; completeness: 'proposed' | 'incomplete'; reasonCodes: string[] }
 export interface MaskEditSnapshot { draftId: string; entryId: string; preparedId: string; basisRunId: string | null; baseReviewRevision: number; operations: MaskOperation[]; digest: string }
 export interface MaskDrafts {

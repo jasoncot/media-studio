@@ -14,6 +14,13 @@ export interface RuntimeInventory {
   nativeLibraryPaths: string[];
   availability: Record<ModelRole, Capability>;
 }
+export function parseNativeDependencies(output: string): string[] {
+  if (/=>\s+not found(?:\s|$)/m.test(output)) throw new Error('unresolved_native_library');
+  return output.split('\n').flatMap(line => {
+    const match = /(?:=>\s+|^\s*)(\/[^\s]+)/.exec(line);
+    return match ? [match[1]] : [];
+  });
+}
 const roles = Object.keys(modelPins) as ModelRole[];
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_runtime_manifest');
