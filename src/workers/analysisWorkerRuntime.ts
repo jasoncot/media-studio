@@ -14,7 +14,7 @@ export async function openAnalysisRuntime(extra: Record<string, unknown> = {}): 
   const namespaces: Record<string, string> = Object.fromEntries(await Promise.all(['mnt', 'net', 'pid', 'user', 'ipc', 'uts', 'cgroup'].map(async name => [name, await readlink('/proc/self/ns/' + name)] as const)));
   const codeSha256 = createHash('sha256').update(await readFile('/app/worker.mjs')).digest('hex');
   const send = (type: AnalysisControlType, payload: unknown): Promise<void> => writeAnalysisControl(process.stdout, { ...identity, type, payload });
-  await send('hello', { ...extra, codeSha256, namespaces, capEff: /^CapEff:\s+(\S+)/m.exec(status)?.[1], noNewPrivileges: /^NoNewPrivs:\s+1$/m.test(status) });
+  await send('hello', { runtime: 'node', nodeVersion: process.versions.node, ...extra, codeSha256, namespaces, capEff: /^CapEff:\s+(\S+)/m.exec(status)?.[1], noNewPrivileges: /^NoNewPrivs:\s+1$/m.test(status) });
   return {
     identity, commands: readAnalysisCommands(process.stdin, identity), send,
     async artifact(id, bytes, metadata) {

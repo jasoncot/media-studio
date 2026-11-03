@@ -21,7 +21,7 @@ This verifies installation, artifact integrity and OpenCV module loading. Actual
 - Purpose grants, expiry, revocation/regrant and action-key isolation: tests passed before the task 1 commit.
 - Retained original reads after ZIP retirement, source/derived read and native-input pins, partial-purpose cleanup, shared-disk admission, short writes, ENOSPC, fsync/unlink failure and promotion-before-reference recovery: tested with real temporary files and SQLite. The final task 3 gate passed 22/22 dedicated tests.
 - All eight EXIF coordinate transforms, zoom/mirror/letterbox mappings, exact crop rounding, bounded draft chunks, replay conflicts, expiry/regrant, missing chunks and stale review revisions: tested.
-- Full studio suite: 314/314 tests passed, zero pending. Typecheck, lint and build passed. Process/socket tests ran with loopback access outside the filesystem sandbox.
+- Full studio suite: 321/321 tests passed, zero pending. Typecheck, lint and build passed. Process/socket tests ran with loopback access outside the filesystem sandbox.
 
 ## Analysis containment — performed 2 November 2026
 
@@ -30,6 +30,13 @@ This verifies installation, artifact integrity and OpenCV module loading. Actual
 - All 29 existing native import-worker tests passed after the shared containment helper extraction.
 - Cross-language UTF-8 framing fixture and malformed/bounded protocol checks passed (six Node framing tests, five Python tests); six analysis journal tests passed. Explicit build/staging creates immutable worker version directories and atomically switches the verified runtime inventory.
 
+## Contained derivatives — performed 2 November 2026
+
+- Full native analysis sweep passed15/15: all eight EXIF orientations with exact red-interior/yellow-corner pixels, white alpha compositing, private metadata removal, canonical manual PNG mask, corrupt-source rejection and the five containment regressions. A later separate large-crop check passed1/1:640x320 source geometry retained while the crop output is512x256 and within512KiB. No upscaling or original-hash changes were observed.
+- Shared Node worker hello now always includes runtime/version fields; actual startup validation caught the missing field before image processing.
+- Canonical raster tests cover non-square source/grid mapping, square automatic dilation with margin13 at1280, ordered restores, round brushes, even-odd polygons, binary pixels and the32,000,000-work limit. Parent boundary tests verify bounded edit batches and confirmed stop before return on success, stage failure and unexpected output.
+- Full portable studio suite321/321,0pending; typecheck, lint and build passed. Native image decoding/encoding ran inside the verified boundary; fixture construction/result inspection used synthetic coloured/transparent images in the test process.
+
 ## Pending milestone acceptance
 
-Model inference, prepared/crop/mask render checks, queue/recovery/lifecycle integration, private browser review, complete built-service/SIGKILL acceptance and extension regression checks remain pending. No Chrome review checks or representative studio benchmark have been performed. No studio photographs have been used.
+Model inference, queue/recovery/lifecycle integration, private browser review, complete built-service/SIGKILL acceptance and extension regression checks remain pending. No Chrome review checks or representative studio benchmark have been performed. No studio photographs have been used.
