@@ -81,9 +81,9 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
         if (!work) return null;
         for (const permit of JSON.parse(String(work.permits_json)) as Permit[]) authorizations.assertCurrent(permit);
         const used = Number(c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(work.entry_id, next.fingerprint)?.elapsed_ms ?? 0);
-        if (used >= 120_000 || Number(next.elapsed_ms) >= 3_600_000) throw new StudioError(409, 'analysis_budget_exhausted');
+        if (next.kind !== 'render' && used >= 120_000 || Number(next.elapsed_ms) >= 3_600_000) throw new StudioError(409, 'analysis_budget_exhausted');
         const id = randomUUID(), number = Number(c.prepare('SELECT COALESCE(MAX(number),0)+1 AS n FROM analysis_attempts WHERE work_item_id=?').get(work.id)?.n);
-        c.prepare('INSERT INTO analysis_attempts VALUES(?,?,?,?,?,?,?,?,?,?)').run(id, next.id, work.id, work.entry_id, number, next.fingerprint, work.permits_json, 120_000 - used, 3_600_000 - Number(next.elapsed_ms), now());
+        c.prepare('INSERT INTO analysis_attempts VALUES(?,?,?,?,?,?,?,?,?,?)').run(id, next.id, work.id, work.entry_id, number, next.fingerprint, work.permits_json, next.kind === 'render' ? 120_000 : 120_000 - used, 3_600_000 - Number(next.elapsed_ms), now());
         c.prepare("UPDATE analysis_jobs SET state='processing',active_attempt_id=?,updated_at=? WHERE id=?").run(id, now(), next.id);
         c.prepare("UPDATE analysis_work_items SET state='processing' WHERE id=?").run(work.id);
         return attempt(id);

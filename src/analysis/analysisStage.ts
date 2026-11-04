@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ArtifactKind } from '../../shared/analysisDtos';
-import type { AnalysisAttempt, AnalysisControl, AnalysisIdentity, AnalysisJournal, AnalysisRunner, AnalysisWorkerInput, Artifact, ArtifactSpec } from './analysisTypes';
+import type { AnalysisAttempt, AnalysisControl, AnalysisIdentity, AnalysisJournal, AnalysisRunner, AnalysisWorkerExit, AnalysisWorkerInput, Artifact, ArtifactSpec } from './analysisTypes';
 import type { DerivedStore } from '../derived/derivedTypes';
 import { validateArtifactSpec } from '../derived/derivedValidation';
 import { StudioError } from '../errors';
@@ -15,6 +15,7 @@ export async function runAnalysisStage(deps: { journal: AnalysisJournal; runner:
   let session: Awaited<ReturnType<AnalysisRunner['start']>> | undefined;
   let operation: Promise<StageOutput> | undefined;
   let output: StageOutput | undefined, failure: unknown, failed = false, confirmedStopped = false;
+  let nativeExit: AnalysisWorkerExit | undefined;
   const began = Date.now();
   const abort = (): void => { if (session) void session.stop().catch(() => undefined); };
   signal.addEventListener('abort', abort, { once: true });
@@ -78,9 +79,13 @@ export async function runAnalysisStage(deps: { journal: AnalysisJournal; runner:
     signal.removeEventListener('abort', abort);
     const stopped = session ? await session.stop() : await deps.runner.stop(run);
     confirmedStopped = stopped.confirmedStopped;
-    if (confirmedStopped) await operation?.catch(() => undefined);
+    if (confirmedStopped) {
+      await operation?.catch(() => undefined);
+      if (session) nativeExit = await deadline(session.exited, 5000).catch(() => undefined);
+    }
   }
   if (!confirmedStopped) throw new StudioError(503, 'worker_stop_unconfirmed');
+  if (failed && failure instanceof StudioError && failure.code === 'analysis_protocol_error' && nativeExit?.code !== undefined && nativeExit.code !== 0) throw new StudioError(503, 'analysis_worker_exit');
   if (failed) throw failure;
   return output!;
 }

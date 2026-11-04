@@ -75,7 +75,9 @@ describe('actual contained derivative operations', () => {
     const f = await fixture(bytes, 1, 640, 320);
     const preparation = await f.store.withRetainedInput(f.attempt.entryId, { kind: 'analysis', id: f.attempt.id }, source => f.workers.prepare(f.attempt, source, signal()));
     expect(preparation.prepared).toMatchObject({ uprightWidth: 640, uprightHeight: 320, analysisWidth: 640, analysisHeight: 320 });
-    const crops = await f.workers.render(f.attempt, preparation.prepared, [{ purpose: 'crop_review', generation: f.attempt.permits[0].generation, reviewId: randomUUID(), reviewRevision: 1, cropId: randomUUID(), box: { x: 0, y: 0, width: 640, height: 320 } }], signal());
+    const cropId = randomUUID();
+    const crops = await f.workers.render(f.attempt, preparation.prepared, [{ purpose: 'crop_review', generation: f.attempt.permits[0].generation, reviewId: randomUUID(), reviewRevision: 1, cropId, box: { x: 0, y: 0, width: 640, height: 320 } }], signal());
+    expect(crops.cropArtifacts).toEqual([{ cropId, artifactId: crops.artifacts[0].id }]);
     expect(crops.artifacts[0]).toMatchObject({ width: 512, height: 256 });
     expect(crops.artifacts[0].bytes).toBeLessThanOrEqual(524_288);
     expect(preparation.prepared.uprightWidth).toBe(640);

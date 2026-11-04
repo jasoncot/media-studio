@@ -5,13 +5,14 @@ import { runAnalysisStage } from '../analysisStage';
 import type { AnalysisControl, AnalysisRunner, AnalysisWorkerSession } from '../analysisTypes';
 import { openDerivedStore } from '../../derived/derivedStore';
 import { registerCleanup } from '../../__tests__/fixtures';
+import { StudioError } from '../../errors';
 
 describe('parent stage ownership and bounded streaming', () => {
-  it.each(['result', 'failure', 'foreign_output'] as const)('confirmsStopBeforeReturningFrom%s', async mode => {
+  it.each(['result', 'failure', 'foreign_output', 'worker_exit'] as const)('confirmsStopBeforeReturningFrom%s', async mode => {
     const f = await analysisFixture();
     f.journal.start(f.request, 'a'.repeat(64), randomUUID()); const attempt = f.journal.claimNext()!;
     const derived = await openDerivedStore({ config: f.config, db: f.db, authorizations: f.authorizations, now: f.now }); registerCleanup(() => derived.close());
-    const sent: AnalysisControl[] = [], exit = { code: 0, signal: null, reasonCode: null, confirmedStopped: true } as const;
+    const sent: AnalysisControl[] = [], exit = { code: mode === 'worker_exit' ? 1 : 0, signal: null, reasonCode: mode === 'worker_exit' ? 'analysis_worker_exit' : null, confirmedStopped: true } as const;
     let stopped = false;
     const runner: AnalysisRunner = {
       capabilities: () => Promise.reject(new Error('unused')), recover: () => Promise.reject(new Error('unused')),
@@ -21,7 +22,7 @@ describe('parent stage ownership and bounded streaming', () => {
         const identity = { protocol: 2, domain: 'analysis', studioId: run.studioId, jobId: run.jobId, attemptId: run.attemptId, entryId: run.entryId, runId: run.id } as const;
         const session: AnalysisWorkerSession = {
           clientPid: 1, exited: Promise.resolve(exit),
-          messages: (async function* () { yield await Promise.resolve({ ...identity, type: 'hello', payload: {} } as const); yield { ...identity, type: mode === 'foreign_output' ? 'artifact_begin' : mode, payload: mode === 'failure' ? { reasonCode: 'image_decode_failed' } : mode === 'foreign_output' ? { role: 'unknown' } : {} }; })(),
+          messages: (async function* () { yield await Promise.resolve({ ...identity, type: 'hello', payload: {} } as const); if (mode === 'worker_exit') throw new StudioError(422, 'analysis_protocol_error'); yield { ...identity, type: mode === 'foreign_output' ? 'artifact_begin' : mode, payload: mode === 'failure' ? { reasonCode: 'image_decode_failed' } : mode === 'foreign_output' ? { role: 'unknown' } : {} }; })(),
           send(message) { sent.push(message); return Promise.resolve(); },
           stop() { return runner.stop(run); },
         };
@@ -32,7 +33,7 @@ describe('parent stage ownership and bounded streaming', () => {
     const expected = mode === 'result' ? new Map([['mask', { id: randomUUID(), kind: 'mask_work' as const, width: 1, height: 1, required: false }]]) : new Map();
     const work = runAnalysisStage({ runner, journal: f.journal, derived }, attempt, { kind: 'raster', inputPinId: null, fingerprint: attempt.fingerprint, remainingMs: 20_000, payload: {} }, items, expected, new AbortController().signal);
     if (mode === 'result') await work;
-    else await expect(work).rejects.toThrow(mode === 'failure' ? 'image_decode_failed' : 'unexpected_analysis_output');
+    else await expect(work).rejects.toThrow(mode === 'failure' ? 'image_decode_failed' : mode === 'worker_exit' ? 'analysis_worker_exit' : 'unexpected_analysis_output');
     expect(stopped).toBe(true); expect(f.journal.workers().every(run => run.state === 'stopped')).toBe(true);
     expect(sent.filter(frame => frame.type === 'batch')).toHaveLength(5);
     expect(sent.every(frame => Buffer.byteLength(JSON.stringify(frame)) <= 16_384)).toBe(true);

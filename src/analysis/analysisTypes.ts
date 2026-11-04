@@ -1,4 +1,4 @@
-import type { AnalysisCapabilities, AnalysisCounts, AnalysisJob, AnalysisRequest, AnalysisState, ArtifactKind, GrantReceipt, InvalidationReceipt, MachineRun, MaskChunkReceipt, MaskDraftDTO, MaskDraftInput, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RevocationInput } from '../../shared/analysisDtos';
+import type { AnalysisAvailability, AnalysisCapabilities, AnalysisCounts, AnalysisJob, AnalysisRequest, AnalysisState, ArtifactKind, DerivedCapacity, GrantReceipt, InvalidationReceipt, MachineRun, MaskChunkReceipt, MaskDraftDTO, MaskDraftInput, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RenderReceipt, RevocationInput } from '../../shared/analysisDtos';
 import type { Rect } from '../../shared/geometryTypes';
 import type { RetainedInput } from '../originals/retainedInputs';
 
@@ -25,7 +25,7 @@ export interface ArtifactSpec { bytes: number; sha256: string; encoding: 'rgb8' 
 export interface Artifact extends ArtifactSpec { id: string; owner: ArtifactOwner; kind: ArtifactKind; path: string }
 export interface PinnedArtifact extends Artifact { pinId: string }
 export interface ArtifactUse { artifactId: string; permit: Permit; preparedId: string | null; reviewId: string | null; reviewRevision: number | null }
-export interface StagedGeneration { artifacts: Artifact[]; uses: ArtifactUse[] }
+export interface StagedGeneration { artifacts: Artifact[]; uses: ArtifactUse[]; cropArtifacts?: Array<{ cropId: string; artifactId: string }> }
 export interface StagedPreparation { prepared: PreparedImage; generation: StagedGeneration; rgbArtifactId: string }
 export interface RenderTarget { purpose: 'crop_review'; generation: number; reviewId: string; reviewRevision: number; cropId: string; box: Rect }
 export interface DerivativeWorkers {
@@ -35,6 +35,25 @@ export interface DerivativeWorkers {
 }
 export interface AnalysisWorkers extends DerivativeWorkers {
   infer(attempt: AnalysisAttempt, prepared: PreparedImage, rgbArtifactId: string, signal: AbortSignal): Promise<VisionResult>;
+}
+export interface AnalysisCoordinator {
+  wake(): void;
+  cancel(jobId: string): Promise<void>;
+  retry(jobId: string, key: string): Promise<AnalysisJob>;
+  continue(jobId: string, key: string): Promise<AnalysisJob>;
+  recover(options?: { deferWake: boolean }): Promise<void>;
+  availability(): AnalysisAvailability;
+  close(): Promise<void>;
+}
+export interface AnalysisCapacity { workers: AnalysisCapabilities; derived: DerivedCapacity; availability: AnalysisAvailability; activeJobs: number; queuedJobs: number }
+export interface AnalysisService {
+  start(request: AnalysisRequest, key: string): Promise<AnalysisJob & { replayed: boolean }>;
+  get(jobId: string): AnalysisJob | null;
+  retry(jobId: string, key: string): Promise<AnalysisJob>;
+  cancel(jobId: string, key: string): Promise<AnalysisJob>;
+  continue(jobId: string, key: string): Promise<AnalysisJob>;
+  requestRender(entryId: string, purpose: Purpose, reviewId: string, revision: number, key: string): Promise<RenderReceipt>;
+  capacity(): Promise<AnalysisCapacity>;
 }
 export interface VisionResult { faceRegions: MachineRun['faceRegions']; personRegions: MachineRun['personRegions']; maskWorkArtifactId: string | null; completeness: 'proposed' | 'incomplete'; reasonCodes: string[] }
 export interface MaskEditSnapshot { draftId: string; entryId: string; preparedId: string; basisRunId: string | null; baseReviewRevision: number; operations: MaskOperation[]; digest: string }

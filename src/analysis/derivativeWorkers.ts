@@ -52,7 +52,7 @@ export function createDerivativeWorkers(deps: { runner: AnalysisRunner; journal:
         if (source.sha256 !== prepared.sourceSha256) throw new StudioError(409, 'prepared_image_conflict');
         const output = await runAnalysisStage(deps, attempt, { kind: 'render', sourcePinId: source.pinId, fingerprint: attempt.fingerprint, remainingMs: 15_000, payload: { outputs, uprightWidth: prepared.uprightWidth, uprightHeight: prepared.uprightHeight, orientation: prepared.orientation } }, batches, expected, signal);
         current(attempt);
-        return { artifacts: [...output.artifacts.values()], uses: targets.flatMap(target => uses(attempt, [output.artifacts.get(target.cropId)!], [permit], prepared, target.reviewId, target.reviewRevision).uses) };
+        return { artifacts: [...output.artifacts.values()], cropArtifacts: targets.map(target => ({ cropId: target.cropId, artifactId: output.artifacts.get(target.cropId)!.id })), uses: targets.flatMap(target => uses(attempt, [output.artifacts.get(target.cropId)!], [permit], prepared, target.reviewId, target.reviewRevision).uses) };
       });
     },
     async raster(attempt, prepared, baseMask, edits, signal) {

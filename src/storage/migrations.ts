@@ -190,6 +190,12 @@ CREATE TABLE mask_drafts(id TEXT PRIMARY KEY,entry_id TEXT NOT NULL REFERENCES i
 CREATE TABLE mask_draft_chunks(draft_id TEXT NOT NULL REFERENCES mask_drafts(id),chunk_index INTEGER NOT NULL CHECK(chunk_index BETWEEN 0 AND 255),operations_json TEXT NOT NULL,digest TEXT NOT NULL,operation_count INTEGER NOT NULL,point_count INTEGER NOT NULL,PRIMARY KEY(draft_id,chunk_index));
 CREATE TABLE desired_renders(entry_id TEXT NOT NULL REFERENCES import_entries(id),purpose TEXT NOT NULL CHECK(purpose IN ('crop_review','exclusion_review')),generation INTEGER NOT NULL,grant_id TEXT NOT NULL REFERENCES pilot_grants(id),review_id TEXT NOT NULL,revision INTEGER NOT NULL,request_key TEXT NOT NULL UNIQUE,state TEXT NOT NULL CHECK(state IN ('pending','queued','ready','failed')),job_id TEXT REFERENCES analysis_jobs(id),PRIMARY KEY(entry_id,purpose));
 CREATE TABLE render_generations(id TEXT PRIMARY KEY,entry_id TEXT NOT NULL REFERENCES import_entries(id),purpose TEXT NOT NULL CHECK(purpose IN ('crop_review','exclusion_review')),generation INTEGER NOT NULL,grant_id TEXT NOT NULL REFERENCES pilot_grants(id),review_id TEXT NOT NULL,revision INTEGER NOT NULL,job_id TEXT NOT NULL REFERENCES analysis_jobs(id),state TEXT NOT NULL CHECK(state IN ('pending','ready','superseded','failed')),created_at INTEGER NOT NULL);
+` }, { version: 11, sql: `
+CREATE TABLE render_generation_outputs(
+ generation_id TEXT NOT NULL REFERENCES render_generations(id) ON DELETE CASCADE,
+ artifact_id TEXT NOT NULL REFERENCES derived_artifacts(id) ON DELETE CASCADE,crop_id TEXT,
+ PRIMARY KEY(generation_id,artifact_id),UNIQUE(generation_id,crop_id)
+);
 ` }];
 
 export function applyStudioMigrations(connection: DatabaseSync, steps: readonly StudioMigration[] = studioMigrations): void {
