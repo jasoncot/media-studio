@@ -1,0 +1,22 @@
+import type { AnalysisJob, AnalysisRequest, CropReviewInput, DerivedReferenceDTO, EntryAnalysisReport, EntryFilter, EntryPage, ExclusionReviewInput, MaskDraftInput, MaskOperation, Purpose, ReviewReceipt } from '../../shared/analysisDtos';
+import type { GrantReceipt, PilotGrantInput } from '../../shared/analysisDtos';
+import type { RevocationInput, InvalidationReceipt } from '../../shared/analysisDtos';
+
+export interface ReviewApi {
+  grant(input: PilotGrantInput, signal?: AbortSignal): Promise<GrantReceipt>;
+  revoke(grantId: string, input: RevocationInput, signal?: AbortSignal): Promise<InvalidationReceipt>;
+  entries(filter: EntryFilter, signal?: AbortSignal, after?: number): Promise<EntryPage>;
+  entry(entryId: string, purpose: Purpose, signal?: AbortSignal): Promise<EntryAnalysisReport>;
+  start(request: AnalysisRequest, signal?: AbortSignal): Promise<AnalysisJob>;
+  job(jobId: string, signal?: AbortSignal): Promise<AnalysisJob>;
+  saveCrops(entryId: string, input: CropReviewInput, signal?: AbortSignal): Promise<ReviewReceipt>;
+  createDraft(entryId: string, input: MaskDraftInput, signal?: AbortSignal): Promise<{ id: string }>;
+  appendDraft(draftId: string, index: number, operations: MaskOperation[], key: string, signal?: AbortSignal): Promise<unknown>;
+  saveExclusions(entryId: string, input: ExclusionReviewInput, signal?: AbortSignal): Promise<ReviewReceipt>;
+  retryRender(entryId: string, purpose: Purpose, expectedRevision: number, signal?: AbortSignal): Promise<unknown>;
+  reference(kind: 'profile' | 'permission', ref: string, evidenceRef: string, signal?: AbortSignal): Promise<unknown>;
+}
+
+export interface Session { credential: string | null; login(credential: string): void; logout(): void }
+export interface PrivateMediaState { url: string | null; state: 'idle' | 'loading' | 'ready' | 'denied' | 'error'; error: string | null }
+export type MediaRef = DerivedReferenceDTO;

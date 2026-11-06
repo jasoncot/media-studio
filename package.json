@@ -9,8 +9,10 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint --config eslint.config.mjs src",
-    "build": "node scripts/build.mjs",
+    "lint": "eslint --config eslint.config.mjs src ui/src",
+    "build": "node scripts/build.mjs && vite build",
+    "test:ui": "vitest run --config vitest.ui.config.ts",
+    "typecheck:ui": "tsc -p tsconfig.ui.json --noEmit",
     "start": "node dist/main.mjs",
     "test:worker": "vitest run --config vitest.worker.config.ts",
     "test:analysis:worker": "vitest run --config vitest.analysis-worker.config.ts",
@@ -21,18 +23,26 @@
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",
+    "@testing-library/react": "16.3.2",
     "@types/node": "24.19.2",
+    "@types/react": "18.3.28",
+    "@types/react-dom": "18.3.7",
     "@types/yauzl": "3.4.0",
+    "@vitejs/plugin-react": "6.1.2",
     "esbuild": "0.28.2",
     "eslint": "9.39.4",
     "globals": "17.5.0",
+    "jsdom": "24.1.3",
     "typescript": "5.9.3",
     "typescript-eslint": "8.58.2",
+    "vite": "8.3.5",
     "vitest": "5.0.5"
   },
   "dependencies": {
     "@tus/server": "2.4.6",
     "csv-parse": "7.0.3",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
     "sharp": "0.35.5",
     "yauzl": "3.4.0"
   }

@@ -19,6 +19,11 @@ export default ts.config(
     },
   },
   {
+    files: ['ui/src/**/*.{ts,tsx}'],
+    languageOptions: { globals: globals.browser, parserOptions: { project: './tsconfig.ui.json', tsconfigRootDir: import.meta.dirname } },
+    rules: { '@typescript-eslint/consistent-type-imports': 'error', '@typescript-eslint/no-explicit-any': 'error', '@typescript-eslint/no-floating-promises': 'error' },
+  },
+  {
     files: ['**/__tests__/**'],
     rules: {
       '@typescript-eslint/no-unsafe-assignment': 'off',
@@ -27,4 +32,5 @@ export default ts.config(
       '@typescript-eslint/no-unsafe-call': 'off',
     },
   },
+  { files: ['ui/src/__tests__/**'], rules: { '@typescript-eslint/unbound-method': 'off' } },
 );

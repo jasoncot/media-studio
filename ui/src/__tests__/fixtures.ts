@@ -1,0 +1,4 @@
+import type { AvailableEntryAnalysis } from '../../../shared/analysisDtos';
+export function report(): AvailableEntryAnalysis {
+  return { entryId: 'entry', status: 'available', purpose: 'crop_review', prepared: { id: 'prepared', entryId: 'entry', encodedWidth: 100, encodedHeight: 80, uprightWidth: 100, uprightHeight: 80, orientation: 2, sourceToUpright: [-1,0,100,0,1,0,0,0,1], analysisWidth: 100, analysisHeight: 80, uprightToAnalysis: [1,0,0,0,1,0,0,0,1], preprocessingId: 'test' }, media: [], machine: { id: 'run', preparedId: 'prepared', fingerprint: 'test', completeness: 'proposed', reasonCodes: [], faceRegions: [{ id: 'proposal', runId: 'run', ordinal: 0, box: { x: 20,y:20,width:20,height:20 }, score: .9, cropBox: { x:17,y:17,width:26,height:26 }, profileRef:null }] }, review: null, newest: null, render: { state:'pending',reviewId:null,revision:null,outputs:[] }, reviewedMaskReady:false,history:[] };
+}
