@@ -1,0 +1,30 @@
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createDerivedRoutes } from '../derivedRoutes';
+import { StudioError } from '../../errors';
+import type { Purpose } from '../../../shared/analysisDtos';
+
+const servers: Server[] = [];
+afterEach(async () => { for (const server of servers.splice(0)) await new Promise<void>(resolve => server.close(() => resolve())); });
+const entryId = '10000000-0000-4000-8000-000000000001';
+const refId = '20000000-0000-4000-8000-000000000002';
+
+describe('purpose-scoped private derivative media', () => {
+  it('streams only report-listed references, denies cross-purpose guesses, and rejects ranges', async () => {
+    let reads = 0;
+    const permit = { entryId, purpose: 'crop_review' as Purpose, generation: 1, grantId: 'grant' };
+    const auth = { requirePermit(id: string, purpose: Purpose) { if (id !== entryId || purpose !== 'crop_review') throw new StudioError(403, 'purpose_not_authorized'); return permit; }, assertCurrent() {} };
+    const reports = { entry() { return { media: [{ id: refId, entryId, purpose: 'crop_review' }] }; } };
+    const derived = { async withRead(id: string, _permit: unknown, work: (reader: AsyncIterable<Uint8Array>, meta: { mime: 'image/webp'; bytes: number; width: number; height: number }) => Promise<void>) { reads++; expect(id).toBe(refId); async function* chunks() { yield await Promise.resolve(new TextEncoder().encode('image-bytes')); } await work(chunks(), { mime: 'image/webp', bytes: 11, width: 10, height: 8 }); } };
+    const router = createDerivedRoutes({ derived: derived as never, authorizations: auth as never, reports: reports as never });
+    const server = createServer((request, response) => { void router.handle(request, response, new AbortController().signal).catch(error => { const value = error instanceof StudioError ? error : new StudioError(500, 'internal_error'); response.writeHead(value.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ error: value.code })); }); });
+    servers.push(server); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing test address');
+    const base = `http://127.0.0.1:${address.port}/api/v1/analysis/entries/${entryId}/media/${refId}`;
+    const ok = await fetch(`${base}?purpose=crop_review`); expect(ok.status).toBe(200); expect(ok.headers.get('cache-control')).toContain('no-store'); expect(await ok.text()).toBe('image-bytes');
+    const guessed = await fetch(`${base}?purpose=exclusion_review`); expect(guessed.status).toBe(403);
+    const range = await fetch(`${base}?purpose=crop_review`, { headers: { Range: 'bytes=0-2' } }); expect(range.status).toBe(416);
+    expect(reads).toBe(1);
+  });
+});

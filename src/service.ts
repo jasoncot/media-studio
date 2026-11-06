@@ -34,7 +34,7 @@ export async function startStudioService(input: StudioConfig): Promise<StudioSer
     const uploadGuard = createUploadGuard();
     intake = await openStudioIntake({ config, db: database, now: Date.now, uploadGuard });
     imports = await openImportSubsystem({ config, db: database, now: Date.now, intake, uploadGuard });
-    application = createStudioApplication({ config, registry, intake, ...imports });
+    application = createStudioApplication({ config, registry, intake, publicRoutes: [], operatorRoutes: [imports.importRoutes, imports.mediaReferenceRoutes] });
     const app = application;
     const address = await app.listen();
     let closing: Promise<void> | undefined;

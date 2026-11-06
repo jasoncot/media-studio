@@ -23,7 +23,7 @@ async function httpFixture() {
   registerCleanup(() => intake.close());
   const imports = await openImportSubsystem({ config: f.config, db: f.db, now: Date.now, intake, uploadGuard });
   registerCleanup(() => imports.close());
-  const app = createStudioApplication({ config: f.config, registry, intake, ...imports });
+  const app = createStudioApplication({ config: f.config, registry, intake, publicRoutes: [], operatorRoutes: [imports.importRoutes, imports.mediaReferenceRoutes] });
   applications.push(app);
   const address = await app.listen();
   const project = registry.createProject('Project');
@@ -80,6 +80,26 @@ describe('operator registry API', () => {
       expect(await response.json()).toEqual({ status: 'ok' });
       expect(response.headers.get('access-control-allow-origin')).toBeNull();
     }
+  });
+  it('rejects unknown hosts and cross-origin mutations before dispatch', async () => {
+    const f = await httpFixture();
+    const before = Number(f.db.connection.prepare('SELECT COUNT(*) AS count FROM photographers').get()?.count);
+    const unknownStatus = await new Promise<number>((resolve, reject) => {
+      const request = httpRequest(new URL('/healthz', f.address), { headers: { Host: `attacker.invalid:${f.address.port}` } }, response => { response.resume(); response.once('end', () => resolve(response.statusCode!)); });
+      request.once('error', reject); request.end();
+    });
+    expect(unknownStatus).toBe(403);
+    const crossOrigin = await f.call('/api/v1/photographers', { method: 'POST', headers: { Origin: `http://attacker.invalid:${f.address.port}`, 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() }, body: JSON.stringify({ name: 'No write' }) });
+    expect(crossOrigin.status).toBe(403);
+    expect(f.db.connection.prepare('SELECT COUNT(*) AS count FROM photographers').get()?.count).toBe(before);
+  });
+  it('requires bearer authentication before analysis route lookups', async () => {
+    const f = await httpFixture(); let lookups = 0;
+    const intake = await openStudioIntake({ config: f.config, db: f.db, now: Date.now, uploadGuard: createUploadGuard() }); registerCleanup(() => intake.close());
+    const app = createStudioApplication({ config: f.config, registry: f.registry, intake, publicRoutes: [], operatorRoutes: [{ handle() { lookups++; return Promise.resolve(false); } }] });
+    applications.push(app); const address = await app.listen();
+    for (const path of ['/api/v1/analysis/capacity', `/api/v1/analysis/entries/${randomUUID()}?purpose=crop_review`, `/api/v1/analysis/entries/${randomUUID()}/media/${randomUUID()}?purpose=crop_review`]) expect((await fetch(new URL(path, address))).status).toBe(401);
+    expect(lookups).toBe(0);
   });
   it('rejects malformed bodies, unknown fields, invalid keys, and missing references without writes', async () => {
     const f = await httpFixture();

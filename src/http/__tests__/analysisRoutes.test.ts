@@ -1,0 +1,38 @@
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createAnalysisRoutes } from '../analysisRoutes';
+import type { AnalysisRequest, Purpose } from '../../../shared/analysisDtos';
+import { StudioError } from '../../errors';
+import { randomUUID } from 'node:crypto';
+
+const servers: Server[] = [];
+afterEach(async () => { for (const server of servers.splice(0)) await new Promise<void>(resolve => server.close(() => resolve())); });
+const submissionId = '10000000-0000-4000-8000-000000000001';
+const entryId = '20000000-0000-4000-8000-000000000002';
+
+describe('analysis operator routes', () => {
+  it('validates bounded requests and routes analysis, reports, and reviews to their owners', async () => {
+    const seen: string[] = [];
+    const analysis = {
+      capacity() { return Promise.resolve({ activeJobs: 0 }); },
+      start(request: AnalysisRequest) { seen.push(`start:${request.submissionId}`); return Promise.resolve({ id: randomUUID(), replayed: false }); },
+      get() { return null; }, retry() { return Promise.resolve({}); }, cancel() { return Promise.resolve({}); }, continue() { return Promise.resolve({}); }, requestRender() { return Promise.resolve({}); },
+    };
+    const reports = { entries() { return { items: [], nextAfter: null }; }, entry() { return { status: 'available' }; }, job() { return null; } };
+    const routes = createAnalysisRoutes({ analysis: analysis as never, authorizations: { requirePermit(id: string, purpose: Purpose) { seen.push(`permit:${id}:${purpose}`); return {}; } } as never, lifecycle: { withdraw: () => Promise.resolve({}) } as never, reviews: { saveCrops() { seen.push('crop'); return { revision: 1 }; }, saveExclusions() { return {}; }, retryRender: () => Promise.resolve({}) } as never, reports: reports as never, drafts: { create() { return {}; }, append() { return {}; } } as never });
+    const server = createServer((request, response) => { void routes.handle(request, response, new AbortController().signal).then(handled => { if (!handled) response.writeHead(404).end(); }).catch(error => { const e = error instanceof StudioError ? error : new StudioError(500, 'internal_error'); response.writeHead(e.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: e.code })); }); });
+    servers.push(server); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing test address');
+    const base = `http://127.0.0.1:${address.port}`;
+    expect((await fetch(`${base}/api/v1/analysis/capacity`)).status).toBe(200);
+    expect((await fetch(`${base}/api/v1/analysis/entries?purpose=crop_review&limit=100`)).status).toBe(200);
+    expect((await fetch(`${base}/api/v1/analysis/entries?purpose=crop_review&limit=101`)).status).toBe(400);
+    const key = randomUUID();
+    const started = await fetch(`${base}/api/v1/submissions/${submissionId}/analysis`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ entryIds: [entryId], purposes: ['crop_review'], mode: 'automatic' }) });
+    expect(started.status).toBe(202); expect(seen).toContain(`start:${submissionId}`);
+    const crop = await fetch(`${base}/api/v1/analysis/entries/${entryId}/crop-review`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() }, body: JSON.stringify({ expectedRevision: 0, preparedId: randomUUID(), basisRunId: null, changes: [] }) });
+    expect(crop.status).toBe(200); expect(seen).toContain('crop');
+    expect((await fetch(`${base}/api/v1/analysis/entries/${entryId}/media/${randomUUID()}?purpose=crop_review`)).status).toBe(404);
+  });
+});

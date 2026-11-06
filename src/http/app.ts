@@ -9,6 +9,7 @@ import { readStudioJson } from './body';
 import { createUploadRoutes } from './uploadRoutes';
 import type { StudioIntake } from '../intake/intakeTypes';
 import type { OperatorRoutes } from './operatorRoutes';
+import { requireLoopbackOrigin } from './originGuard';
 
 export interface StudioApplication {
   listen(): Promise<URL>;
@@ -28,7 +29,7 @@ function nameBody(value: unknown): string {
   return parseDisplayName(value.name);
 }
 
-export function createStudioApplication(deps: { config: StudioConfig; registry: StudioRegistry; intake: StudioIntake; importRoutes: OperatorRoutes; mediaReferenceRoutes: OperatorRoutes }): StudioApplication {
+export function createStudioApplication(deps: { config: StudioConfig; registry: StudioRegistry; intake: StudioIntake; publicRoutes: OperatorRoutes[]; operatorRoutes: OperatorRoutes[] }): StudioApplication {
   const { config, registry } = deps;
   const uploads = createUploadRoutes(deps.intake);
   const active = new Set<AbortController>();
@@ -38,10 +39,12 @@ export function createStudioApplication(deps: { config: StudioConfig; registry: 
     if (closed) throw new StudioError(503, 'service_closing');
     const url = new URL(request.url ?? '/', 'http://studio.invalid');
     const method = request.method ?? 'GET'; const path = url.pathname;
+    if (!address) throw new StudioError(503, 'service_not_ready');
+    requireLoopbackOrigin(request, address, method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS');
+    for (const route of deps.publicRoutes) if (await route.handle(request, response, signal)) return;
     if (method === 'GET' && (path === '/healthz' || path === '/readyz')) { json(response, 200, { status: 'ok' }); return; }
     requireStudioOperator(request, config.adminSecret);
-    if (await deps.importRoutes.handle(request, response, signal)) return;
-    if (await deps.mediaReferenceRoutes.handle(request, response, signal)) return;
+    for (const route of deps.operatorRoutes) if (await route.handle(request, response, signal)) return;
     if (await uploads.handle(request, response, signal)) return;
     if (method === 'GET' && path === '/api/v1/submissions') {
       const after = Number(url.searchParams.get('after') ?? '0');

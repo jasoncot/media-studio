@@ -1,0 +1,64 @@
+import type { IncomingMessage } from 'node:http';
+import type { Purpose, AnalysisRequest, EntryFilter, CropReviewInput, ExclusionReviewInput } from '../../shared/analysisDtos';
+import { StudioError } from '../errors';
+import type { AnalysisService, AnalysisReports, RegionReview, MaskDrafts } from '../analysis/analysisTypes';
+import type { PilotAuthorizations } from '../analysis/analysisTypes';
+import type { ImportLifecycle } from '../imports/importLifecycle';
+import { requireUuid } from '../submissions/validation';
+import { operatorBody, operatorPage, sendOperatorJson } from './operatorRoutes';
+import type { OperatorRoutes } from './operatorRoutes';
+
+function purpose(value: string | null): Purpose {
+  if (value === 'crop_review' || value === 'exclusion_review') return value;
+  throw new StudioError(400, 'invalid_purpose');
+}
+function analysisRequest(value: unknown): AnalysisRequest {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new StudioError(400, 'invalid_analysis_request');
+  const row = value as Record<string, unknown>;
+  if (Object.keys(row).length !== 4 || Object.keys(row).some(key => !['submissionId', 'entryIds', 'purposes', 'mode'].includes(key)) || typeof row.submissionId !== 'string' || !Array.isArray(row.purposes) || row.purposes.length < 1 || row.purposes.length > 2 || row.purposes.some(item => item !== 'crop_review' && item !== 'exclusion_review') || new Set(row.purposes).size !== row.purposes.length || (row.mode !== 'automatic' && row.mode !== 'manual') || (row.entryIds !== null && (!Array.isArray(row.entryIds) || row.entryIds.some(id => typeof id !== 'string')))) throw new StudioError(400, 'invalid_analysis_request');
+  requireUuid(row.submissionId, 'invalid_submission_id');
+  if (Array.isArray(row.entryIds)) for (const id of row.entryIds) requireUuid(id as string, 'invalid_entry_id');
+  return row as unknown as AnalysisRequest;
+}
+function filterFrom(url: URL): EntryFilter {
+  const filter: EntryFilter = {};
+  for (const key of ['submissionId', 'projectId', 'photographerId', 'profileRef'] as const) {
+    const value = url.searchParams.get(key); if (value !== null) filter[key] = value;
+  }
+  const state = url.searchParams.get('reviewState'); if (state !== null) { if (state !== 'pending' && state !== 'reviewed') throw new StudioError(400, 'invalid_review_state'); filter.reviewState = state; }
+  const p = url.searchParams.get('purpose'); if (p !== null) filter.purpose = purpose(p);
+  return filter;
+}
+
+export function createAnalysisRoutes(deps: { analysis: AnalysisService; authorizations: PilotAuthorizations; lifecycle: Pick<ImportLifecycle, 'withdraw'>; reviews: RegionReview; reports: AnalysisReports; drafts: MaskDrafts }): OperatorRoutes {
+  const { analysis, authorizations, lifecycle, reviews, reports, drafts } = deps;
+  return { async handle(request: IncomingMessage, response, signal) {
+    const url = new URL(request.url ?? '/', 'http://studio.invalid'), path = url.pathname, method = request.method ?? 'GET';
+    const key = request.headers['idempotency-key']?.toString() ?? '';
+    if (path === '/api/v1/analysis/capacity' && method === 'GET') { sendOperatorJson(response, 200, await analysis.capacity()); return true; }
+    if (path === '/api/v1/analysis/entries' && method === 'GET') { const page = operatorPage(url); sendOperatorJson(response, 200, reports.entries(filterFrom(url), page.after, page.limit)); return true; }
+    const entry = /^\/api\/v1\/analysis\/entries\/([^/]+)(?:\/(crop-review|exclusion-review|mask-drafts))?$/.exec(path);
+    if (entry) {
+      requireUuid(entry[1], 'invalid_entry_id');
+      if (!entry[2] && method === 'GET') { sendOperatorJson(response, 200, reports.entry(entry[1], purpose(url.searchParams.get('purpose')))); return true; }
+      if (entry[2] === 'crop-review' && method === 'PUT') { const body = await operatorBody(request, signal, ['expectedRevision', 'preparedId', 'basisRunId', 'changes']); sendOperatorJson(response, 200, reviews.saveCrops(entry[1], body as unknown as CropReviewInput, key)); return true; }
+      if (entry[2] === 'exclusion-review' && method === 'PUT') { const body = await operatorBody(request, signal, ['expectedRevision', 'preparedId', 'basisRunId', 'draftId', 'decision', 'acknowledgeFullImage']); sendOperatorJson(response, 200, reviews.saveExclusions(entry[1], body as unknown as ExclusionReviewInput, key)); return true; }
+      if (entry[2] === 'mask-drafts' && method === 'POST') { const body = await operatorBody(request, signal, ['preparedId', 'basisRunId', 'baseReviewRevision']); sendOperatorJson(response, 201, drafts.create(entry[1], body as never, key)); return true; }
+    }
+    const draftChunk = /^\/api\/v1\/analysis\/mask-drafts\/([^/]+)\/chunks\/([0-9]+)$/.exec(path);
+    if (draftChunk && method === 'PUT') { requireUuid(draftChunk[1], 'invalid_draft_id'); const body = await operatorBody(request, signal, ['operations']); sendOperatorJson(response, 200, drafts.append(draftChunk[1], Number(draftChunk[2]), body.operations, key)); return true; }
+    const render = /^\/api\/v1\/analysis\/entries\/([^/]+)\/render$/.exec(path);
+    if (render && method === 'POST') { const body = await operatorBody(request, signal, ['purpose', 'expectedRevision']); const p = purpose(String(body.purpose)); authorizations.requirePermit(render[1], p); sendOperatorJson(response, 202, await reviews.retryRender(render[1], p, Number(body.expectedRevision), key)); return true; }
+    const job = /^\/api\/v1\/analysis\/jobs\/([^/]+)(?:\/(retry|cancel|continue))?$/.exec(path);
+    if (job) {
+      requireUuid(job[1], 'invalid_job_id');
+      if (!job[2] && method === 'GET') { const value = reports.job(job[1]); if (!value) throw new StudioError(404, 'analysis_job_not_found'); sendOperatorJson(response, 200, { job: value }); return true; }
+      if (job[2] && method === 'POST') { await operatorBody(request, signal, []); const result = job[2] === 'retry' ? await analysis.retry(job[1], key) : job[2] === 'cancel' ? await analysis.cancel(job[1], key) : await analysis.continue(job[1], key); sendOperatorJson(response, 202, { job: result }); return true; }
+    }
+    const start = /^\/api\/v1\/submissions\/([^/]+)\/analysis$/.exec(path);
+    if (start && method === 'POST') { requireUuid(start[1], 'invalid_submission_id'); const body = await operatorBody(request, signal, ['entryIds', 'purposes', 'mode']); const result = await analysis.start(analysisRequest({ ...body, submissionId: start[1] }), key); sendOperatorJson(response, result.replayed ? 200 : 202, { job: result }); return true; }
+    const withdraw = /^\/api\/v1\/submissions\/([^/]+)\/media-withdrawals$/.exec(path);
+    if (withdraw && method === 'POST') { requireUuid(withdraw[1], 'invalid_submission_id'); await operatorBody(request, signal, []); sendOperatorJson(response, 202, await lifecycle.withdraw(withdraw[1], key)); return true; }
+    return false;
+  } };
+}
