@@ -57,3 +57,21 @@ export interface Capability { available: boolean; reasonCode: string | null }
 export interface AnalysisCapabilities { fingerprint: string; stages: Record<'prepare' | 'face' | 'person' | 'segment' | 'render', Capability> }
 export interface AnalysisAvailability { ready: boolean; reasonCode: string | null }
 export interface DerivedCapacity { limitBytes: number; reservedBytes: number; committedBytes: number; chargedBytes: number; freeBudgetBytes: number }
+export type PreparedGeometry = Omit<PreparedImage, 'sourceSha256' | 'previewId' | 'thumbnailId'>;
+export interface CropProposal extends RegionProposal { cropBox: Rect; profileRef: null }
+export interface CropReviewDTO { id: string; revision: number; preparedId: string; basisRunId: string | null; createdAt: number; crops: Array<Omit<CropChange, 'regionId'> & { id: string }> }
+export interface ExclusionReviewDTO { id: string; revision: number; preparedId: string; basisRunId: string | null; createdAt: number; operations: MaskOperation[]; decision: 'draft' | 'needs_review' | 'reviewed'; acknowledgeFullImage: boolean; digest: string }
+export interface CropMachineDTO { id: string; preparedId: string; fingerprint: string; completeness: 'proposed' | 'incomplete'; reasonCodes: string[]; faceRegions: CropProposal[] }
+export interface ExclusionMachineDTO { id: string; preparedId: string; fingerprint: string; completeness: 'proposed' | 'incomplete'; reasonCodes: string[]; faceRegions: RegionProposal[]; personRegions: RegionProposal[]; automaticMask: DerivedReferenceDTO | null }
+export interface RenderStatusDTO { state: 'none' | 'pending' | 'queued' | 'ready' | 'failed'; reviewId: string | null; revision: number | null; outputs: Array<{ cropId: string | null; media: DerivedReferenceDTO }> }
+export interface AnalysisWorkspaceDTO { prepared: PreparedGeometry | null; media: DerivedReferenceDTO[]; machine: CropMachineDTO | ExclusionMachineDTO | null }
+export interface AvailableEntryAnalysis extends AnalysisWorkspaceDTO {
+  entryId: string; status: 'available'; purpose: Purpose; review: CropReviewDTO | ExclusionReviewDTO | null;
+  newest: AnalysisWorkspaceDTO | null; render: RenderStatusDTO; reviewedMaskReady: boolean;
+  /** Latest 100 purpose-scoped summaries; the complete immutable history remains stored. */
+  history: Array<{ id: string; revision: number; preparedId: string; basisRunId: string | null; createdAt: number }>;
+}
+export interface DeniedEntryAnalysis { entryId: string; status: 'denied'; reasonCode: string }
+export type EntryAnalysisReport = AvailableEntryAnalysis | DeniedEntryAnalysis;
+export interface EntryListItem { entryId: string; status: 'available'; purpose: Purpose; seq: number; submissionId: string; projectId: string; photographerId: string; displayName: string; thumbnail: DerivedReferenceDTO | null; reviewState: 'pending' | 'reviewed'; renderState: RenderStatusDTO['state']; hasNewProposals: boolean }
+export interface EntryPage { items: Array<EntryListItem | DeniedEntryAnalysis>; nextAfter: number | null }

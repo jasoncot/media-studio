@@ -1,4 +1,4 @@
-import type { AnalysisAvailability, AnalysisCapabilities, AnalysisCounts, AnalysisJob, AnalysisRequest, AnalysisState, ArtifactKind, DerivedCapacity, GrantReceipt, InvalidationReceipt, MachineRun, MaskChunkReceipt, MaskDraftDTO, MaskDraftInput, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RenderReceipt, RevocationInput } from '../../shared/analysisDtos';
+import type { AnalysisAvailability, AnalysisCapabilities, AnalysisCounts, AnalysisJob, AnalysisRequest, AnalysisState, ArtifactKind, CropReviewInput, DerivedCapacity, EntryAnalysisReport, EntryFilter, EntryPage, ExclusionReviewInput, GrantReceipt, InvalidationReceipt, MachineRun, MaskChunkReceipt, MaskDraftDTO, MaskDraftInput, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RenderReceipt, ReviewReceipt, RevocationInput } from '../../shared/analysisDtos';
 import type { Rect } from '../../shared/geometryTypes';
 import type { RetainedInput } from '../originals/retainedInputs';
 
@@ -54,6 +54,16 @@ export interface AnalysisService {
   continue(jobId: string, key: string): Promise<AnalysisJob>;
   requestRender(entryId: string, purpose: Purpose, reviewId: string, revision: number, key: string): Promise<RenderReceipt>;
   capacity(): Promise<AnalysisCapacity>;
+}
+export interface RegionReview {
+  saveCrops(entryId: string, input: CropReviewInput, key: string): ReviewReceipt;
+  saveExclusions(entryId: string, input: ExclusionReviewInput, key: string): ReviewReceipt;
+  retryRender(entryId: string, purpose: Purpose, expectedRevision: number, key: string): Promise<RenderReceipt>;
+}
+export interface AnalysisReports {
+  entries(filter: EntryFilter, after: number, limit: number): EntryPage;
+  entry(entryId: string, purpose: Purpose): EntryAnalysisReport;
+  job(jobId: string): AnalysisJob | null;
 }
 export interface VisionResult { faceRegions: MachineRun['faceRegions']; personRegions: MachineRun['personRegions']; maskWorkArtifactId: string | null; completeness: 'proposed' | 'incomplete'; reasonCodes: string[] }
 export interface MaskEditSnapshot { draftId: string; entryId: string; preparedId: string; basisRunId: string | null; baseReviewRevision: number; operations: MaskOperation[]; digest: string }

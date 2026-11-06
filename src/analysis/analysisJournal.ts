@@ -10,12 +10,13 @@ import { parseEntrySelection, parsePurposes } from './pilotAuthorizations';
 type Row = Record<string, SQLOutputValue>;
 export const analysisStageBudgets = { prepare: 25_000, vision: 60_000, raster: 20_000, render: 15_000, probe: 10_000 } as const;
 export function emptyAnalysisCounts(): AnalysisCounts { return { entries: 0, prepared: 0, proposed: 0, incomplete: 0, failed: 0, pendingReviews: 0 }; }
+export function analysisJobFromRow(row: Row): AnalysisJob {
+  return { id: String(row.id), kind: row.kind as AnalysisJob['kind'], request: JSON.parse(String(row.request_json)) as AnalysisRequest, fingerprint: String(row.fingerprint), parentContinuationId: row.parent_continuation_id === null ? null : String(row.parent_continuation_id), state: row.state as AnalysisJob['state'], activeAttemptId: row.active_attempt_id === null ? null : String(row.active_attempt_id), elapsedMs: Number(row.elapsed_ms), counts: { ...emptyAnalysisCounts(), ...JSON.parse(String(row.counts_json)) as AnalysisCounts }, cleanupPending: row.cleanup_pending === 1, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) };
+}
 
 export function createAnalysisJournal({ db, authorizations, now }: { db: StudioDatabase; authorizations: PilotAuthorizations; now: () => number }): AnalysisJournal {
   const c = db.connection;
-  function job(row: Row): AnalysisJob {
-    return { id: String(row.id), kind: row.kind as AnalysisJob['kind'], request: JSON.parse(String(row.request_json)) as AnalysisRequest, fingerprint: String(row.fingerprint), parentContinuationId: row.parent_continuation_id === null ? null : String(row.parent_continuation_id), state: row.state as AnalysisJob['state'], activeAttemptId: row.active_attempt_id === null ? null : String(row.active_attempt_id), elapsedMs: Number(row.elapsed_ms), counts: { ...emptyAnalysisCounts(), ...JSON.parse(String(row.counts_json)) as AnalysisCounts }, cleanupPending: row.cleanup_pending === 1, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) };
-  }
+  const job = analysisJobFromRow;
   const get = (id: string): AnalysisJob | null => { const row = c.prepare('SELECT * FROM analysis_jobs WHERE id=?').get(id); return row ? job(row) : null; };
   function attempt(id: string): AnalysisAttempt {
     const row = c.prepare('SELECT * FROM analysis_attempts WHERE id=?').get(id), current = row ? get(String(row.job_id)) : null;
