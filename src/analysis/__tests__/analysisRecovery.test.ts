@@ -1,9 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createAnalysisCoordinator } from '../analysisCoordinator';
 import { coordinatorFixture } from './coordinatorFixtures';
 import { StudioError } from '../../errors';
 
 describe('analysis recovery and continuation', () => {
+  it('deferredRecoveryDoesNotStartQueuedWorkOnTheSweepTimer', async () => {
+    const f=await coordinatorFixture({recover:false});await f.coordinator.close();vi.useFakeTimers();
+    const coordinator=createAnalysisCoordinator({config:f.config,db:f.db,journal:f.journal,runner:f.runner,authorizations:f.authorizations,derived:f.derived,originals:f.store,workers:f.workers,now:f.now});
+    try { const job=f.journal.start(f.request,f.caps.fingerprint,randomUUID());await coordinator.recover({deferWake:true});await vi.advanceTimersByTimeAsync(60_000);expect(f.journal.get(job.id)?.state).toBe('queued');expect(f.calls).toEqual([]);vi.useRealTimers();coordinator.wake();await f.waitForJob(job.id); }
+    finally { vi.useRealTimers();await coordinator.close(); }
+  });
   it('offlineTimeDoesNotConsumeStoppedExecution', async () => {
     const f = await coordinatorFixture({ recover: false }), job = f.journal.start(f.request, f.caps.fingerprint, randomUUID());
     const a = f.journal.claimNext()!, run = f.journal.prepareWorker(a.id, 'prepare');

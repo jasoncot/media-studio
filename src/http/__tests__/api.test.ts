@@ -10,7 +10,7 @@ import type { Photographer, StudioProject, Submission } from '../../submissions/
 import { otherStudioId, registerCleanup, testSecret, workspaceFixture } from '../../__tests__/fixtures';
 import { openStudioIntake } from '../../intake/intakeService';
 import { createUploadGuard } from '../../intake/uploadGuard';
-import { openImportSubsystem } from '../../imports/importSubsystem';
+import { openMediaSubsystem } from '../../mediaSubsystem';
 
 const applications: StudioApplication[] = [];
 afterEach(async () => { for (const app of applications.splice(0).reverse()) await app.close(); });
@@ -21,9 +21,9 @@ async function httpFixture() {
   const uploadGuard = createUploadGuard();
   const intake = await openStudioIntake({ config: f.config, db: f.db, now: Date.now, uploadGuard });
   registerCleanup(() => intake.close());
-  const imports = await openImportSubsystem({ config: f.config, db: f.db, now: Date.now, intake, uploadGuard });
+  const imports = await openMediaSubsystem({ config: f.config, db: f.db, now: Date.now, intake, uploadGuard });
   registerCleanup(() => imports.close());
-  const app = createStudioApplication({ config: f.config, registry, intake, publicRoutes: [], operatorRoutes: [imports.importRoutes, imports.mediaReferenceRoutes] });
+  const app = createStudioApplication({ config: f.config, registry, intake, publicRoutes: imports.publicRoutes, operatorRoutes: imports.operatorRoutes });
   applications.push(app);
   const address = await app.listen();
   const project = registry.createProject('Project');
@@ -71,6 +71,8 @@ describe('operator registry API', () => {
     }
     expect((await f.call('/api/v1/submissions', { method: 'POST', body: '{' }, false)).status).toBe(401);
     expect(f.registry.listSubmissions(0, 100).items).toEqual([]);
+    const duplicate = await new Promise<number>((resolve,reject) => { const request=httpRequest(new URL('/api/v1/submissions',f.address),{headers:{Authorization:[`Bearer ${testSecret}`,'Bearer wrong']}},response=>{response.resume();response.once('end',()=>resolve(response.statusCode!));});request.once('error',reject);request.end(); });
+    expect(duplicate).toBe(401);
   });
   it('exposes only minimal public health responses', async () => {
     const f = await httpFixture();
@@ -140,7 +142,7 @@ describe('operator registry API', () => {
     expect((await f.post('/api/v1/uploads', {})).status).toBe(405);
     expect((await f.post('/api/v1/ingest/observations', {})).status).toBe(404);
     expect((await f.post('/api/v1/submissions', { ...f.input, name: '../../escape.zip' })).status).toBe(201);
-    expect((await readdir(f.directory)).sort()).toEqual(['db', 'intake', 'media']);
+    expect((await readdir(f.directory)).sort()).toEqual(['db', 'derived', 'intake', 'media']);
   });
   it('expires an incomplete body without creating a submission', async () => {
     const f = await httpFixture();

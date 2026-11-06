@@ -8,13 +8,14 @@ import { actionDigest, readAction, recordAction } from './actionJournal';
 import { createImportJournal } from './importJournal';
 import type { ImportCoordinator } from './importCoordinator';
 import type { ImportEntry } from './importTypes';
+import type { AnalysisLifecycle } from '../analysis/analysisLifecycle';
 
 export interface WithdrawalResult { submissionId: string; importId: string | null; cleanupPending: boolean; replayed: boolean }
 export interface ImportLifecycle {
   withdraw(submissionId: string, key: string): Promise<WithdrawalResult>;
   sweep(): Promise<void>; recover(): Promise<void>; close(): Promise<void>;
 }
-export function createImportLifecycle(deps: { db: StudioDatabase; coordinator: ImportCoordinator; intake: StudioIntake; originals: OriginalStore; reports: ImportReports; uploadGuard: WithUploadGuard; now: () => number }): ImportLifecycle {
+export function createImportLifecycle(deps: { db: StudioDatabase; coordinator: ImportCoordinator; intake: StudioIntake; originals: OriginalStore; reports: ImportReports; uploadGuard: WithUploadGuard; now: () => number; analysis: Pick<AnalysisLifecycle, 'withdrawSubmission'> }): ImportLifecycle {
   const { db, coordinator, intake, originals, now } = deps; const c = db.connection;
   const journal = createImportJournal(db, now); const pending = new Map<string, Promise<void>>();
   let closed = false; let closing: Promise<void> | undefined;
@@ -23,6 +24,7 @@ export function createImportLifecycle(deps: { db: StudioDatabase; coordinator: I
     const task = (async () => {
       const marker = c.prepare('SELECT * FROM media_withdrawals WHERE submission_id=?').get(submissionId);
       if (!marker || marker.state === 'complete') return;
+      await deps.analysis.withdrawSubmission(submissionId);
       const jobId = marker.job_id === null ? null : String(marker.job_id);
       if (jobId) {
         await coordinator.cancel(jobId);

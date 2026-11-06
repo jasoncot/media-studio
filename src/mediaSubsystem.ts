@@ -1,0 +1,75 @@
+import type { StudioConfig } from './config';
+import type { StudioDatabase } from './storage/storageTypes';
+import type { StudioIntake, WithUploadGuard } from './intake/intakeTypes';
+import type { OperatorRoutes } from './http/operatorRoutes';
+import { openImportCore } from './imports/importCore';
+import { createImportLifecycle } from './imports/importLifecycle';
+import { createPilotAuthorizations } from './analysis/pilotAuthorizations';
+import { createAnalysisJournal } from './analysis/analysisJournal';
+import { createLinuxAnalysisRunner } from './analysis/linuxAnalysisRunner';
+import { openDerivedStore } from './derived/derivedStore';
+import { createDerivativeWorkers } from './analysis/derivativeWorkers';
+import { createAnalysisWorkers } from './analysis/analysisWorkers';
+import { createAnalysisCoordinator } from './analysis/analysisCoordinator';
+import { createAnalysisService } from './analysis/analysisService';
+import { createMaskDrafts } from './analysis/maskDrafts';
+import { createRegionReview } from './analysis/regionReview';
+import { createAnalysisReports } from './analysis/analysisReports';
+import { createAnalysisLifecycle } from './analysis/analysisLifecycle';
+import { createAnalysisRoutes } from './http/analysisRoutes';
+import { createDerivedRoutes } from './http/derivedRoutes';
+import { createUiRoutes } from './http/uiRoutes';
+import { createImportRoutes } from './http/importRoutes';
+import { createMediaReferenceRoutes } from './http/mediaReferenceRoutes';
+import { StudioError } from './errors';
+
+export interface MediaSubsystem { publicRoutes: OperatorRoutes[]; operatorRoutes: OperatorRoutes[]; close(): Promise<void> }
+export async function openMediaSubsystem(deps: { config: StudioConfig; db: StudioDatabase; intake: StudioIntake; uploadGuard: WithUploadGuard; now: () => number }): Promise<MediaSubsystem> {
+  const { config, db, now } = deps, core = await openImportCore(deps);
+  let derived: Awaited<ReturnType<typeof openDerivedStore>> | undefined;
+  let coordinator: ReturnType<typeof createAnalysisCoordinator> | undefined;
+  let lifecycle: ReturnType<typeof createAnalysisLifecycle> | undefined;
+  let contribution: ReturnType<typeof createImportLifecycle> | undefined;
+  let streams: ReturnType<typeof createDerivedRoutes>['streams'] | undefined;
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    closing ??= (async () => {
+      try { await streams?.close(); }
+      finally { try { await lifecycle?.close(); } finally { try { await contribution?.close(); } finally { try { await coordinator?.close(); } finally { try { await core.coordinator.close(); } finally { try { await derived?.close(); } finally { await core.close(); } } } } } }
+    })(); return closing;
+  };
+  try {
+    const authorizations = createPilotAuthorizations({ db, now }), journal = createAnalysisJournal({ db, authorizations, now });
+    derived = await openDerivedStore({ config, db, authorizations, now });
+    const runner = createLinuxAnalysisRunner({ config, journal, now });
+    const derivatives = createDerivativeWorkers({ runner, journal, originals: core.originals, derived, authorizations });
+    const workers = createAnalysisWorkers({ derivatives, runner, journal, derived, authorizations });
+    coordinator = createAnalysisCoordinator({ config, db, journal, authorizations, originals: core.originals, derived, workers, runner, now });
+    const analysis = createAnalysisService({ db, journal, coordinator, authorizations, runner, derived, now });
+    const reports = createAnalysisReports({ db, authorizations }), drafts = createMaskDrafts({ db, authorizations, now });
+    const reviews = createRegionReview({ db, authorizations, drafts, references: core.references, analysis, now });
+    const media = createDerivedRoutes({ derived, authorizations, reports }); streams = media.streams;
+    lifecycle = createAnalysisLifecycle({ db, authorizations, coordinator, runner, derived, streams, drafts, now });
+    contribution = createImportLifecycle({ ...deps, coordinator: core.coordinator, originals: core.originals, reports: core.reports, analysis: lifecycle });
+    // Invalidate both pipelines before any stop or store recovery can await.
+    for (const job of core.journal.listRecoverable()) if (job.activeAttemptId) core.journal.transition(job.id,job.activeAttemptId,[job.state],{state:job.state === 'cancel_requested' ? job.state : 'interrupted',activeAttemptId:null,elapsedMs:job.elapsedMs,reasonCode:'process_interrupted'});
+    db.connection.prepare("UPDATE analysis_jobs SET state=CASE WHEN state='cancel_requested' THEN state ELSE 'interrupted' END,active_attempt_id=NULL,reason_code='process_interrupted',updated_at=? WHERE active_attempt_id IS NOT NULL").run(now());
+    const importStop = await core.runner.recover(core.journal.listWorkers()), analysisStop = await runner.recover(journal.workers());
+    const safe = importStop.blockedRunIds.length === 0 && analysisStop.blockedRunIds.length === 0;
+    if (safe) {
+      await derived.recover(); await lifecycle.recover();
+      for (const row of db.connection.prepare("SELECT submission_id FROM media_withdrawals WHERE state='pending'").all()) await lifecycle.withdrawSubmission(String(row.submission_id));
+      await core.coordinator.recover({ deferWake: true }); await coordinator.recover({ deferWake: true });
+      await lifecycle.recover(); await contribution.recover(); core.coordinator.wake(); coordinator.wake();
+    }
+    const importLifecycle = contribution, analysisLifecycle = lifecycle;
+    return {
+      publicRoutes: [createUiRoutes({ directory: config.reviewUiDirectory })],
+      operatorRoutes: [
+        createAnalysisRoutes({ analysis, authorizations, lifecycle: { withdraw: (id,key) => importLifecycle.withdraw(id,key), revoke: (id,input,key) => analysisLifecycle.revoke(id,input,key), deleteRun: (entry,run,purpose,key) => analysisLifecycle.deleteRun(entry,run,purpose,key) }, reviews, reports, drafts }),
+        { handle(request,response,signal) { if (!safe && /\/media\//.test(request.url ?? '')) throw new StudioError(503,'worker_stop_unconfirmed'); return media.handle(request,response,signal); } },
+        createImportRoutes({ imports: core.imports, lifecycle: contribution, reports: core.reports, reviews: core.reviews, policy: core.policy }), createMediaReferenceRoutes(core.references),
+      ], close,
+    };
+  } catch (error) { await close(); throw error; }
+}

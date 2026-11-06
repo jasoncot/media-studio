@@ -14,7 +14,7 @@ import { metadata } from '../../originals/__tests__/fixtures';
 async function fixture() {
   const f = await coordinatorFixture(); const intake = await f.open();
   const reports = createImportReports(f.db);
-  const lifecycle = createImportLifecycle({ ...f.deps, coordinator: f.coordinator, intake, originals: f.originals, reports, uploadGuard: createUploadGuard() });
+  const lifecycle = createImportLifecycle({ ...f.deps, analysis: { withdrawSubmission: () => Promise.resolve() }, coordinator: f.coordinator, intake, originals: f.originals, reports, uploadGuard: createUploadGuard() });
   registerCleanup(() => lifecycle.close());
   const references = createReferenceRegistry(f.db, f.now);
   const reviews = createReviewService({ db: f.db, references, now: f.now });

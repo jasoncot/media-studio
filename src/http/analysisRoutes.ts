@@ -4,6 +4,8 @@ import { StudioError } from '../errors';
 import type { AnalysisService, AnalysisReports, RegionReview, MaskDrafts } from '../analysis/analysisTypes';
 import type { PilotAuthorizations } from '../analysis/analysisTypes';
 import type { ImportLifecycle } from '../imports/importLifecycle';
+import type { AnalysisLifecycle } from '../analysis/analysisLifecycle';
+import type { PilotGrantInput, RevocationInput } from '../../shared/analysisDtos';
 import { requireUuid } from '../submissions/validation';
 import { operatorBody, operatorPage, sendOperatorJson } from './operatorRoutes';
 import type { OperatorRoutes } from './operatorRoutes';
@@ -30,11 +32,16 @@ function filterFrom(url: URL): EntryFilter {
   return filter;
 }
 
-export function createAnalysisRoutes(deps: { analysis: AnalysisService; authorizations: PilotAuthorizations; lifecycle: Pick<ImportLifecycle, 'withdraw'>; reviews: RegionReview; reports: AnalysisReports; drafts: MaskDrafts }): OperatorRoutes {
+export function createAnalysisRoutes(deps: { analysis: AnalysisService; authorizations: PilotAuthorizations; lifecycle: Pick<ImportLifecycle, 'withdraw'> & Pick<AnalysisLifecycle, 'revoke' | 'deleteRun'>; reviews: RegionReview; reports: AnalysisReports; drafts: MaskDrafts }): OperatorRoutes {
   const { analysis, authorizations, lifecycle, reviews, reports, drafts } = deps;
   return { async handle(request: IncomingMessage, response, signal) {
     const url = new URL(request.url ?? '/', 'http://studio.invalid'), path = url.pathname, method = request.method ?? 'GET';
     const key = request.headers['idempotency-key']?.toString() ?? '';
+    const remove = /^\/api\/v1\/analysis\/entries\/([^/]+)\/runs\/([^/]+)$/.exec(path);
+    if (remove && method === 'DELETE') { await operatorBody(request,signal,[]);sendOperatorJson(response,202,await lifecycle.deleteRun(remove[1],remove[2],purpose(url.searchParams.get('purpose')),key));return true; }
+    if (path === '/api/v1/analysis/grants' && method === 'POST') { const body = await operatorBody(request,signal,['submissionId','entryIds','purposes','evidenceRef','materialKind','expiresAt']); sendOperatorJson(response,201,authorizations.grant(body as unknown as PilotGrantInput,key)); return true; }
+    const revoke = /^\/api\/v1\/analysis\/grants\/([^/]+)\/revocations$/.exec(path);
+    if (revoke && method === 'POST') { const body = await operatorBody(request,signal,['expectedRevision','purposes','entryIds']); sendOperatorJson(response,202,await lifecycle.revoke(revoke[1],body as unknown as RevocationInput,key)); return true; }
     if (path === '/api/v1/analysis/capacity' && method === 'GET') { sendOperatorJson(response, 200, await analysis.capacity()); return true; }
     if (path === '/api/v1/analysis/entries' && method === 'GET') { const page = operatorPage(url); sendOperatorJson(response, 200, reports.entries(filterFrom(url), page.after, page.limit)); return true; }
     const entry = /^\/api\/v1\/analysis\/entries\/([^/]+)(?:\/(crop-review|exclusion-review|mask-drafts))?$/.exec(path);

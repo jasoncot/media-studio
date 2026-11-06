@@ -3,6 +3,8 @@ import type { Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDerivedRoutes } from '../derivedRoutes';
 import { StudioError } from '../../errors';
+import { EventEmitter } from 'node:events';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Purpose } from '../../../shared/analysisDtos';
 
 const servers: Server[] = [];
@@ -11,6 +13,21 @@ const entryId = '10000000-0000-4000-8000-000000000001';
 const refId = '20000000-0000-4000-8000-000000000002';
 
 describe('purpose-scoped private derivative media', () => {
+  it('aborts a backpressured old-generation preview and releases its read owner without aborting a regrant stream', async () => {
+    let generation=1, pins=0, writes=0;
+    const router=createDerivedRoutes({ authorizations:{requirePermit:()=>({entryId,purpose:'crop_review',generation,grantId:`grant-${generation}`}),assertCurrent() {}} as never, reports:{entry:()=>({media:[{id:refId,entryId,purpose:'crop_review'}]})} as never, derived:{async withRead(_id: string,_permit:unknown,work:(reader:AsyncIterable<Uint8Array>,meta:{mime:string;bytes:number})=>Promise<void>) { pins++; try { async function* reader() { yield await Promise.resolve(Buffer.from('image')); } await work(reader(),{mime:'image/webp',bytes:5}); } finally { pins--; } }} as never });
+    function connection() {
+      const request=Object.assign(new EventEmitter(),{url:`/api/v1/analysis/entries/${entryId}/media/${refId}?purpose=crop_review`,method:'GET',headers:{}}) as unknown as IncomingMessage;
+      const emitter = new EventEmitter();
+      const response=Object.assign(emitter,{headersSent:false,destroyed:false,writeHead() { this.headersSent=true; },write() { writes++;return false; },destroy() { this.destroyed=true;emitter.emit('close'); },end() {emitter.emit('close');}}) as unknown as ServerResponse;
+      return {request,response};
+    }
+    const old=connection(), oldDone=router.handle(old.request,old.response,new AbortController().signal); await expect.poll(()=>writes).toBe(1);
+    generation=3;const fresh=connection(), freshDone=router.handle(fresh.request,fresh.response,new AbortController().signal);await expect.poll(()=>writes).toBe(2);
+    try { await router.streams.abortEntry(entryId,'crop_review',1);await oldDone;expect(pins).toBe(1);expect(old.response.destroyed).toBe(true);expect(fresh.response.destroyed).toBe(false); }
+    finally { await router.streams.close();await freshDone; }
+    expect(pins).toBe(0);
+  });
   it('streams only report-listed references, denies cross-purpose guesses, and rejects ranges', async () => {
     let reads = 0;
     const permit = { entryId, purpose: 'crop_review' as Purpose, generation: 1, grantId: 'grant' };

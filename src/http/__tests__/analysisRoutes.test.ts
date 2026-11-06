@@ -19,8 +19,8 @@ describe('analysis operator routes', () => {
       start(request: AnalysisRequest) { seen.push(`start:${request.submissionId}`); return Promise.resolve({ id: randomUUID(), replayed: false }); },
       get() { return null; }, retry() { return Promise.resolve({}); }, cancel() { return Promise.resolve({}); }, continue() { return Promise.resolve({}); }, requestRender() { return Promise.resolve({}); },
     };
-    const reports = { entries() { return { items: [], nextAfter: null }; }, entry() { return { status: 'available' }; }, job() { return null; } };
-    const routes = createAnalysisRoutes({ analysis: analysis as never, authorizations: { requirePermit(id: string, purpose: Purpose) { seen.push(`permit:${id}:${purpose}`); return {}; } } as never, lifecycle: { withdraw: () => Promise.resolve({}) } as never, reviews: { saveCrops() { seen.push('crop'); return { revision: 1 }; }, saveExclusions() { return {}; }, retryRender: () => Promise.resolve({}) } as never, reports: reports as never, drafts: { create() { return {}; }, append() { return {}; } } as never });
+    const reports = { entries() { return { items: [], nextAfter: null }; }, entry() { return { status: 'available' }; }, job() { return {id:'job'}; } };
+    const routes = createAnalysisRoutes({ analysis: analysis as never, authorizations: { grant() {return {};}, requirePermit(id: string, purpose: Purpose) { seen.push(`permit:${id}:${purpose}`); return {}; } } as never, lifecycle: { withdraw: () => Promise.resolve({}),revoke:()=>Promise.resolve({}),deleteRun:()=>Promise.resolve({}) } as never, reviews: { saveCrops() { seen.push('crop'); return { revision: 1 }; }, saveExclusions() { return {}; }, retryRender: () => Promise.resolve({}) } as never, reports: reports as never, drafts: { create() { return {}; }, append() { return {}; } } as never });
     const server = createServer((request, response) => { void routes.handle(request, response, new AbortController().signal).then(handled => { if (!handled) response.writeHead(404).end(); }).catch(error => { const e = error instanceof StudioError ? error : new StudioError(500, 'internal_error'); response.writeHead(e.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: e.code })); }); });
     servers.push(server); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); const address = server.address();
     if (!address || typeof address === 'string') throw new Error('missing test address');
@@ -33,6 +33,22 @@ describe('analysis operator routes', () => {
     expect(started.status).toBe(202); expect(seen).toContain(`start:${submissionId}`);
     const crop = await fetch(`${base}/api/v1/analysis/entries/${entryId}/crop-review`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() }, body: JSON.stringify({ expectedRevision: 0, preparedId: randomUUID(), basisRunId: null, changes: [] }) });
     expect(crop.status).toBe(200); expect(seen).toContain('crop');
+    const jobId=randomUUID(),preparedId=randomUUID(),draftId=randomUUID(),grantId=randomUUID();
+    for(const [path,method,body,status] of [
+      [`/api/v1/analysis/entries/${entryId}?purpose=crop_review`,'GET',undefined,200],
+      [`/api/v1/analysis/jobs/${jobId}`,'GET',undefined,200],
+      ...['retry','cancel','continue'].map(action=>[`/api/v1/analysis/jobs/${jobId}/${action}`,'POST',{},202]),
+      [`/api/v1/analysis/entries/${entryId}/mask-drafts`,'POST',{preparedId,basisRunId:null,baseReviewRevision:0},201],
+      [`/api/v1/analysis/mask-drafts/${draftId}/chunks/0`,'PUT',{operations:[]},200],
+      [`/api/v1/analysis/entries/${entryId}/exclusion-review`,'PUT',{expectedRevision:0,preparedId,basisRunId:null,draftId,decision:'draft',acknowledgeFullImage:false},200],
+      [`/api/v1/analysis/entries/${entryId}/render`,'POST',{purpose:'crop_review',expectedRevision:1},202],
+      ['/api/v1/analysis/grants','POST',{submissionId,entryIds:null,purposes:['crop_review'],evidenceRef:'pilot',materialKind:'synthetic',expiresAt:null},201],
+      [`/api/v1/analysis/grants/${grantId}/revocations`,'POST',{expectedRevision:1,purposes:['crop_review'],entryIds:null},202],
+      [`/api/v1/analysis/entries/${entryId}/runs/${randomUUID()}?purpose=crop_review`,'DELETE',{},202],
+      [`/api/v1/submissions/${submissionId}/media-withdrawals`,'POST',{},202],
+    ] as Array<[string,string,unknown,number]>) {
+      const response=await fetch(`${base}${path}`,{method,headers:{'Content-Type':'application/json','Idempotency-Key':randomUUID()},...(body===undefined?{}:{body:JSON.stringify(body)})});expect(response.status,path).toBe(status);await response.arrayBuffer();
+    }
     expect((await fetch(`${base}/api/v1/analysis/entries/${entryId}/media/${randomUUID()}?purpose=crop_review`)).status).toBe(404);
   });
 });

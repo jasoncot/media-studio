@@ -8,9 +8,6 @@ import { createDeclarationResolver } from '../declarations/resolveClaims';
 import { createImportReports } from '../review/importReports';
 import { createReviewService } from '../review/reviewService';
 import { createLinuxWorkerRunner } from '../workers/linuxWorkerRunner';
-import { createImportRoutes } from '../http/importRoutes';
-import { createMediaReferenceRoutes } from '../http/mediaReferenceRoutes';
-import type { OperatorRoutes } from '../http/operatorRoutes';
 import { parseCaseFold17 } from './unicodeCaseFold';
 import { createArchivePolicy } from './archivePolicy';
 import { createImportJournal } from './importJournal';
@@ -18,24 +15,28 @@ import { createArchiveClient } from './archiveClient';
 import { createImageValidator } from './imageValidator';
 import { createImportCoordinator } from './importCoordinator';
 import { createImportService } from './importService';
-import { createImportLifecycle } from './importLifecycle';
 
-export interface ImportSubsystem { importRoutes: OperatorRoutes; mediaReferenceRoutes: OperatorRoutes; close(): Promise<void> }
-export async function openImportSubsystem(deps: { config: StudioConfig; db: StudioDatabase; intake: StudioIntake; uploadGuard: WithUploadGuard; now: () => number }): Promise<ImportSubsystem> {
+export interface ImportCore {
+  policy: ReturnType<typeof createArchivePolicy>; originals: Awaited<ReturnType<typeof openOriginalStore>>;
+  journal: ReturnType<typeof createImportJournal>; references: ReturnType<typeof createReferenceRegistry>;
+  runner: ReturnType<typeof createLinuxWorkerRunner>; coordinator: ReturnType<typeof createImportCoordinator>;
+  reports: ReturnType<typeof createImportReports>; reviews: ReturnType<typeof createReviewService>; imports: ReturnType<typeof createImportService>;
+  close(): Promise<void>;
+}
+export async function openImportCore(deps: { config: StudioConfig; db: StudioDatabase; intake: StudioIntake; uploadGuard: WithUploadGuard; now: () => number }): Promise<ImportCore> {
   const { config, db, now } = deps;
   const policy = createArchivePolicy(parseCaseFold17(Buffer.from(caseFoldText)));
   const originals = await openOriginalStore({ config, db, now });
+  let coordinator: ReturnType<typeof createImportCoordinator> | undefined;
+  try {
   const journal = createImportJournal(db, now); const references = createReferenceRegistry(db, now);
   const runner = createLinuxWorkerRunner({ config, journal, now });
   const declarations = createDeclarationResolver({ db, references, policy, originals });
-  const coordinator = createImportCoordinator({ config, db, now, policy, originals, journal, runner, declarations, archives: createArchiveClient({ runner, journal }), images: createImageValidator({ runner, journal }) });
+  coordinator = createImportCoordinator({ config, db, now, policy, originals, journal, runner, declarations, archives: createArchiveClient({ runner, journal }), images: createImageValidator({ runner, journal }) });
   const reports = createImportReports(db); const reviews = createReviewService({ db, references, now });
   const imports = createImportService({ ...deps, journal, runner, coordinator, originals });
-  const lifecycle = createImportLifecycle({ ...deps, coordinator, originals, reports });
   let closing: Promise<void> | undefined;
-  const close = (): Promise<void> => { closing ??= (async () => { try { await lifecycle.close(); } finally { try { await coordinator.close(); } finally { await originals.close(); } } })(); return closing; };
-  try {
-    await coordinator.recover(); await lifecycle.recover();
-    return { importRoutes: createImportRoutes({ imports, lifecycle, reports, reviews, policy }), mediaReferenceRoutes: createMediaReferenceRoutes(references), close };
-  } catch (error) { await close(); throw error; }
+  const close = (): Promise<void> => { closing ??= (async () => { try { await coordinator?.close(); } finally { await originals.close(); } })(); return closing; };
+  return { policy, originals, journal, references, runner, coordinator, reports, reviews, imports, close };
+  } catch (error) { try { await coordinator?.close(); } finally { await originals.close(); } throw error; }
 }

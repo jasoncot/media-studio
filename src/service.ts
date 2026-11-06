@@ -7,8 +7,8 @@ import { createStudioRegistry } from './submissions/registry';
 import { createUploadGuard } from './intake/uploadGuard';
 import { openStudioIntake } from './intake/intakeService';
 import type { StudioIntake } from './intake/intakeTypes';
-import { openImportSubsystem } from './imports/importSubsystem';
-import type { ImportSubsystem } from './imports/importSubsystem';
+import { openMediaSubsystem } from './mediaSubsystem';
+import type { MediaSubsystem } from './mediaSubsystem';
 
 export interface StudioService { address: URL; close(): Promise<void> }
 
@@ -27,14 +27,14 @@ export async function startStudioService(input: StudioConfig): Promise<StudioSer
   const database = await openStudioDatabase(config);
   let application: StudioApplication | undefined;
   let intake: StudioIntake | undefined;
-  let imports: ImportSubsystem | undefined;
+  let imports: MediaSubsystem | undefined;
   const cleanup = async (): Promise<void> => { try { await application?.close(); } finally { try { await imports?.close(); } finally { try { await intake?.close(); } finally { await database.close(); } } } };
   try {
     const registry = createStudioRegistry(database, Date.now);
     const uploadGuard = createUploadGuard();
     intake = await openStudioIntake({ config, db: database, now: Date.now, uploadGuard });
-    imports = await openImportSubsystem({ config, db: database, now: Date.now, intake, uploadGuard });
-    application = createStudioApplication({ config, registry, intake, publicRoutes: [], operatorRoutes: [imports.importRoutes, imports.mediaReferenceRoutes] });
+    imports = await openMediaSubsystem({ config, db: database, now: Date.now, intake, uploadGuard });
+    application = createStudioApplication({ config, registry, intake, publicRoutes: imports.publicRoutes, operatorRoutes: imports.operatorRoutes });
     const app = application;
     const address = await app.listen();
     let closing: Promise<void> | undefined;

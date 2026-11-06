@@ -1,9 +1,15 @@
 import { writeFile } from 'node:fs/promises';
-import { describe,expect,it } from 'vitest';
+import { describe,expect,it,vi } from 'vitest';
+import { createImportCoordinator } from '../importCoordinator';
 import { metadata } from '../../originals/__tests__/fixtures';
 import type { ImageValidation } from '../imageValidator';
 import { coordinatorFixture } from './coordinatorFixtures';
 describe('studio import pipeline',()=>{
+  it('defers queued work and timer wakeups until combined recovery enables the scheduler',async()=>{
+    const f=await coordinatorFixture();await f.coordinator.close();vi.useFakeTimers();const coordinator=createImportCoordinator(f.deps);
+    try { await coordinator.recover({deferWake:true});await vi.advanceTimersByTimeAsync(60_000);expect(f.journal.get(f.job.id)?.state).toBe('queued');vi.useRealTimers();coordinator.wake();expect((await f.wait(['completed_with_issues'])).counts.importedImages).toBe(1); }
+    finally { vi.useRealTimers();await coordinator.close(); }
+  });
   it('mixedArchivePublishesOnlyValidImages',async()=>{
     const f=await coordinatorFixture();f.coordinator.wake();const report=await f.wait(['completed_with_issues']);
     expect(report.counts).toMatchObject({importedImages:1,rejected:1,ignored:1});expect(report.inventoryComplete).toBe(true);

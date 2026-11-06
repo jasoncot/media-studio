@@ -13,11 +13,12 @@ const terminal = (state: string): boolean => ['completed', 'completed_with_issue
 const transient = new Set(['analysis_worker_exit', 'analysis_isolation_unavailable', 'analysis_worker_interrupted', 'image_storage_unavailable']);
 export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): AnalysisCoordinator {
   const { db, journal, runner, derived, authorizations, now } = deps, c = db.connection;
+  let deferredWake = false;
   let ready = false, closed = false, blocked = false, requested = false, running: Promise<void> | undefined, closing: Promise<void> | undefined;
   let current: { attempt: AnalysisAttempt; controller: AbortController; done: Promise<void> } | undefined;
   const cancellations = new Map<string, Promise<void>>();
   const requireJob = (id: string): AnalysisJob => { requireUuid(id, 'invalid_analysis_id'); const value = journal.get(id); if (!value) throw new StudioError(404, 'analysis_not_found'); return value; };
-  const available = (): boolean => ready && !closed && !blocked;
+  const available = (): boolean => ready && !deferredWake && !closed && !blocked;
   function failedRender(jobId: string): void {
     c.prepare("UPDATE render_generations SET state='failed' WHERE job_id=? AND state='pending'").run(jobId);
     c.prepare("UPDATE desired_renders SET state='failed' WHERE job_id=? AND state='queued'").run(jobId);
@@ -81,6 +82,7 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
     settle(job.id);
   }
   function wake(): void {
+    deferredWake = false;
     requested = true; if (running || !available() || cancellations.size) return;
     running = (async () => {
       do {
@@ -119,9 +121,9 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
     })();
     cancellations.set(jobId, work); void work.finally(() => { cancellations.delete(jobId); if (available()) wake(); }).catch(() => undefined); return work;
   }
-  const timer = setInterval(wake, 60_000); timer.unref();
+  const timer = setInterval(() => { if (!deferredWake) wake(); }, 60_000); timer.unref();
   return {
-    wake, cancel, availability: () => ({ ready: available(), reasonCode: closed ? 'service_closing' : blocked ? 'worker_stop_unconfirmed' : ready ? null : 'analysis_recovery_pending' }),
+    wake, cancel, availability: () => ({ ready: ready && !closed && !blocked, reasonCode: closed ? 'service_closing' : blocked ? 'worker_stop_unconfirmed' : ready ? null : 'analysis_recovery_pending' }),
     async retry(id, key) {
       requireUuid(key, 'invalid_idempotency_key'); const job = requireJob(id), caps = await runner.capabilities(); permits(id);
       if (caps.fingerprint !== job.fingerprint) throw new StudioError(409, 'analysis_version_mismatch');
@@ -162,7 +164,7 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
       if (!await stop()) return;
       await derived.recover();
       for (const row of c.prepare("SELECT id FROM analysis_jobs WHERE state='cancel_requested'").all()) await cancel(String(row.id));
-      blocked = false; ready = true; if (!options?.deferWake) wake();
+      blocked = false; ready = true; deferredWake = options?.deferWake ?? false; if (!deferredWake) wake();
     },
     close() {
       closing ??= (async () => { closed = true; clearInterval(timer); if (current) { c.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL,reason_code='service_interrupted',updated_at=? WHERE id=? AND active_attempt_id=?").run(now(), current.attempt.jobId, current.attempt.id); current.controller.abort(new Error('service_closing')); } await running; await Promise.allSettled([...cancellations.values()]); await stop(); })(); return closing;

@@ -17,6 +17,8 @@ describe('loopback request origin guard', () => {
       () => requireLoopbackOrigin(request('rebound.example:1234'), new URL('http://127.0.0.1:1234'), false),
       () => requireLoopbackOrigin(request('127.0.0.1:1234', 'http://evil.example:1234'), new URL('http://127.0.0.1:1234'), true),
       () => requireLoopbackOrigin(request('127.0.0.1:1234', undefined, true), new URL('http://127.0.0.1:1234'), false),
+      () => requireLoopbackOrigin(request('attacker.invalid@127.0.0.1:1234'), new URL('http://127.0.0.1:1234'), false),
+      () => requireLoopbackOrigin(request('127.0.0.1:1234/extra'), new URL('http://127.0.0.1:1234'), false),
     ]) expect(call).toThrowError(expect.objectContaining<Partial<StudioError>>({ status: 403, code: 'invalid_origin' }));
   });
 });

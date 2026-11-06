@@ -17,7 +17,7 @@ async function fixture() {
   const reports = createImportReports(f.db); const references = createReferenceRegistry(f.db, f.now);
   const reviews = createReviewService({ db: f.db, references, now: f.now });
   const imports = createImportService({ ...f.deps, coordinator: f.coordinator, uploadGuard: guard });
-  const lifecycle = createImportLifecycle({ ...f.deps, coordinator: f.coordinator, intake, reports, uploadGuard: guard }); registerCleanup(() => lifecycle.close());
+  const lifecycle = createImportLifecycle({ ...f.deps, analysis: { withdrawSubmission: () => Promise.resolve() }, coordinator: f.coordinator, intake, reports, uploadGuard: guard }); registerCleanup(() => lifecycle.close());
   const app = createStudioApplication({ config: f.config, registry: f.registry, intake, publicRoutes: [], operatorRoutes: [createImportRoutes({ imports, lifecycle, reports, reviews, policy: f.policy }), createMediaReferenceRoutes(references)] });
   registerCleanup(() => app.close()); const address = await app.listen();
   const call = (path: string, method = 'GET', body?: unknown, key: string = randomUUID(), auth = true): Promise<Response> => fetch(new URL('/api/v1/' + path, address), { method, headers: { ...(auth ? { Authorization: 'Bearer ' + testSecret } : {}), 'Content-Type': 'application/json', 'Idempotency-Key': key }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });

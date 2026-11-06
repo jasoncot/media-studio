@@ -15,7 +15,7 @@ export function requireLoopbackOrigin(request: IncomingMessage, boundOrigin: URL
   let host: URL;
   try { host = new URL(`http://${request.headers.host}`); } catch { throw new StudioError(403, 'invalid_origin'); }
   const effectivePort = (url: URL): string => url.port || (url.protocol === 'https:' ? '443' : '80');
-  if (!loopback(host.hostname) || effectivePort(host) !== effectivePort(boundOrigin)) throw new StudioError(403, 'invalid_origin');
+  if (host.username || host.password || host.pathname !== '/' || host.search || host.hash || !loopback(host.hostname) || effectivePort(host) !== effectivePort(boundOrigin)) throw new StudioError(403, 'invalid_origin');
   const origins = request.rawHeaders.filter((value, index) => index % 2 === 0 && value.toLowerCase() === 'origin');
   if (origins.length > 1 || (mutation && request.headers['sec-fetch-site'] === 'cross-site' && origins.length !== 1)) throw new StudioError(403, 'invalid_origin');
   if (origins.length === 1) {

@@ -18,7 +18,7 @@ import type { DeclarationResolver,ImportAttempt,ImportChange,ImportCounts,Import
 import { requireUuid } from '../submissions/validation';
 export interface ImportCoordinator {
   wake():void;cancel(jobId:string):Promise<void>;retry(jobId:string,key:string):Promise<ImportSummary>;
-  recover():Promise<void>;close():Promise<void>;availability():{available:boolean;reasonCode:string|null};
+  recover(options?:{deferWake:boolean}):Promise<void>;close():Promise<void>;availability():{available:boolean;reasonCode:string|null};
 }
 export interface ImportCoordinatorDeps {config:StudioConfig;db:StudioDatabase;journal:ImportJournal;runner:WorkerRunner;archives:ArchiveClient;originals:OriginalStore;images:ImageValidator;policy:ArchivePolicy;declarations:DeclarationResolver;now:()=>number}
 const fatalArchives=new Set(['invalid_zip_structure','unsafe_archive_path','archive_path_collision','archive_special_entry','archive_encrypted','nested_archive','archive_expansion_limit','archive_entry_limit','archive_multipart','archive_compression_unsupported','archive_name_limit','ambiguous_archive_name','archive_source_changed']);
@@ -26,11 +26,11 @@ const transient=new Set(['worker_isolation_unavailable','worker_interrupted','wo
 const terminal=(job:ImportSummary):boolean=>TERMINAL_IMPORT_STATES.some(state=>state===job.state);
 export function createImportCoordinator(deps:ImportCoordinatorDeps):ImportCoordinator {
   const {config,db,journal,runner,archives,originals,images,policy,declarations,now}=deps;const c=db.connection;
-  let closed=false;let ready=false;let blocked=false;let requested=false;let running:Promise<void>|undefined;let closing:Promise<void>|undefined;
+  let deferredWake=false;let closed=false;let ready=false;let blocked=false;let requested=false;let running:Promise<void>|undefined;let closing:Promise<void>|undefined;
   let current:{jobId:string;controller:AbortController;done:Promise<void>}|undefined;
   const cancellations=new Map<string,Promise<void>>();
   const requireJob=(id:string):ImportSummary=>{const job=journal.get(id);if(!job)throw new StudioError(404,'import_not_found');return job;};
-  const available=():boolean=>ready&&!closed&&!blocked;
+  const available=():boolean=>ready&&!deferredWake&&!closed&&!blocked;
   function counts(jobId:string):ImportCounts{
     const entries=journal.entries(jobId);const count=emptyImportCounts();count.entries=entries.length;
     for(const entry of entries){if(entry.outcome==='rejected')count.rejected++;else if(entry.outcome==='ignored')count.ignored++;else if(entry.outcome==='not_processed')count.notProcessed++;if(entry.outcome==='staged'&&entry.kind==='image'){count.importedImages++;if(!c.prepare('SELECT 1 FROM entry_reviews WHERE entry_id=?').get(entry.id))count.pendingReviews++;}if(entry.outcome==='staged'&&entry.kind==='manifest')count.retainedManifests++;}
@@ -101,7 +101,7 @@ export function createImportCoordinator(deps:ImportCoordinatorDeps):ImportCoordi
       }
     }finally{if(reader)await stopWorkers(attempt.jobId,reader);}
   }
-  function wake():void{
+  function wake():void{deferredWake=false;
     requested=true;if(running||!available())return;
     running=(async()=>{
       do{
@@ -129,9 +129,9 @@ export function createImportCoordinator(deps:ImportCoordinatorDeps):ImportCoordi
         await originals.cleanup(jobId);journal.releaseArchiveLease(jobId);
       })();cancellations.set(jobId,task);void task.finally(()=>cancellations.delete(jobId)).catch(()=>undefined);return task;
   }
-  const timer=setInterval(wake,60_000);timer.unref();
+  const timer=setInterval(()=>{if(!deferredWake)wake();},60_000);timer.unref();
   return{
-    wake,availability:()=>({available:available(),reasonCode:closed?'service_closing':blocked?'worker_stop_unconfirmed':ready?null:'import_recovery_pending'}),
+    wake,availability:()=>({available:ready&&!closed&&!blocked,reasonCode:closed?'service_closing':blocked?'worker_stop_unconfirmed':ready?null:'import_recovery_pending'}),
     cancel,
     async retry(jobId,key){
       requireUuid(key,'invalid_idempotency_key');const digest=createHash('sha256').update('retry\0'+jobId).digest('hex');
@@ -143,7 +143,7 @@ export function createImportCoordinator(deps:ImportCoordinatorDeps):ImportCoordi
         c.prepare("UPDATE import_jobs SET state='queued',active_attempt_id=NULL,updated_at=?,reason_code=NULL WHERE id=?").run(now(),jobId);c.prepare("INSERT INTO import_requests(key,operation,digest,job_id) VALUES(?,'retry',?,?)").run(key,digest,jobId);return requireJob(jobId);
       });wake();return Promise.resolve(job);
     },
-    async recover(){
+    async recover(options){
       if(current)throw new StudioError(409,'import_busy');ready=false;
       for(const job of journal.listRecoverable())if(job.activeAttemptId){
         // Keep durable execution checkpoints when no worker could still be
@@ -155,7 +155,7 @@ export function createImportCoordinator(deps:ImportCoordinatorDeps):ImportCoordi
       await originals.recover();
       for(const row of c.prepare("SELECT id FROM import_jobs WHERE state='cancel_requested'").all())await cancel(String(row.id));
       for(const row of c.prepare("SELECT j.id FROM import_jobs j JOIN archive_leases l ON l.job_id=j.id WHERE j.state IN ('completed','completed_with_issues','rejected','cancelled','withdrawn') AND j.cleanup_pending=0").all())journal.releaseArchiveLease(String(row.id));
-      ready=true;wake();
+      ready=true;deferredWake=options?.deferWake??false;if(!deferredWake)wake();
     },
     close(){closing??=(async()=>{closed=true;clearInterval(timer);current?.controller.abort(new Error('service_closing'));await running;await Promise.allSettled([...cancellations.values()]);})();return closing;},
   };

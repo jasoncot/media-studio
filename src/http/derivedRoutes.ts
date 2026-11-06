@@ -8,8 +8,8 @@ import { StudioError } from '../errors';
 import { requireUuid } from '../submissions/validation';
 import type { OperatorRoutes } from './operatorRoutes';
 
-export interface PrivateStreams { abortEntry(entryId: string, purpose?: Purpose): Promise<void>; close(): Promise<void> }
-interface ActiveStream { entryId: string; purpose: Purpose; controller: AbortController; done: Promise<void>; finish(): void }
+export interface PrivateStreams { abortEntry(entryId: string, purpose?: Purpose, generation?: number): Promise<void>; close(): Promise<void> }
+interface ActiveStream { entryId: string; purpose: Purpose; generation: number; controller: AbortController; done: Promise<void>; finish(): void }
 function containsReference(value: unknown, id: string, entryId: string, purpose: Purpose): boolean {
   if (!value || typeof value !== 'object') return false;
   if (Array.isArray(value)) return value.some(item => containsReference(item, id, entryId, purpose));
@@ -29,10 +29,10 @@ function writeChunk(response: ServerResponse, chunk: Uint8Array, signal: AbortSi
   });
 }
 
-export function createDerivedRoutes(deps: { derived: DerivedStore; authorizations: PilotAuthorizations; reports: AnalysisReports; streams?: PrivateStreams }): OperatorRoutes & { streams: PrivateStreams } {
+export function createDerivedRoutes(deps: { derived: DerivedStore; authorizations: PilotAuthorizations; reports: AnalysisReports }): OperatorRoutes & { streams: PrivateStreams } {
   const { derived, authorizations, reports } = deps; const active = new Map<string, ActiveStream>();
-  const streams: PrivateStreams = deps.streams ?? {
-    async abortEntry(entryId, purpose) { const matches = [...active.values()].filter(value => value.entryId === entryId && (!purpose || value.purpose === purpose)); for (const stream of matches) stream.controller.abort(); await Promise.all(matches.map(stream => stream.done)); },
+  const streams: PrivateStreams = {
+    async abortEntry(entryId, purpose, generation) { const matches = [...active.values()].filter(value => value.entryId === entryId && (!purpose || value.purpose === purpose) && (generation === undefined || value.generation === generation)); for (const stream of matches) stream.controller.abort(); await Promise.all(matches.map(stream => stream.done)); },
     async close() { const matches = [...active.values()]; for (const value of matches) value.controller.abort(); await Promise.all(matches.map(stream => stream.done)); },
   };
   return Object.assign({
@@ -49,7 +49,7 @@ export function createDerivedRoutes(deps: { derived: DerivedStore; authorization
       const controller = new AbortController(), id = randomUUID(), abort = (): void => controller.abort();
       let finish!: () => void; const done = new Promise<void>(resolve => { finish = resolve; });
       request.once('aborted', abort); response.once('close', abort);
-      active.set(id, { entryId, purpose: p, controller, done, finish });
+      active.set(id, { entryId, purpose: p, generation: permit.generation, controller, done, finish });
       try {
         await derived.withRead(refId, permit, async (reader, meta) => {
           authorizations.assertCurrent(permit); controller.signal.throwIfAborted();
