@@ -1,18 +1,19 @@
 import type { AnalysisJob, AnalysisRequest, CropReviewInput, DerivedReferenceDTO, EntryAnalysisReport, EntryFilter, EntryPage, ExclusionReviewInput, MaskDraftInput, MaskOperation, Purpose, ReviewReceipt } from '../../shared/analysisDtos';
-import type { GrantReceipt, PilotGrantInput } from '../../shared/analysisDtos';
+import type { GrantPage, GrantReceipt, PilotGrantInput } from '../../shared/analysisDtos';
 import type { RevocationInput, InvalidationReceipt } from '../../shared/analysisDtos';
 import type { Rect } from '../../shared/geometryTypes';
 
 export interface CropWorkspaceSelection { box: Rect; updateBox: (box: Rect) => void }
 
 export interface ReviewApi {
+  grants(submissionId:string,signal?:AbortSignal,after?:number):Promise<GrantPage>;
   grant(input: PilotGrantInput, signal?: AbortSignal): Promise<GrantReceipt>;
   revoke(grantId: string, input: RevocationInput, signal?: AbortSignal): Promise<InvalidationReceipt>;
   entries(filter: EntryFilter, signal?: AbortSignal, after?: number): Promise<EntryPage>;
   entry(entryId: string, purpose: Purpose, signal?: AbortSignal): Promise<EntryAnalysisReport>;
   start(request: AnalysisRequest, signal?: AbortSignal): Promise<AnalysisJob>;
-  job(jobId: string, signal?: AbortSignal): Promise<AnalysisJob>;
-  saveCrops(entryId: string, input: CropReviewInput, signal?: AbortSignal): Promise<ReviewReceipt>;
+  job(jobId: string, signal?: AbortSignal, after?:number): Promise<AnalysisJob>;
+  saveCrops(entryId: string, input: CropReviewInput, signal?: AbortSignal, key?: string): Promise<ReviewReceipt>;
   createDraft(entryId: string, input: MaskDraftInput, signal?: AbortSignal): Promise<{ id: string }>;
   appendDraft(draftId: string, index: number, operations: MaskOperation[], key: string, signal?: AbortSignal): Promise<unknown>;
   saveExclusions(entryId: string, input: ExclusionReviewInput, signal?: AbortSignal): Promise<ReviewReceipt>;

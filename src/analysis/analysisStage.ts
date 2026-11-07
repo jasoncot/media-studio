@@ -5,6 +5,7 @@ import type { DerivedStore } from '../derived/derivedTypes';
 import { validateArtifactSpec } from '../derived/derivedValidation';
 import { StudioError } from '../errors';
 import { deadline } from '../workers/linuxContainment';
+import { analysisOutputBudget } from './analysisProtocol';
 
 export interface ExpectedOutput { id: string; kind: ArtifactKind; width: number; height: number; required?: boolean }
 export interface StageOutput { artifacts: Map<string, Artifact>; result: unknown; regions: AnalysisControl[] }
@@ -36,11 +37,12 @@ export async function runAnalysisStage(deps: { journal: AnalysisJournal; runner:
       if (batch.length) await active.send({ ...identity, type: 'batch', payload: { items: batch } });
       await active.send({ ...identity, type: 'batch_end', payload: { count: batches.length, digest: createHash('sha256').update(JSON.stringify(batches)).digest('hex') } });
       await active.send({ ...identity, type: 'execute', payload: { operation: input.kind } });
-      const artifacts = new Map<string, Artifact>(), regions: AnalysisControl[] = [];
+      const artifacts = new Map<string, Artifact>(), regions: AnalysisControl[] = [], budget = analysisOutputBudget();
       const iterator = active.messages[Symbol.asyncIterator](); let result: unknown, complete = false;
       for (;;) {
         const next = await iterator.next(); if (next.done) break;
         const frame = next.value; signal.throwIfAborted(); deps.journal.attempt(attempt.id);
+        if (frame.type !== 'data') budget(frame);
         if (frame.type === 'hello') continue;
         if (frame.type === 'failure') {
           const payload = frame.payload as { reasonCode?: unknown } | null;

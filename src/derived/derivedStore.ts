@@ -35,7 +35,7 @@ export async function openDerivedStore(deps: { config: StudioConfig; db: StudioD
     return { ...JSON.parse(String(row.metadata_json)) as ArtifactSpec, id, owner: { jobId, attemptId: String(row.attempt_id), entryId: String(row.entry_id) }, kind: row.kind as Artifact['kind'], state, committed, path: files.path(jobId, id, committed || state === 'promoting') };
   };
   const permitForRef = (row: Record<string, unknown>): Permit => ({ entryId: String(row.entry_id), purpose: row.purpose as Purpose, generation: Number(row.generation), grantId: String(row.grant_id) });
-  const ctx: DerivedContext = { config, db, authorizations, now, files, owner, stopped, artifact, permitForRef };
+  const ctx: DerivedContext = { config, db, authorizations, now, files, owner, stopped, artifact, permitForRef, activeInputPins: new Set() };
   function capacity(): DerivedCapacity {
     const reservedBytes = Number(c.prepare('SELECT COALESCE(SUM(bytes),0) AS n FROM derived_reservations').get()?.n);
     const committedBytes = Number(c.prepare("SELECT COALESCE(SUM(json_extract(metadata_json,'$.bytes')),0) AS n FROM derived_artifacts WHERE committed=1").get()?.n);
@@ -99,12 +99,14 @@ export async function openDerivedStore(deps: { config: StudioConfig; db: StudioD
       if (input.owner.attemptId !== value.attemptId && !c.prepare('SELECT 1 FROM derived_refs WHERE artifact_id=? AND entry_id=? AND purpose=? AND generation=? AND grant_id=?').get(input.id, permit.entryId, permit.purpose, permit.generation, permit.grantId)) throw new StudioError(404, 'derivative_not_found');
       const pin = randomUUID();
       c.prepare('INSERT INTO derived_job_pins VALUES(?,?,?,?,?,?)').run(pin, input.id, value.jobId, value.attemptId, value.entryId, now());
+      ctx.activeInputPins.add(pin);
       try {
         await files.verify(input.path, input); owner(value, true); authorizations.assertCurrent(permit);
         const result = await work({ ...input, pinId: pin });
         if (c.prepare("SELECT 1 FROM analysis_worker_runs WHERE attempt_id=? AND state!='stopped'").get(value.attemptId)) throw new StudioError(409, 'media_in_use');
         return result;
       } finally {
+        ctx.activeInputPins.delete(pin);
         // Preserve a callback's error and its durable pin if its worker did not stop.
         if (!c.prepare("SELECT 1 FROM analysis_worker_runs WHERE attempt_id=? AND state!='stopped'").get(value.attemptId)) c.prepare('DELETE FROM derived_job_pins WHERE id=?').run(pin);
       }

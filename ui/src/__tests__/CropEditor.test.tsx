@@ -3,11 +3,51 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import CropEditor from '../CropEditor';
 import { screenToUpright } from '../geometry';
 import { report } from './fixtures';
+import type { CropReviewInput } from '../../../shared/analysisDtos';
 import type { ReviewApi } from '../types';
 import ImageWorkspace from '../ImageWorkspace';
 import { ReviewApiError } from '../api';
 afterEach(cleanup);
 describe('crop review corrections', () => {
+  it('discarding a pinned draft loads the newer saved review even if preparation is unchanged',()=>{
+    const value=report();value.review={id:'r1',revision:1,preparedId:'prepared',basisRunId:'run',createdAt:1,crops:[{id:'crop',proposalId:'proposal',box:{x:10,y:10,width:20,height:20},disposition:'accepted',profileRef:null}]};
+    const selected={entryId:'entry',status:'available' as const,purpose:'crop_review' as const,seq:1,submissionId:'submission',projectId:'project',photographerId:'photographer',displayName:'Fixture',thumbnail:null,reviewState:'reviewed' as const,renderState:'ready' as const,hasNewProposals:false};
+    const props={api:{} as ReviewApi,session:{credential:null,login(){},logout(){}},selected,purpose:'crop_review' as const,onRefresh(){}};
+    const view=render(<ImageWorkspace {...props} report={value}/>);fireEvent.change(screen.getByLabelText('x for crop 1'),{target:{value:'40'}});
+    view.rerender(<ImageWorkspace {...props} report={{...value,review:{...value.review,id:'r2',revision:2,crops:[{...value.review.crops[0],box:{x:12,y:10,width:20,height:20}}]}}}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Discard local edits'}));expect(screen.getByLabelText<HTMLInputElement>('x for crop 1').value).toBe('12');
+  });
+
+  it('distinguishes incomplete inference from a successful empty proposal set',()=>{
+    const value=report();value.machine={...value.machine!,completeness:'incomplete',reasonCodes:['face_failed'],faceRegions:[]};
+    const selected={entryId:'entry',status:'available' as const,purpose:'crop_review' as const,seq:1,submissionId:'submission',projectId:'project',photographerId:'photographer',displayName:'Fixture',thumbnail:null,reviewState:'pending' as const,renderState:'pending' as const,hasNewProposals:false};
+    render(<ImageWorkspace api={{} as ReviewApi} session={{credential:null,login(){},logout(){}}} selected={selected} purpose="crop_review" report={value} onRefresh={()=>{}}/>);
+    expect(screen.getByText(/Automatic proposals incomplete/)).toBeTruthy();expect(screen.getByText(/face_failed/)).toBeTruthy();expect(screen.getByRole('button',{name:'Add manual crop'})).toBeTruthy();
+  });
+
+  it('keeps the whole dirty crop basis when background reprocessing changes preparation',async()=>{
+    const value=report(),saveCrops=vi.fn().mockResolvedValue({revision:1}),api={saveCrops} as unknown as ReviewApi;
+    const selected={entryId:'entry',status:'available' as const,purpose:'crop_review' as const,seq:1,submissionId:'submission',projectId:'project',photographerId:'photographer',displayName:'Fixture',thumbnail:null,reviewState:'pending' as const,renderState:'pending' as const,hasNewProposals:false};
+    const props={api,session:{credential:null,login(){},logout(){}},selected,purpose:'crop_review' as const,onRefresh(){}};
+    const view=render(<ImageWorkspace {...props} report={value}/>);fireEvent.click(screen.getByRole('button',{name:'Add manual crop'}));fireEvent.change(screen.getByLabelText('x for crop 2'),{target:{value:'17'}});
+    view.rerender(<ImageWorkspace {...props} report={{...value,prepared:{...value.prepared!,id:'p2'},machine:{...value.machine!,id:'run2',preparedId:'p2'}}}/>);
+    expect(screen.getByLabelText<HTMLInputElement>('x for crop 2').value).toBe('17');fireEvent.click(screen.getByRole('button',{name:'Save crop review'}));await waitFor(()=>expect(saveCrops).toHaveBeenCalled());expect(saveCrops.mock.calls[0][1]).toMatchObject({preparedId:'prepared',basisRunId:'run'});
+  });
+
+  it.each(['later_failure','lost_first_response'] as const)('resumes a multi-request save with its original request keys: %s',async mode=>{
+    const saveCrops=vi.fn();
+    if(mode==='later_failure')saveCrops.mockResolvedValueOnce({revision:1}).mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({revision:2});
+    else saveCrops.mockRejectedValueOnce(new Error('lost response')).mockResolvedValueOnce({revision:1}).mockResolvedValueOnce({revision:2});
+    render(<CropEditor api={{saveCrops} as unknown as ReviewApi} entryId="entry" report={report()} onSaved={()=>{}}/>);
+    for(let index=0;index<33;index++)fireEvent.click(screen.getByRole('button',{name:'Add manual crop'}));
+    fireEvent.click(screen.getByRole('button',{name:'Save crop review'}));await screen.findByText(/Could not save crop review/);
+    fireEvent.click(screen.getByRole('button',{name:'Save crop review'}));await waitFor(()=>expect(saveCrops).toHaveBeenCalledTimes(3));
+    const expected=mode==='later_failure'?[0,1,1]:[0,0,1];expect(saveCrops.mock.calls.map(call=>(call[1] as CropReviewInput).expectedRevision)).toEqual(expected);
+    const pair=mode==='later_failure'?[1,2]:[0,1];expect(saveCrops.mock.calls[pair[0]][1]).toEqual(saveCrops.mock.calls[pair[1]][1]);
+    expect(saveCrops.mock.calls[pair[0]][3]).toEqual(saveCrops.mock.calls[pair[1]][3]);expect(saveCrops.mock.calls[pair[0]][3]).toEqual(expect.any(String));
+    expect(saveCrops.mock.calls[2][1].changes).toHaveLength(1);
+  });
+
   it('preserves a stale edit until explicit discard loads the latest review',async()=>{
     const value=report(),saveCrops=vi.fn().mockRejectedValueOnce(new ReviewApiError(409,'review_revision_conflict')).mockResolvedValue({revision:2}),api={saveCrops} as unknown as ReviewApi;
     const view=render(<CropEditor api={api} entryId="entry" report={value} onSaved={()=>{}}/>);

@@ -6,6 +6,38 @@ import { deferred } from './coordinatorFixtures';
 import { registerCleanup } from '../../__tests__/fixtures';
 
 describe('purpose lifecycle cleanup', () => {
+  it('reconciliation preserves still-running input callbacks and independent readers',async()=>{
+    const f=await reviewFixture();f.journal.start(f.request,f.caps.fingerprint,randomUUID());const attempt=f.journal.claimNext()!,owner={jobId:attempt.jobId,attemptId:attempt.id,entryId:attempt.entryId};
+    const entered=deferred(),release=deferred(),source=f.store.withRetainedInput(f.entryId,{kind:'analysis',id:attempt.id},async()=>{entered.resolve();await release.promise;});await entered.promise;
+    const enteredDerived=deferred(),releaseDerived=deferred(),input=String(f.db.connection.prepare("SELECT id FROM derived_artifacts WHERE kind='preview' LIMIT 1").get()!.id);
+    const derived=f.derived.withInput(input,owner,'crop_review',async()=>{enteredDerived.resolve();await releaseDerived.promise;});await enteredDerived.promise;
+    f.db.connection.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL WHERE id=?").run(attempt.jobId);
+    try{await f.store.reconcileAnalysisPins(attempt.jobId);await f.derived.cleanupOwner(attempt.jobId);expect(f.db.connection.prepare('SELECT COUNT(*) AS n FROM source_pins').get()?.n).toBe(1);expect(f.db.connection.prepare('SELECT COUNT(*) AS n FROM derived_job_pins').get()?.n).toBe(1);}
+    finally{release.resolve();releaseDerived.resolve();await source;await derived;}
+    expect(f.db.connection.prepare('SELECT COUNT(*) AS n FROM source_pins').get()?.n).toBe(0);expect(f.db.connection.prepare('SELECT COUNT(*) AS n FROM derived_job_pins').get()?.n).toBe(0);
+  });
+
+  it('reconciles abandoned native input pins on a later sweep without restart', async () => {
+    const f=await reviewFixture(),permit=f.authorizations.requirePermit(f.entryId,'crop_review');
+    f.journal.start(f.request,f.caps.fingerprint,randomUUID());const attempt=f.journal.claimNext()!;
+    const owner={jobId:attempt.jobId,attemptId:attempt.id,entryId:attempt.entryId};
+    await f.derived.reserve(owner,67_108_864);
+    const run=f.journal.prepareWorker(attempt.id,'vision');f.journal.updateWorker(run.id,{state:'running'});f.setBlocked(true);
+    await expect(f.store.withRetainedInput(f.entryId,{kind:'analysis',id:attempt.id},()=>Promise.reject(new Error('stop failed')))).rejects.toThrow('media_in_use');
+    const input=String(f.db.connection.prepare("SELECT id FROM derived_artifacts WHERE kind='preview' LIMIT 1").get()!.id);
+    await expect(f.derived.withInput(input,owner,'crop_review',()=>Promise.reject(new Error('stop failed')))).rejects.toThrow('stop failed');
+    expect(f.db.connection.prepare('SELECT COUNT(*) AS n FROM source_pins').get()?.n).toBe(1);
+    expect(f.db.connection.prepare('SELECT COUNT(*) AS n FROM derived_job_pins').get()?.n).toBe(1);
+    const lifecycle=createAnalysisLifecycle({...f,streams:{abortEntry:()=>Promise.resolve(),close:()=>Promise.resolve()}});registerCleanup(()=>lifecycle.close());
+    await lifecycle.revoke(permit.grantId,{expectedRevision:1,purposes:['crop_review'],entryIds:null},randomUUID());await lifecycle.sweep();
+    expect(f.db.connection.prepare('SELECT state FROM analysis_invalidations').get()?.state).toBe('pending');
+    f.setBlocked(false);await lifecycle.sweep();
+    expect(f.db.connection.prepare('SELECT COUNT(*) AS n FROM source_pins').get()?.n).toBe(0);
+    expect(f.db.connection.prepare('SELECT COUNT(*) AS n FROM derived_job_pins').get()?.n).toBe(0);
+    expect(f.derived.capacity().chargedBytes).toBe(0);
+    expect(f.db.connection.prepare('SELECT state FROM analysis_invalidations').get()?.state).toBe('complete');
+  });
+
   it('denies grants expired while offline before recovery and cleans their derivatives on recovery', async () => {
     const f=await reviewFixture(),permit=f.authorizations.requirePermit(f.entryId,'crop_review');
     f.db.connection.prepare('UPDATE pilot_grants SET expires_at=? WHERE id=?').run(f.now()+1000,permit.grantId);f.advance(2000);

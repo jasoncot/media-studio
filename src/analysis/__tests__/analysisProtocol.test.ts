@@ -8,6 +8,16 @@ const identity: AnalysisIdentity = { protocol: 2, domain: 'analysis', studioId: 
 const control = (type: AnalysisControl['type'], payload: unknown = {}): Buffer => encodeAnalysisControl({ ...identity, type, payload });
 async function collect(source: Readable): Promise<unknown[]> { const result = []; for await (const frame of readAnalysisFrames(source, identity)) result.push(frame); return result; }
 describe('bounded cross-language analysis framing', () => {
+  it('rejects empty or padded region batches before retaining them', async () => {
+    for (const payload of [{role:'face',regions:[]},{role:'face',regions:[{}],padding:'x'.repeat(10_000)}]) {
+      await expect(collect(Readable.from([control('hello'),control('regions',payload),control('result')]))).rejects.toThrow('analysis_protocol_error');
+    }
+  });
+  it('bounds cumulative control bytes even when region counts fit', async () => {
+    const frames=Array.from({length:100},()=>control('regions',{role:'face',regions:[{padding:'x'.repeat(14_000)}]}));
+    await expect(collect(Readable.from([control('hello'),...frames,control('result')]))).rejects.toThrow('analysis_protocol_error');
+  });
+
   it('permitsOneEvaluationReleaseAndRejectsOrdinaryOrRepeatedRelease',async()=>{
     const read=async(wire:Buffer):Promise<AnalysisControl[]>=>{const messages=[];for await(const message of readAnalysisCommands(Readable.from([wire]),identity))messages.push(message);return messages;};
     const release=control('execute',{operation:'evaluation_release'}),evaluation=control('init',{evaluation:true}),execute=control('execute',{operation:'vision'});

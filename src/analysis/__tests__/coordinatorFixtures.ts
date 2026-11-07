@@ -76,5 +76,5 @@ export async function coordinatorFixture(options: { count?: number; recover?: bo
   if (options.recover !== false) await coordinator.recover({ deferWake: true });
   const request: AnalysisRequest = { submissionId: original.job.submissionId, entryIds: null, purposes: ['crop_review'], mode: 'automatic' };
   const waitForJob = async (id: string, state = 'completed'): Promise<void> => { await expect.poll(() => journal.get(id)?.state).toBe(state); };
-  return { ...f, original, entries, authorizations, journal, derived, runner, caps, workers, calls, coordinator, analysis, request, waitForJob, setBlocked: (value: boolean): void => { blocked = value; } };
+  return { ...f, originals: f.store, original, entries, authorizations, journal, derived, runner, caps, workers, calls, coordinator, analysis, request, waitForJob, setBlocked: (value: boolean): void => { blocked = value; } };
 }

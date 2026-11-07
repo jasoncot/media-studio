@@ -1,9 +1,10 @@
-import type { AnalysisAvailability, AnalysisCapabilities, AnalysisCounts, AnalysisJob, AnalysisRequest, AnalysisState, ArtifactKind, CropReviewInput, DerivedCapacity, EntryAnalysisReport, EntryFilter, EntryPage, ExclusionReviewInput, GrantReceipt, InvalidationReceipt, MachineRun, MaskChunkReceipt, MaskDraftDTO, MaskDraftInput, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RenderReceipt, ReviewReceipt, RevocationInput } from '../../shared/analysisDtos';
+import type { AnalysisAvailability, AnalysisCapabilities, AnalysisCounts, AnalysisJob, AnalysisRequest, AnalysisState, ArtifactKind, CropReviewInput, DerivedCapacity, EntryAnalysisReport, EntryFilter, EntryPage, ExclusionReviewInput, GrantPage, GrantReceipt, InvalidationReceipt, MachineRun, MaskChunkReceipt, MaskDraftDTO, MaskDraftInput, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RenderReceipt, ReviewReceipt, RevocationInput } from '../../shared/analysisDtos';
 import type { Rect } from '../../shared/geometryTypes';
 import type { RetainedInput } from '../originals/retainedInputs';
 
 export interface Permit { entryId: string; purpose: Purpose; generation: number; grantId: string }
 export interface PilotAuthorizations {
+  list(submissionId:string,after?:number,limit?:number):GrantPage;
   grant(input: PilotGrantInput, key: string): GrantReceipt;
   requirePermit(entryId: string, purpose: Purpose): Permit;
   assertCurrent(permit: Permit): void;
@@ -63,7 +64,7 @@ export interface RegionReview {
 export interface AnalysisReports {
   entries(filter: EntryFilter, after: number, limit: number): EntryPage;
   entry(entryId: string, purpose: Purpose): EntryAnalysisReport;
-  job(jobId: string): AnalysisJob | null;
+  job(jobId: string,after?:number,limit?:number): AnalysisJob | null;
 }
 export interface VisionResult { faceRegions: MachineRun['faceRegions']; personRegions: MachineRun['personRegions']; maskWorkArtifactId: string | null; completeness: 'proposed' | 'incomplete'; reasonCodes: string[] }
 export interface MaskEditSnapshot { draftId: string; entryId: string; preparedId: string; basisRunId: string | null; baseReviewRevision: number; operations: MaskOperation[]; digest: string }

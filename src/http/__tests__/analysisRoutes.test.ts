@@ -20,7 +20,7 @@ describe('analysis operator routes', () => {
       get() { return null; }, retry() { return Promise.resolve({}); }, cancel() { return Promise.resolve({}); }, continue() { return Promise.resolve({}); }, requestRender() { return Promise.resolve({}); },
     };
     const reports = { entries() { return { items: [], nextAfter: null }; }, entry() { return { status: 'available' }; }, job() { return {id:'job'}; } };
-    const routes = createAnalysisRoutes({ analysis: analysis as never, authorizations: { grant() {return {};}, requirePermit(id: string, purpose: Purpose) { seen.push(`permit:${id}:${purpose}`); return {}; } } as never, lifecycle: { withdraw: () => Promise.resolve({}),revoke:()=>Promise.resolve({}),deleteRun:()=>Promise.resolve({}) } as never, reviews: { saveCrops() { seen.push('crop'); return { revision: 1 }; }, saveExclusions() { return {}; }, retryRender: () => Promise.resolve({}) } as never, reports: reports as never, drafts: { create() { return {}; }, append() { return {}; } } as never });
+    const routes = createAnalysisRoutes({ analysis: analysis as never, authorizations: { list(id:string) { seen.push('grant-list:'+id);return {items:[],nextAfter:null}; }, grant() {return {};}, requirePermit(id: string, purpose: Purpose) { seen.push(`permit:${id}:${purpose}`); return {}; } } as never, lifecycle: { withdraw: () => Promise.resolve({}),revoke:()=>Promise.resolve({}),deleteRun:()=>Promise.resolve({}) } as never, reviews: { saveCrops() { seen.push('crop'); return { revision: 1 }; }, saveExclusions() { return {}; }, retryRender: () => Promise.resolve({}) } as never, reports: reports as never, drafts: { create() { return {}; }, append() { return {}; } } as never });
     const server = createServer((request, response) => { void routes.handle(request, response, new AbortController().signal).then(handled => { if (!handled) response.writeHead(404).end(); }).catch(error => { const e = error instanceof StudioError ? error : new StudioError(500, 'internal_error'); response.writeHead(e.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: e.code })); }); });
     servers.push(server); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); const address = server.address();
     if (!address || typeof address === 'string') throw new Error('missing test address');
@@ -42,6 +42,7 @@ describe('analysis operator routes', () => {
       [`/api/v1/analysis/mask-drafts/${draftId}/chunks/0`,'PUT',{operations:[]},200],
       [`/api/v1/analysis/entries/${entryId}/exclusion-review`,'PUT',{expectedRevision:0,preparedId,basisRunId:null,draftId,decision:'draft',acknowledgeFullImage:false},200],
       [`/api/v1/analysis/entries/${entryId}/render`,'POST',{purpose:'crop_review',expectedRevision:1},202],
+      [`/api/v1/analysis/grants?submissionId=${submissionId}`,'GET',undefined,200],
       ['/api/v1/analysis/grants','POST',{submissionId,entryIds:null,purposes:['crop_review'],evidenceRef:'pilot',materialKind:'synthetic',expiresAt:null},201],
       [`/api/v1/analysis/grants/${grantId}/revocations`,'POST',{expectedRevision:1,purposes:['crop_review'],entryIds:null},202],
       [`/api/v1/analysis/entries/${entryId}/runs/${randomUUID()}?purpose=crop_review`,'DELETE',{},202],

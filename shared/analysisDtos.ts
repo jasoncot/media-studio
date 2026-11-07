@@ -7,6 +7,13 @@ export interface PilotGrantInput {
 }
 export interface RevocationInput { expectedRevision: number; purposes: Purpose[]; entryIds: string[] | null }
 export interface GrantReceipt { grantId: string; revision: number; replayed: boolean }
+export interface GrantSummary {
+  grantId:string; seq:number; submissionId:string; revision:number; evidenceRef:string;
+  materialKind:PilotGrantInput['materialKind']; expiresAt:number|null; createdAt:number;
+  status:'active'|'expired'|'ended'; totalEntryCount:number;
+  scope:Array<{purpose:Purpose;entryCount:number}>;
+}
+export interface GrantPage { items:GrantSummary[]; nextAfter:number|null }
 export interface InvalidationReceipt { id: string; grantId: string | null; cleanupPending: boolean; replayed: boolean }
 export interface ReviewReceipt { revision: number; reviewId: string; renderState: 'pending'; replayed: boolean }
 export interface RenderReceipt { jobId: string; revision: number; replayed: boolean }
@@ -14,6 +21,7 @@ export interface AnalysisRequest { submissionId: string; entryIds: string[] | nu
 export type AnalysisState = 'queued' | 'processing' | 'publishing' | 'waiting_capacity' | 'interrupted' | 'cancel_requested' | 'cancelled' | 'completed' | 'completed_with_issues' | 'withdrawn';
 export interface AnalysisCounts { entries: number; prepared: number; proposed: number; incomplete: number; failed: number; pendingReviews: number }
 export interface AnalysisJob {
+  reasonCode?:string|null; outcomes?:AnalysisEntryOutcome[]; nextOutcomeAfter?:number|null;
   id: string; kind: 'analysis' | 'render' | 'evaluation'; request: AnalysisRequest; fingerprint: string;
   parentContinuationId: string | null; state: AnalysisState; activeAttemptId: string | null;
   elapsedMs: number; counts: AnalysisCounts; cleanupPending: boolean; createdAt: number; updatedAt: number;
@@ -75,3 +83,5 @@ export interface DeniedEntryAnalysis { entryId: string; status: 'denied'; reason
 export type EntryAnalysisReport = AvailableEntryAnalysis | DeniedEntryAnalysis;
 export interface EntryListItem { entryId: string; status: 'available'; purpose: Purpose; seq: number; submissionId: string; projectId: string; photographerId: string; displayName: string; thumbnail: DerivedReferenceDTO | null; reviewState: 'pending' | 'reviewed'; renderState: RenderStatusDTO['state']; hasNewProposals: boolean }
 export interface EntryPage { items: Array<EntryListItem | DeniedEntryAnalysis>; nextAfter: number | null }
+
+export interface AnalysisEntryOutcome { entryId:string; ordinal:number; state:string; prepared:boolean; completeness:'proposed'|'incomplete'|null; reasonCodes:string[] }

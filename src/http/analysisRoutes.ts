@@ -37,6 +37,7 @@ export function createAnalysisRoutes(deps: { analysis: AnalysisService; authoriz
   return { async handle(request: IncomingMessage, response, signal) {
     const url = new URL(request.url ?? '/', 'http://studio.invalid'), path = url.pathname, method = request.method ?? 'GET';
     const key = request.headers['idempotency-key']?.toString() ?? '';
+    if(path==='/api/v1/analysis/grants'&&method==='GET'){const page=operatorPage(url);sendOperatorJson(response,200,authorizations.list(url.searchParams.get('submissionId')??'',page.after,page.limit));return true;}
     const remove = /^\/api\/v1\/analysis\/entries\/([^/]+)\/runs\/([^/]+)$/.exec(path);
     if (remove && method === 'DELETE') { await operatorBody(request,signal,[]);sendOperatorJson(response,202,await lifecycle.deleteRun(remove[1],remove[2],purpose(url.searchParams.get('purpose')),key));return true; }
     if (path === '/api/v1/analysis/grants' && method === 'POST') { const body = await operatorBody(request,signal,['submissionId','entryIds','purposes','evidenceRef','materialKind','expiresAt']); sendOperatorJson(response,201,authorizations.grant(body as unknown as PilotGrantInput,key)); return true; }
@@ -59,7 +60,7 @@ export function createAnalysisRoutes(deps: { analysis: AnalysisService; authoriz
     const job = /^\/api\/v1\/analysis\/jobs\/([^/]+)(?:\/(retry|cancel|continue))?$/.exec(path);
     if (job) {
       requireUuid(job[1], 'invalid_job_id');
-      if (!job[2] && method === 'GET') { const value = reports.job(job[1]); if (!value) throw new StudioError(404, 'analysis_job_not_found'); sendOperatorJson(response, 200, { job: value }); return true; }
+      if (!job[2] && method === 'GET') { const page=operatorPage(url); const value = reports.job(job[1],page.after,page.limit); if (!value) throw new StudioError(404, 'analysis_job_not_found'); sendOperatorJson(response, 200, { job: value }); return true; }
       if (job[2] && method === 'POST') { await operatorBody(request, signal, []); const result = job[2] === 'retry' ? await analysis.retry(job[1], key) : job[2] === 'cancel' ? await analysis.cancel(job[1], key) : await analysis.continue(job[1], key); sendOperatorJson(response, 202, { job: result }); return true; }
     }
     const start = /^\/api\/v1\/submissions\/([^/]+)\/analysis$/.exec(path);

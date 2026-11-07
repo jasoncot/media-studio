@@ -26,6 +26,7 @@ export async function withRetainedInput<T>(ctx: OriginalContext, entryId: string
     const source = await ctx.withBlob(String(initial.sha256), async () => {
       const row = current(); hash = String(row.sha256);
       c.prepare('INSERT INTO source_pins VALUES(?,?,?,?,?,?,?)').run(pin, entryId, hash, row.job_id, owner.kind, owner.id, ctx.now());
+      ctx.activeSourcePins.add(pin);
       const path = ctx.files.objectPath(hash), actual = await ctx.files.hash(path);
       if (actual.sha256 !== hash || actual.bytes !== Number((c.prepare('SELECT bytes FROM media_blobs WHERE sha256=?').get(hash))?.bytes)) throw new StudioError(507, 'media_storage_corrupt');
       current();
@@ -33,9 +34,22 @@ export async function withRetainedInput<T>(ctx: OriginalContext, entryId: string
     });
     return await work(source);
   } finally {
+    ctx.activeSourcePins.delete(pin);
     if (hash !== null) await ctx.withBlob(hash, () => {
       if (owner.kind === 'analysis' && c.prepare("SELECT 1 FROM analysis_worker_runs WHERE attempt_id=? AND state!='stopped'").get(owner.id)) throw new StudioError(409, 'media_in_use');
       c.prepare('DELETE FROM source_pins WHERE id=?').run(pin);
     });
   }
+}
+
+export async function reconcileAnalysisPins(ctx: OriginalContext, jobId: string): Promise<void> {
+  requireUuid(jobId, 'invalid_analysis_id');
+  const c = ctx.db.connection;
+  const stopped = (): void => { if (c.prepare("SELECT 1 FROM analysis_worker_runs WHERE job_id=? AND state!='stopped'").get(jobId)) throw new StudioError(409, 'media_in_use'); };
+  stopped();
+  const pins = c.prepare("SELECT p.id,p.sha256 FROM source_pins p JOIN analysis_attempts a ON a.id=p.owner_id JOIN analysis_jobs j ON j.id=a.job_id WHERE p.kind='analysis' AND a.job_id=? AND j.active_attempt_id IS NOT a.id").all(jobId);
+  for (const pin of pins) await ctx.withBlob(String(pin.sha256), () => {
+    stopped();
+    if (!ctx.activeSourcePins.has(String(pin.id))) c.prepare("DELETE FROM source_pins WHERE id=? AND kind='analysis' AND owner_id IN(SELECT a.id FROM analysis_attempts a JOIN analysis_jobs j ON j.id=a.job_id WHERE a.job_id=? AND j.active_attempt_id IS NOT a.id)").run(pin.id, jobId);
+  });
 }

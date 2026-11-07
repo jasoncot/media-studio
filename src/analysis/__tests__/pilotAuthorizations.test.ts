@@ -13,6 +13,15 @@ async function fixture() {
 }
 
 describe('studio pilot purpose grants', () => {
+  it('rediscovers submission-scoped grants and their current revision after reload',async()=>{
+    const f=await fixture(),receipt=f.auth.grant({...f.input,purposes:['crop_review','exclusion_review']},randomUUID());
+    const restored=createPilotAuthorizations({db:f.db,now:f.now});
+    expect(restored.list(f.input.submissionId).items).toMatchObject([{grantId:receipt.grantId,revision:1,submissionId:f.input.submissionId,status:'active',scope:[{purpose:'crop_review',entryCount:1},{purpose:'exclusion_review',entryCount:1}]}]);
+    restored.revoke(receipt.grantId,{expectedRevision:1,purposes:['crop_review'],entryIds:null},randomUUID());
+    expect(restored.list(f.input.submissionId).items).toMatchObject([{grantId:receipt.grantId,revision:2,scope:[{purpose:'exclusion_review',entryCount:1}]}]);
+    expect(restored.list(randomUUID()).items).toEqual([]);expect(()=>restored.list(f.input.submissionId,-1,101)).toThrow('invalid_page');
+  });
+
   it('singlePurposeDoesNotAuthorizeTheOther', async () => {
     const f = await fixture();
     expect(() => f.auth.requirePermit(f.j.entry.id, 'crop_review')).toThrow('purpose_not_authorized');

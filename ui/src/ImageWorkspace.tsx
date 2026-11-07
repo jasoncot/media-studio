@@ -1,4 +1,4 @@
-import type { DerivedReferenceDTO, EntryAnalysisReport, EntryListItem, Purpose } from '../../shared/analysisDtos';
+import type { AvailableEntryAnalysis, DerivedReferenceDTO, EntryAnalysisReport, EntryListItem, Purpose } from '../../shared/analysisDtos';
 import type { CropWorkspaceSelection, Session, ReviewApi } from './types';
 import type { Point } from '../../shared/geometryTypes';
 import { screenToUpright } from './geometry';
@@ -6,23 +6,31 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import { usePrivateMedia } from './usePrivateMedia';
 import CropEditor from './CropEditor';
 import ExclusionEditor from './ExclusionEditor';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 function CropPreview({ reference, session }: { reference: DerivedReferenceDTO; session: Session }): React.JSX.Element {
   const media = usePrivateMedia(reference, 'crop_review', session);
   return <figure>{media.url && <img className="crop-preview" src={media.url} alt="Rendered accepted crop" />}<figcaption>Rendered revision {reference.reviewRevision}</figcaption></figure>;
 }
+function SavedMask({reference,session}:{reference:DerivedReferenceDTO;session:Session}):React.JSX.Element {
+  const media=usePrivateMedia(reference,'exclusion_review',session);
+  return <figure>{media.url&&<img className="saved-mask" src={media.url} alt="Saved effective exclusion mask"/>}<figcaption>Saved mask revision {reference.reviewRevision}; draft changes appear in the editor.</figcaption></figure>;
+}
 
 interface Props { api: ReviewApi; session: Session; selected: EntryListItem | null; purpose: Purpose; report: EntryAnalysisReport | null; onRefresh: () => void }
 export default function ImageWorkspace({ api, session, selected, purpose, report, onRefresh }: Props): React.JSX.Element {
   const [adopting, setAdopting] = useState(false);
+  const [draftBasis,setDraftBasis] = useState<AvailableEntryAnalysis|null>(null);
   const [activeRegion,setActiveRegion] = useState<CropWorkspaceSelection|null>(null),[dragStart,setDragStart] = useState<Point|null>(null);
-  useEffect(() => { setAdopting(false); setZoom('100'); }, [selected?.entryId, purpose]);
-  const visible = report?.status === 'available' && adopting && report.newest ? {...report,...report.newest,review:null,render:{state:'none' as const,reviewId:null,revision:null,outputs:[]},reviewedMaskReady:false} : report;
+  useEffect(() => { setDraftBasis(null); setAdopting(false); setZoom('100'); }, [selected?.entryId, purpose]);
+  const incoming = report?.status === 'available' && adopting && report.newest ? {...report,...report.newest,review:null,render:{state:'none' as const,reviewId:null,revision:null,outputs:[]},reviewedMaskReady:false} : report;
+  const visible = report?.status==='available' && draftBasis?.entryId===selected?.entryId && draftBasis?.purpose===purpose ? draftBasis : incoming;
+  const onDirtyChange=useCallback((dirty:boolean):void=>{setDraftBasis(previous=>dirty&&visible?.status==='available'?previous??visible:null);},[visible]);
+  useEffect(()=>{if(report?.status==='denied')setDraftBasis(null);},[report?.status]);
   const [zoom, setZoom] = useState('100');
   const image = visible?.status === 'available' ? visible.media.find(ref => ref.kind === 'preview') ?? visible.media.find(ref => ref.kind === 'thumbnail') ?? null : null;
   const media = usePrivateMedia(image, purpose, session);
-  const maskRef = visible?.status === 'available' && purpose === 'exclusion_review' ? visible.render.outputs.find(output => output.media.kind === 'effective_mask')?.media ?? (visible.machine && 'automaticMask' in visible.machine ? visible.machine.automaticMask : null) : null;
+  const maskRef = visible?.status === 'available' && purpose === 'exclusion_review' && visible.machine && 'automaticMask' in visible.machine ? visible.machine.automaticMask : null;
   const mask = usePrivateMedia(maskRef, purpose, session);
   if (!selected || !report) return <main className="image-workspace"><p>Select an authorized image to review its proposals.</p></main>;
   if (report.status === 'denied') return <main className="image-workspace"><p role="status">This image is not available for this review purpose.</p></main>;
@@ -33,7 +41,10 @@ export default function ImageWorkspace({ api, session, selected, purpose, report
   function draw(event:ReactPointerEvent<SVGSVGElement>):void {if(!dragStart||!activeRegion)return;const point=pointer(event);if(!point)return;const box={x:Math.min(dragStart.x,point.x),y:Math.min(dragStart.y,point.y),width:Math.abs(dragStart.x-point.x),height:Math.abs(dragStart.y-point.y)};if(box.width>0&&box.height>0)activeRegion.updateBox(box);}
   return <main className="image-workspace">
     <header><div><h1>{selected.displayName}</h1><p>{selected.photographerId} · {selected.projectId}</p></div><button onClick={onRefresh} disabled={!session.credential}>Refresh proposals</button></header>
-    {report.newest && <p>New proposals are available. <button onClick={() => setAdopting(value => !value)}>{adopting ? "Return to saved review" : "Review newer proposals"}</button>{adopting && " Saving this view explicitly adopts its basis."}</p>}
+    {draftBasis && <p role="status">Unsaved edits retain their original image and proposal basis until saved or discarded.</p>}
+    {report.newest && <p>New proposals are available. <button onClick={() => { setDraftBasis(null);setAdopting(value => !value); }}>{adopting ? (draftBasis?"Discard draft and return to saved review":"Return to saved review") : (draftBasis?"Discard draft and review newer proposals":"Review newer proposals")}</button>{adopting && " Saving this view explicitly adopts its basis."}</p>}
+    {machine?.completeness==='incomplete'&&<p role="alert">Automatic proposals incomplete. Manual review is required. {machine.reasonCodes.join(', ')}</p>}
+    {!machine&&prepared&&<p role="status">Automatic proposals unavailable. The prepared image remains available for manual review.</p>}
     <div className="workspace-grid">
       <section tabIndex={0} className="image-stage" aria-label="Upright image preview">
         <label>Preview zoom<select value={zoom} onChange={event => setZoom(event.target.value)}><option value="100">100%</option><option value="150">150%</option><option value="200">200%</option></select></label>
@@ -44,8 +55,9 @@ export default function ImageWorkspace({ api, session, selected, purpose, report
         </div>
       </section>
       <section className="review-column">
-        {purpose === 'crop_review' ? <CropEditor key={`${selected.entryId}:${editorReport.prepared?.id}:${adopting}`} api={api} entryId={selected.entryId} report={editorReport} expectedRevision={report.review?.revision ?? 0} onActiveRegionChange={setActiveRegion} onSaved={() => { setAdopting(false); onRefresh(); }} /> : <ExclusionEditor key={`${selected.entryId}:${editorReport.prepared?.id}:${adopting}`} api={api} entryId={selected.entryId} report={editorReport} expectedRevision={report.review?.revision ?? 0} previewUrl={media.url} maskUrl={mask.url} onSaved={() => { setAdopting(false); onRefresh(); }} />}
+        {purpose === 'crop_review' ? <CropEditor key={`${selected.entryId}:${purpose}:${adopting}`} api={api} entryId={selected.entryId} report={editorReport} expectedRevision={report.review?.revision ?? 0} onActiveRegionChange={setActiveRegion} onDirtyChange={onDirtyChange} onSaved={() => { setDraftBasis(null);setAdopting(false); onRefresh(); }} /> : <ExclusionEditor key={`${selected.entryId}:${purpose}:${adopting}`} api={api} entryId={selected.entryId} report={editorReport} expectedRevision={report.review?.revision ?? 0} previewUrl={media.url} maskUrl={mask.url} onDirtyChange={onDirtyChange} onSaved={() => { setDraftBasis(null);setAdopting(false); onRefresh(); }} />}
         {purpose === 'crop_review' && !adopting && report.render.outputs.map(output => <CropPreview key={output.media.id} reference={output.media} session={session} />)}
+        {purpose === 'exclusion_review' && !adopting && report.render.outputs.filter(output=>output.media.kind==='effective_mask').map(output=><SavedMask key={output.media.id} reference={output.media} session={session}/>)}
         <p className="status-label">{report.review ? `Saved review revision ${report.review.revision}` : 'No saved review'} · {report.render.state} render</p>
         {report.review && ['pending','failed'].includes(report.render.state) && <button onClick={() => void api.retryRender(selected.entryId, purpose, report.review!.revision).then(onRefresh).catch(onRefresh)}>Render saved review</button>}
         <details><summary>Run and provenance</summary><p>Prepared image: {prepared?.id ?? 'not available'}</p><p>Current review basis: {report.review?.basisRunId ?? 'manual review'}</p><p>Newest proposals remain separate until explicitly adopted.</p></details>

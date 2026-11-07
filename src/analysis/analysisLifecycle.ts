@@ -10,6 +10,7 @@ import { requireUuid } from '../submissions/validation';
 import { actionDigest, recordAnalysisAction } from './analysisActions';
 import { scopedReviewReplay } from './reviewScope';
 import { assertAnalysisRunDeletable } from './regionReview';
+import type { OriginalStore } from '../originals/originalTypes';
 
 export interface RunDeletionReceipt { runId: string; cleanupPending: boolean; replayed: boolean }
 
@@ -21,7 +22,7 @@ export interface AnalysisLifecycle {
   recover(): Promise<void>;
   close(): Promise<void>;
 }
-export function createAnalysisLifecycle(deps: { db: StudioDatabase; authorizations: PilotAuthorizations; coordinator: AnalysisCoordinator; runner: AnalysisRunner; derived: DerivedStore; streams: PrivateStreams; drafts: MaskDrafts; now: () => number }): AnalysisLifecycle {
+export function createAnalysisLifecycle(deps: { db: StudioDatabase; authorizations: PilotAuthorizations; coordinator: AnalysisCoordinator; runner: AnalysisRunner; derived: DerivedStore; originals: OriginalStore; streams: PrivateStreams; drafts: MaskDrafts; now: () => number }): AnalysisLifecycle {
   const { db, authorizations, coordinator, runner, derived, streams, drafts, now } = deps, c = db.connection;
   const journal = createAnalysisJournal({ db, authorizations, now });
   let closed = false, tail: Promise<void> = Promise.resolve();
@@ -37,6 +38,7 @@ export function createAnalysisLifecycle(deps: { db: StudioDatabase; authorizatio
         for (const id of new Set(jobs)) await coordinator.cancel(id);
         const stopped = await runner.recover(journal.workers().filter(run => run.jobId !== null && jobs.includes(run.jobId)));
         if (stopped.blockedRunIds.length) throw new StudioError(503, 'worker_stop_unconfirmed');
+        for (const id of new Set(jobs)) await deps.originals.reconcileAnalysisPins(id);
         db.transaction(() => {
           c.prepare('DELETE FROM derived_refs WHERE entry_id=? AND purpose=? AND generation=? AND grant_id=?').run(entryId,purpose,generation,grantId);
           c.prepare('DELETE FROM desired_renders WHERE entry_id=? AND purpose=? AND generation=? AND grant_id=?').run(entryId,purpose,generation,grantId);
@@ -63,7 +65,7 @@ export function createAnalysisLifecycle(deps: { db: StudioDatabase; authorizatio
       } catch { /* Keep the durable generation intent and file charges for retry. */ }
     }
     for (const row of c.prepare("SELECT id FROM analysis_jobs WHERE cleanup_pending=1 AND state IN ('completed','completed_with_issues','cancelled','withdrawn')").all()) {
-      try { const stopped = await runner.recover(journal.workers(String(row.id))); if (stopped.blockedRunIds.length) continue; await derived.cleanupOwner(String(row.id)); c.prepare('UPDATE analysis_jobs SET cleanup_pending=0 WHERE id=?').run(row.id); }
+      try { const stopped = await runner.recover(journal.workers(String(row.id))); if (stopped.blockedRunIds.length) continue; await deps.originals.reconcileAnalysisPins(String(row.id)); await derived.cleanupOwner(String(row.id)); c.prepare('UPDATE analysis_jobs SET cleanup_pending=0 WHERE id=?').run(row.id); }
       catch { /* Unreferenced files remain charged until a later cleanup. */ }
     }
   }

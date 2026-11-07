@@ -1,0 +1,342 @@
+{
+  "schema": 1,
+  "datasetId": "dc123d24-c8e4-402a-9085-e55361b5228f",
+  "datasetSha256": "7f2cdd4dbbf1063028caed8c7adea1ca4b9158dded7b10b13a0a63b929a39460",
+  "split": "technical_smoke",
+  "studioQualityStatus": "pending",
+  "technicalFixtureOnly": true,
+  "sampleCount": 2,
+  "missingStrata": {
+    "pose": 2,
+    "size": 2,
+    "occlusion": 2,
+    "costume": 2,
+    "group": 2,
+    "quality": 2
+  },
+  "runtimeFingerprint": "db386bdbc8f845cf2746d647478c43b98f5145482ed365c7f96fdb1031e1b492",
+  "models": {
+    "yunet": {
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+      "bytes": 232589
+    },
+    "person": {
+      "sha256": "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb",
+      "bytes": 4602795
+    },
+    "segment": {
+      "sha256": "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0",
+      "bytes": 16371837
+    },
+    "blazeface": {
+      "sha256": "3698b18f063835bc609069ef052228fbe86d9c9a6dc8dcb7c7c2d69aed2b181b",
+      "bytes": 1083786
+    }
+  },
+  "modelLimits": {
+    "yunet": {
+      "scoreThreshold": 0.6,
+      "nmsThreshold": 0.3,
+      "topK": 5000,
+      "outputCap": 256
+    },
+    "blazeface": {
+      "scoreThreshold": 0.5,
+      "nmsThreshold": 0.3,
+      "outputCap": 256,
+      "nativeCap": "not_independently_characterized"
+    },
+    "person": {
+      "scoreThreshold": 0.25,
+      "nativeUnfilteredCap": 25,
+      "outputCap": 256
+    },
+    "renderedCrops": 64
+  },
+  "limits": {
+    "memoryBytes": 2147483648,
+    "swapBytes": 0,
+    "cpuEquivalent": 1,
+    "tasks": 32,
+    "stageReservationBytes": 67108864
+  },
+  "resourceMethod": {
+    "rss": "20ms process-tree samples; shared pages may be counted in multiple processes",
+    "kernelPeak": "cgroup memory.peak captured after result before worker release"
+  },
+  "setupMs": 15054.313241,
+  "elapsedMs": 21360.417669000002,
+  "samples": [
+    {
+      "entryId": "eaefd69d-6ddb-4b1a-82ae-b5ff5f36c4fa",
+      "status": "completed",
+      "strata": {},
+      "reasonCodes": [],
+      "sourceSha256": "88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5",
+      "upright": {
+        "width": 512,
+        "height": 512
+      },
+      "predictions": {
+        "yunetFaceProposals": 1,
+        "blazefaceFaceProposals": 1,
+        "personProposals": 0
+      },
+      "predictionSha256": "db2d7f6cdf6f08b019e1ccfcfcd27e07b3afb292fb8078694de08cfbf573f012",
+      "metrics": {
+        "yunet": null,
+        "blazeface": null,
+        "people": null,
+        "mask": null
+      },
+      "annotations": {
+        "faces": false,
+        "people": false,
+        "mask": false
+      },
+      "maskPredictionAvailable": true,
+      "stagedBytes": 1434822,
+      "reservedBytes": 67108864,
+      "cropReviewDecisions": null,
+      "renderedProposalCrops": 1,
+      "unrenderedProposalCrops": 0,
+      "elapsedMs": 3654.7411660000016,
+      "queueWaitMs": 1,
+      "queueDepthAtAdmission": 0,
+      "stages": [
+        {
+          "runId": "cbd3e64b-ffcd-493e-ba56-02df87d381ed",
+          "stage": "prepare",
+          "detector": null,
+          "elapsedMs": 617.5194530000008,
+          "kernelMemoryPeakBytes": 43581440,
+          "processTreeRssSamplePeakBytes": 95617024,
+          "rssSampleCount": 24,
+          "cpuUsageMicros": 535083,
+          "sampleIntervalMs": 20,
+          "measurementIncomplete": false,
+          "confirmedStopped": true,
+          "terminalResultObserved": true,
+          "releaseSent": true,
+          "lastFrame": "result",
+          "modelTimingsMs": null
+        },
+        {
+          "runId": "911223ac-8933-41cb-a492-60a1eb962ee4",
+          "stage": "vision",
+          "detector": "yunet",
+          "elapsedMs": 1643.1340600000003,
+          "kernelMemoryPeakBytes": 150900736,
+          "processTreeRssSamplePeakBytes": 261591040,
+          "rssSampleCount": 66,
+          "cpuUsageMicros": 1459945,
+          "sampleIntervalMs": 20,
+          "measurementIncomplete": false,
+          "confirmedStopped": true,
+          "terminalResultObserved": true,
+          "releaseSent": true,
+          "lastFrame": "result",
+          "modelTimingsMs": {
+            "face": 33.53010001592338,
+            "person": 675.5231248680502,
+            "segment": 371.0965740028769
+          }
+        },
+        {
+          "runId": "f4c0b9be-583e-4e53-bc88-7f8278282348",
+          "stage": "vision",
+          "detector": "blazeface",
+          "elapsedMs": 949.2340769999973,
+          "kernelMemoryPeakBytes": 74117120,
+          "processTreeRssSamplePeakBytes": 163430400,
+          "rssSampleCount": 32,
+          "cpuUsageMicros": 781380,
+          "sampleIntervalMs": 20,
+          "measurementIncomplete": false,
+          "confirmedStopped": true,
+          "terminalResultObserved": true,
+          "releaseSent": true,
+          "lastFrame": "result",
+          "modelTimingsMs": {
+            "face": 606.9546628277749
+          }
+        },
+        {
+          "runId": "06a54245-09b2-4129-8ab4-e1de832307f6",
+          "stage": "raster",
+          "detector": null,
+          "elapsedMs": 187.16114399999788,
+          "kernelMemoryPeakBytes": 20635648,
+          "processTreeRssSamplePeakBytes": 76963840,
+          "rssSampleCount": 3,
+          "cpuUsageMicros": 121665,
+          "sampleIntervalMs": 20,
+          "measurementIncomplete": false,
+          "confirmedStopped": true,
+          "terminalResultObserved": true,
+          "releaseSent": true,
+          "lastFrame": "result",
+          "modelTimingsMs": null
+        },
+        {
+          "runId": "0c2d7f5a-fa6f-4ddf-914e-c038ccd8c884",
+          "stage": "render",
+          "detector": null,
+          "elapsedMs": 213.97354300000006,
+          "kernelMemoryPeakBytes": 24653824,
+          "processTreeRssSamplePeakBytes": 76734464,
+          "rssSampleCount": 4,
+          "cpuUsageMicros": 146190,
+          "sampleIntervalMs": 20,
+          "measurementIncomplete": false,
+          "confirmedStopped": true,
+          "terminalResultObserved": true,
+          "releaseSent": true,
+          "lastFrame": "result",
+          "modelTimingsMs": null
+        }
+      ]
+    },
+    {
+      "entryId": "e218ae05-2575-4c8b-88fb-c18bdc140410",
+      "status": "completed",
+      "strata": {},
+      "reasonCodes": [],
+      "sourceSha256": "ded55b5dc0a87cbc50ddcd7200598c9b75dc47ca5bb168943a7058ff0b5f1df3",
+      "upright": {
+        "width": 256,
+        "height": 128
+      },
+      "predictions": {
+        "yunetFaceProposals": 0,
+        "blazefaceFaceProposals": 0,
+        "personProposals": 0
+      },
+      "predictionSha256": "e3c7658e392e7796287e10ee1432093c5829fd9f177c3ffae0d4474c074fa174",
+      "metrics": {
+        "yunet": {
+          "truePositives": 0,
+          "falsePositives": 0,
+          "falseNegatives": 0,
+          "precision": null,
+          "recall": null
+        },
+        "blazeface": {
+          "truePositives": 0,
+          "falsePositives": 0,
+          "falseNegatives": 0,
+          "precision": null,
+          "recall": null
+        },
+        "people": {
+          "truePositives": 0,
+          "falsePositives": 0,
+          "falseNegatives": 0,
+          "precision": null,
+          "recall": null
+        },
+        "mask": {
+          "truePositivePixels": 0,
+          "falsePositivePixels": 0,
+          "falseNegativePixels": 0,
+          "trueNegativePixels": 32768,
+          "iou": null,
+          "recall": null,
+          "precision": null
+        }
+      },
+      "annotations": {
+        "faces": true,
+        "people": true,
+        "mask": true
+      },
+      "maskPredictionAvailable": true,
+      "stagedBytes": 131264,
+      "reservedBytes": 67108864,
+      "cropReviewDecisions": null,
+      "renderedProposalCrops": 0,
+      "unrenderedProposalCrops": 0,
+      "elapsedMs": 2649.6462329999995,
+      "queueWaitMs": 1,
+      "queueDepthAtAdmission": 0,
+      "stages": [
+        {
+          "runId": "3809e96a-913e-41f1-901a-d770965df858",
+          "stage": "prepare",
+          "detector": null,
+          "elapsedMs": 202.50580099999934,
+          "kernelMemoryPeakBytes": 23035904,
+          "processTreeRssSamplePeakBytes": 74719232,
+          "rssSampleCount": 3,
+          "cpuUsageMicros": 125653,
+          "sampleIntervalMs": 20,
+          "measurementIncomplete": false,
+          "confirmedStopped": true,
+          "terminalResultObserved": true,
+          "releaseSent": true,
+          "lastFrame": "result",
+          "modelTimingsMs": null
+        },
+        {
+          "runId": "787cb0e9-5843-44b1-ba1b-8d03a73dc6b0",
+          "stage": "vision",
+          "detector": "yunet",
+          "elapsedMs": 1303.6291619999975,
+          "kernelMemoryPeakBytes": 146677760,
+          "processTreeRssSamplePeakBytes": 257982464,
+          "rssSampleCount": 48,
+          "cpuUsageMicros": 1119654,
+          "sampleIntervalMs": 20,
+          "measurementIncomplete": false,
+          "confirmedStopped": true,
+          "terminalResultObserved": true,
+          "releaseSent": true,
+          "lastFrame": "result",
+          "modelTimingsMs": {
+            "face": 8.600760949775577,
+            "person": 679.7875761985779,
+            "segment": 229.42512994632125
+          }
+        },
+        {
+          "runId": "0032b95f-ef35-47a0-8167-491072ae1d8f",
+          "stage": "vision",
+          "detector": "blazeface",
+          "elapsedMs": 946.9104329999973,
+          "kernelMemoryPeakBytes": 72790016,
+          "processTreeRssSamplePeakBytes": 155308032,
+          "rssSampleCount": 31,
+          "cpuUsageMicros": 776938,
+          "sampleIntervalMs": 20,
+          "measurementIncomplete": false,
+          "confirmedStopped": true,
+          "terminalResultObserved": true,
+          "releaseSent": true,
+          "lastFrame": "result",
+          "modelTimingsMs": {
+            "face": 603.4176228567958
+          }
+        },
+        {
+          "runId": "82816314-5b39-4d04-9ff5-5858b51ff87d",
+          "stage": "raster",
+          "detector": null,
+          "elapsedMs": 170.9653950000029,
+          "kernelMemoryPeakBytes": 20082688,
+          "processTreeRssSamplePeakBytes": 76427264,
+          "rssSampleCount": 2,
+          "cpuUsageMicros": 104600,
+          "sampleIntervalMs": 20,
+          "measurementIncomplete": false,
+          "confirmedStopped": true,
+          "terminalResultObserved": true,
+          "releaseSent": true,
+          "lastFrame": "result",
+          "modelTimingsMs": null
+        }
+      ]
+    }
+  ],
+  "inputManifestSha256": "7f2cdd4dbbf1063028caed8c7adea1ca4b9158dded7b10b13a0a63b929a39460",
+  "resultSha256": "09c3244f8a557bff27c82c3a2ca509cfe423bcd3de725d8ee0414c0d6d70e6a3"
+}

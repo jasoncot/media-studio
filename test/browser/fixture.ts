@@ -20,7 +20,7 @@ export interface BrowserFixture {
   importImages(entries: Array<{name:string;bytes:Buffer}>,photographerName?:string):Promise<Contribution>;
   analyze(contribution:Contribution,entryIds:string[],purposes:Purpose[],mode?:'automatic'|'manual'):Promise<AnalysisJob>;
   report(entryId:string,purpose:Purpose):Promise<AvailableEntryAnalysis>;
-  waitRender(entryId:string,purpose:Purpose):Promise<AvailableEntryAnalysis>;
+  waitRender(entryId:string,purpose:Purpose,revision?:number):Promise<AvailableEntryAnalysis>;
   inspect(sql:string,...parameters:SQLInputValue[]):Array<Record<string,SQLOutputValue>>;
   restart():Promise<void>;dispose():Promise<void>;
 }
@@ -55,7 +55,7 @@ export async function createBrowserFixture():Promise<BrowserFixture> {
       const {job}=await call<{job:AnalysisJob}>(`submissions/${contribution.submissionId}/analysis`,'POST',{entryIds,purposes,mode});
       for(let index=0;index<2000;index++){const current=(await call<{job:AnalysisJob}>('analysis/jobs/'+job.id)).job;if(['completed','completed_with_issues'].includes(current.state))return current;if(['interrupted','cancelled'].includes(current.state))throw new Error('fixture_analysis_interrupted');await delay(30);}throw new Error('fixture_analysis_timeout');
     },
-    async waitRender(entryId,purpose){for(let index=0;index<1000;index++){const value=await report(entryId,purpose);if(value.render.state==='ready')return value;if(value.render.state==='failed')throw new Error('fixture_render_failed');await delay(30);}throw new Error('fixture_render_timeout');},
+    async waitRender(entryId,purpose,revision){for(let index=0;index<1000;index++){const value=await report(entryId,purpose);if(value.render.state==='ready'&&(revision===undefined||value.review?.revision===revision))return value;if(value.render.state==='failed')throw new Error('fixture_render_failed');await delay(30);}throw new Error('fixture_render_timeout');},
     async restart(){await stop();await launch();},
     async dispose(){let clean=false;try{if(!url)await launch();for(const contribution of contributions){await call(`submissions/${contribution.submissionId}/media-withdrawals`,'POST',{});await waitImport(contribution.importId,['withdrawn']);}for(const table of ['derived_artifacts','derived_reservations','source_pins','derived_job_pins','media_blobs'])if(inspect(`SELECT COUNT(*) AS n FROM ${table}`)[0].n!==0)throw new Error('fixture_cleanup_pending');clean=true;}finally{await stop();if(clean)await rm(root,{recursive:true,force:true});}},
   };

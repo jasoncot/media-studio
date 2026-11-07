@@ -11,7 +11,7 @@ import { cleanupOriginalJob,discardOriginalCandidate,cleanBlob } from './origina
 import { promoteCandidate,publishOriginals } from './originalPublication';
 import type { OriginalContext } from './originalContext';
 import type { Candidate,OriginalStore } from './originalTypes';
-import { withRetainedInput } from './retainedInputs';
+import { reconcileAnalysisPins, withRetainedInput } from './retainedInputs';
 
 export async function openOriginalStore(deps:{config:StudioConfig;db:StudioDatabase;now:()=>number}):Promise<OriginalStore> {
   const {config,db,now}=deps;const c=db.connection;const files=await openOriginalFiles(config.dataDirectory);const journal=createOriginalJournal(db,files,config.originalQuotaBytes);const imports=createImportJournal(db,now);
@@ -21,11 +21,12 @@ export async function openOriginalStore(deps:{config:StudioConfig;db:StudioDatab
   const requireJob=(id:string)=>{const job=imports.get(id);if(!job)throw new StudioError(404,'import_not_found');return job;};
   const requireAttempt=(id:string,attemptId:string):void=>{const job=requireJob(id);if(job.activeAttemptId!==attemptId||!['hashing','inventory','streaming','validating','publishing'].includes(job.state))throw new StudioError(409,'import_attempt_conflict');};
   const assertWorkersStopped=(id:string):void=>{if(c.prepare("SELECT 1 FROM import_worker_runs WHERE job_id=? AND state!='stopped'").get(id))throw new StudioError(409,'media_in_use');};
-  const ctx:OriginalContext={db,files,journal,now,requireJob,requireAttempt,assertWorkersStopped,withBlob:(hash,work)=>serial('blob:'+hash,work)};
+  const ctx:OriginalContext={db,files,journal,now,requireJob,requireAttempt,assertWorkersStopped,activeSourcePins:new Set(),withBlob:(hash,work)=>serial('blob:'+hash,work)};
   const candidate=(id:string):Candidate=>{const value=journal.candidate(id);if(!value)throw new StudioError(404,'media_candidate_not_found');return value;};
   async function scan():Promise<void>{const known=await files.scan();for(const file of known.candidates)if(!c.prepare('SELECT 1 FROM media_candidates WHERE job_id=? AND entry_id=?').get(file.jobId,file.entryId))throw new Error('unknown_media_file');for(const hash of known.objects)if(!c.prepare('SELECT 1 FROM media_blobs WHERE sha256=?').get(hash))throw new Error('unknown_media_file');}
   await scan();
   return {
+    reconcileAnalysisPins(jobId){return operation(jobId,()=>reconcileAnalysisPins(ctx,jobId));},
     withRetainedInput(entryId,owner,work){if(closed)return Promise.reject(new StudioError(503,'service_closing'));const task=withRetainedInput(ctx,entryId,owner,work);pending.add(task);void task.finally(()=>pending.delete(task)).catch(()=>undefined);return task;},
     capacity:()=>journal.capacity(),
     reserve(jobId,bytes){return operation(jobId,async()=>{

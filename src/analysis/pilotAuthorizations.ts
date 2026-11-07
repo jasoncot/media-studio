@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { GrantReceipt, InvalidationReceipt, PilotGrantInput, Purpose, RevocationInput } from '../../shared/analysisDtos';
+import type { GrantReceipt, GrantSummary, InvalidationReceipt, PilotGrantInput, Purpose, RevocationInput } from '../../shared/analysisDtos';
 import { StudioError } from '../errors';
 import type { StudioDatabase } from '../storage/storageTypes';
 import { requireUuid } from '../submissions/validation';
@@ -51,6 +51,17 @@ export function createPilotAuthorizations({ db, now }: { db: StudioDatabase; now
       .map(row => ({ entry_id: String(row.entry_id), purpose: row.purpose as Purpose, generation: Number(row.generation) }));
   }
   return {
+    list(submissionId,after=0,limit=100) {
+      requireUuid(submissionId,'invalid_submission_id');
+      if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(limit)||limit<1||limit>100)throw new StudioError(400,'invalid_page');
+      const rows=c.prepare('SELECT rowid AS seq,* FROM pilot_grants WHERE studio_id=? AND submission_id=? AND rowid>? ORDER BY rowid LIMIT ?').all(db.studioId,submissionId,after,limit+1);
+      const items:GrantSummary[]=rows.slice(0,limit).map(row=>{
+        const scope=c.prepare("SELECT purpose,COUNT(*) AS n FROM pilot_purposes WHERE grant_id=? AND state='active' GROUP BY purpose ORDER BY purpose").all(row.id).map(value=>({purpose:value.purpose as Purpose,entryCount:Number(value.n)}));
+        const expiresAt=row.expires_at===null?null:Number(row.expires_at);
+        return {grantId:String(row.id),seq:Number(row.seq),submissionId,revision:Number(row.revision),evidenceRef:String(row.evidence_ref),materialKind:row.material_kind as GrantSummary['materialKind'],expiresAt,createdAt:Number(row.created_at),status:!scope.length?'ended':expiresAt!==null&&expiresAt<=now()?'expired':'active',totalEntryCount:Number(c.prepare("SELECT COUNT(DISTINCT entry_id) AS n FROM pilot_purposes WHERE grant_id=? AND state='active'").get(row.id)?.n),scope};
+      });
+      return {items,nextAfter:rows.length>limit?items.at(-1)!.seq:null};
+    },
     requirePermit,
     assertCurrent(permit: Permit): void {
       const current = requirePermit(permit.entryId, permit.purpose);

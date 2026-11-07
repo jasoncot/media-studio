@@ -1,0 +1,24 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import App from '../App';
+import { SessionProvider } from '../useSession';
+import { report } from './fixtures';
+afterEach(()=>{vi.useRealTimers();cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();});
+const selected={entryId:'entry',status:'available',purpose:'crop_review',seq:1,submissionId:'submission',projectId:'project',photographerId:'photographer',displayName:'Fixture',thumbnail:null,reviewState:'pending',renderState:'none',hasNewProposals:false};
+const json=(value:unknown):Response=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json'}});
+async function open():Promise<void>{render(<SessionProvider><App/></SessionProvider>);fireEvent.change(screen.getByLabelText('Operator credential'),{target:{value:'fixture-only'}});fireEvent.click(screen.getByRole('button',{name:'Open review workspace'}));fireEvent.click(await screen.findByRole('button',{name:/Fixture/}));await screen.findByLabelText('x for crop 1');}
+describe('live review status',()=>{
+  it('polls a queued job until its failure outcome is visible',async()=>{
+    let jobReads=0;const makeJob=(state:string)=>({id:'job',state,counts:{entries:1,failed:state==='completed_with_issues'?1:0},reasonCode:null,outcomes:[{entryId:'entry',ordinal:1,state:state==='completed_with_issues'?'failed':'queued',prepared:true,completeness:null,reasonCodes:state==='completed_with_issues'?['face_failed']:[]}],nextOutcomeAfter:null});
+    vi.spyOn(document,'visibilityState','get').mockReturnValue('visible');
+    vi.stubGlobal('fetch',vi.fn((path:string)=>Promise.resolve().then(()=>{if(path.includes('analysis/entries?'))return json({items:[selected],nextAfter:null});if(path.includes('analysis/entries/entry'))return json(report());if(path.includes('submissions/submission/analysis'))return json({job:makeJob('queued')});if(path.includes('analysis/jobs/job'))return json({job:makeJob(++jobReads===1?'queued':'completed_with_issues')});return json({items:[],nextAfter:null});})));
+    await open();vi.useFakeTimers();await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Start analysis'}));await Promise.resolve();});
+    await act(()=>vi.advanceTimersByTimeAsync(3000));expect(screen.getByText(/completed_with_issues/)).toBeTruthy();expect(screen.getByText(/face_failed/)).toBeTruthy();
+  });
+
+  it('preserves a local crop through a transient report polling failure',async()=>{
+    let reads=0;vi.stubGlobal('fetch',vi.fn((path:string)=>Promise.resolve().then(()=>{if(path.includes('analysis/entries?'))return json({items:[selected],nextAfter:null});if(path.includes('analysis/entries/entry')){if(++reads>1)throw new Error('temporary network failure');return json(report());}return json({items:[],nextAfter:null});})));
+    await open();fireEvent.change(screen.getByLabelText('x for crop 1'),{target:{value:'17'}});fireEvent.click(screen.getByRole('button',{name:'Refresh proposals'}));await waitFor(()=>expect(reads).toBe(2));
+    expect(screen.getByLabelText<HTMLInputElement>('x for crop 1').value).toBe('17');expect(screen.getByText(/Could not refresh/)).toBeTruthy();
+  });
+});

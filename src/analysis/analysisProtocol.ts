@@ -4,6 +4,19 @@ import { StudioError } from '../errors';
 import type { AnalysisControl, AnalysisControlType, AnalysisIdentity, AnalysisMessage } from './analysisTypes';
 const types: AnalysisControlType[] = ['hello', 'init', 'batch', 'batch_end', 'execute', 'artifact_begin', 'artifact_end', 'regions', 'result', 'failure'];
 function invalid(): never { throw new StudioError(422, 'analysis_protocol_error'); }
+export function analysisOutputBudget(): (message: AnalysisControl) => void {
+  let frames = 0, bytes = 0;
+  const regions = { face: 0, person: 0 };
+  return message => {
+    const length = Buffer.byteLength(JSON.stringify(message));
+    if (++frames > 1024 || length > 16_384 || (bytes += length) > 1_048_576) return invalid();
+    if (message.type !== 'regions') return;
+    const p = message.payload as Record<string, unknown> | null;
+    if (!p || Object.keys(p).length !== 2 || !Object.hasOwn(p, 'role') || !Object.hasOwn(p, 'regions') || p.role !== 'face' && p.role !== 'person' || !Array.isArray(p.regions) || p.regions.length < 1 || p.regions.length > 32) return invalid();
+    regions[p.role] += p.regions.length;
+    if (regions[p.role] > 256) return invalid();
+  };
+}
 function uuid(value: unknown): boolean { return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value); }
 function validate(value: unknown, expected?: AnalysisIdentity): AnalysisControl {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid();
@@ -50,8 +63,9 @@ async function* frames(source: Readable, identity: AnalysisIdentity): AsyncGener
 export async function* readAnalysisFrames(source: Readable, identity: AnalysisIdentity): AsyncIterable<AnalysisMessage> {
   let hello = false, terminal = false;
   let current: { id: string; bytes: number; expected: number; sha256: string; hash: ReturnType<typeof createHash> } | null = null;
-  const regions = { face: 0, person: 0 };
+  const budget = analysisOutputBudget();
   for await (const message of frames(source, identity)) {
+    if (message.type !== 'data') budget(message);
     if (terminal || !hello && message.type !== 'hello') return invalid();
     if (message.type === 'hello') { if (hello || current) return invalid(); hello = true; }
     else if (message.type === 'data') {
@@ -69,9 +83,7 @@ export async function* readAnalysisFrames(source: Readable, identity: AnalysisId
     else {
       if (current || !['regions', 'result'].includes(message.type)) return invalid();
       if (message.type === 'regions') {
-        const p = message.payload as Record<string, unknown> | null;
-        if (!p || p.role !== 'face' && p.role !== 'person' || !Array.isArray(p.regions) || p.regions.length > 32) return invalid();
-        regions[p.role] += p.regions.length; if (regions[p.role] > 256) return invalid();
+        // The cumulative budget validates the batch before it reaches a collector.
       } else terminal = true;
     }
     yield message;

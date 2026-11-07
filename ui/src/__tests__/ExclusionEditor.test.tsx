@@ -1,10 +1,27 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import ImageWorkspace from '../ImageWorkspace';
 import ExclusionEditor from '../ExclusionEditor';
 import { report } from './fixtures';
 import type { ReviewApi } from '../types';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe('exclusion draft saving', () => {
+  it('renders saved operations over an automatic base so undo removes their draft pixels',()=>{
+    const value=report();value.purpose='exclusion_review';value.review={id:'review',revision:1,preparedId:'prepared',basisRunId:'run',createdAt:1,operations:[{kind:'rectangle',mode:'exclude',box:{x:10,y:10,width:20,height:20}}],decision:'draft',acknowledgeFullImage:false,digest:'digest'};
+    const view=render(<ExclusionEditor api={{} as ReviewApi} entryId="entry" report={value} maskUrl="blob:automatic" onSaved={()=>{}}/>);
+    const draft=view.container.querySelector('mask');expect(draft).not.toBeNull();expect(draft?.querySelector('image')?.getAttribute('href')).toBe('blob:automatic');expect(draft?.querySelectorAll('[data-mask-operation]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button',{name:'Undo last edit'}));expect(draft?.querySelectorAll('[data-mask-operation]')).toHaveLength(0);
+  });
+
+  it('keeps unsaved exclusions and their basis after background reprocessing',async()=>{
+    const value=report();value.purpose='exclusion_review';const createDraft=vi.fn().mockResolvedValue({id:'draft'}),appendDraft=vi.fn().mockResolvedValue({}),saveExclusions=vi.fn().mockResolvedValue({revision:1});
+    const api={createDraft,appendDraft,saveExclusions} as unknown as ReviewApi,selected={entryId:'entry',status:'available' as const,purpose:'exclusion_review' as const,seq:1,submissionId:'submission',projectId:'project',photographerId:'photographer',displayName:'Fixture',thumbnail:null,reviewState:'pending' as const,renderState:'pending' as const,hasNewProposals:false};
+    const props={api,session:{credential:null,login(){},logout(){}},selected,purpose:'exclusion_review' as const,onRefresh(){}};
+    const view=render(<ImageWorkspace {...props} report={value}/>);fireEvent.click(screen.getByRole('button',{name:'Add rectangle'}));
+    view.rerender(<ImageWorkspace {...props} report={{...value,prepared:{...value.prepared!,id:'p2'},machine:{...value.machine!,id:'run2',preparedId:'p2'}}}/>);
+    expect(screen.getByText(/Edits: 1/)).toBeTruthy();fireEvent.click(screen.getByRole('button',{name:'Save exclusion review'}));await waitFor(()=>expect(createDraft).toHaveBeenCalled());expect(createDraft.mock.calls[0][1]).toMatchObject({preparedId:'prepared',basisRunId:'run'});
+  });
+
   it('reports a bounded brush stroke instead of silently dropping later points', () => {
     vi.stubGlobal('PointerEvent',MouseEvent);
     Object.defineProperty(SVGElement.prototype,'getScreenCTM',{configurable:true,value:()=>({a:1,b:0,c:0,d:1,e:0,f:0})});

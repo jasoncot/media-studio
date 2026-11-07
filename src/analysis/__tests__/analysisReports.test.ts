@@ -3,6 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { reviewFixture } from './reviewFixtures';
 
 describe('purpose-filtered analysis projections', () => {
+  it('exposes bounded job outcomes and persisted failure reasons',async()=>{
+    const f=await reviewFixture(),job=String(f.db.connection.prepare('SELECT id FROM analysis_jobs LIMIT 1').get()!.id);
+    f.db.connection.prepare("UPDATE analysis_jobs SET reason_code='model_unavailable' WHERE id=?").run(job);
+    f.db.connection.prepare("UPDATE analysis_work_items SET state='failed',reason_code='face_failed' WHERE job_id=?").run(job);
+    expect(f.reports.job(job)).toMatchObject({reasonCode:'model_unavailable',outcomes:[{entryId:f.entryId,state:'failed',reasonCodes:['face_failed']}],nextOutcomeAfter:null});
+    expect(()=>f.reports.job(job,0,101)).toThrow('invalid_page');
+  });
+
   it('automaticFacesNeverInheritImageProfileDeclarations', async () => {
     const f = await reviewFixture();
     f.db.connection.prepare('INSERT INTO entry_claims VALUES(?,?,?)').run(f.entryId, f.original.job.id, JSON.stringify({ effectiveProfileRefs: ['model-a'], sources: [{ profileRefs: ['model-a'] }] }));

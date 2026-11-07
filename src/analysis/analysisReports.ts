@@ -69,7 +69,17 @@ export function createAnalysisReports({ db, authorizations }: { db: StudioDataba
   }
   return {
     entry,
-    job(id) { requireUuid(id, 'invalid_analysis_id'); const row = c.prepare('SELECT * FROM analysis_jobs WHERE id=?').get(id); return row ? analysisJobFromRow(row) : null; },
+    job(id,after=0,limit=100) {
+      requireUuid(id,'invalid_analysis_id');if(!Number.isSafeInteger(after)||after<0||!Number.isInteger(limit)||limit<1||limit>100)throw new StudioError(400,'invalid_page');
+      const row=c.prepare('SELECT * FROM analysis_jobs WHERE id=?').get(id);if(!row)return null;
+      const work=c.prepare("SELECT w.*,r.data_json FROM analysis_work_items w LEFT JOIN analysis_machine_runs r ON r.id=json_extract(w.checkpoint_json,'$.machineRunId') WHERE w.job_id=? AND w.ordinal>? ORDER BY w.ordinal LIMIT ?").all(id,after,limit+1);
+      const outcomes=work.slice(0,limit).map(item=>{
+        const checkpoint=JSON.parse(String(item.checkpoint_json)) as {preparedId?:string;completeness?:'proposed'|'incomplete'},machine=item.data_json?JSON.parse(String(item.data_json)) as {reasonCodes?:string[]}:null;
+        const reasons=[...(item.reason_code?[String(item.reason_code)]:[]),...(machine?.reasonCodes??[])].filter(reason=>/^[a-z_]{1,64}$/.test(reason));
+        return {entryId:String(item.entry_id),ordinal:Number(item.ordinal),state:String(item.state),prepared:!!checkpoint.preparedId,completeness:checkpoint.completeness??null,reasonCodes:[...new Set(reasons)].slice(0,16)};
+      });
+      return {...analysisJobFromRow(row),outcomes,nextOutcomeAfter:work.length>limit?outcomes.at(-1)!.ordinal:null};
+    },
     entries(filter: EntryFilter, after, limit): EntryPage {
       if (!Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new StudioError(400, 'invalid_page');
       if (Object.keys(filter).some(key => !['submissionId', 'projectId', 'photographerId', 'profileRef', 'reviewState', 'purpose'].includes(key))) throw new StudioError(400, 'invalid_entry_filter');

@@ -49,7 +49,7 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
     const reports = createAnalysisReports({ db, authorizations }), drafts = createMaskDrafts({ db, authorizations, now });
     const reviews = createRegionReview({ db, authorizations, drafts, references: core.references, analysis, now });
     const media = createDerivedRoutes({ derived, authorizations, reports }); streams = media.streams;
-    lifecycle = createAnalysisLifecycle({ db, authorizations, coordinator, runner, derived, streams, drafts, now });
+    lifecycle = createAnalysisLifecycle({ db, authorizations, coordinator, runner, derived, originals: core.originals, streams, drafts, now });
     contribution = createImportLifecycle({ ...deps, coordinator: core.coordinator, originals: core.originals, reports: core.reports, analysis: lifecycle });
     // Invalidate both pipelines before any stop or store recovery can await.
     for (const job of core.journal.listRecoverable()) if (job.activeAttemptId) core.journal.transition(job.id,job.activeAttemptId,[job.state],{state:job.state === 'cancel_requested' ? job.state : 'interrupted',activeAttemptId:null,elapsedMs:job.elapsedMs,reasonCode:'process_interrupted'});

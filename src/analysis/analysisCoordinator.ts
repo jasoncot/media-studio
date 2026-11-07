@@ -45,6 +45,7 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
   async function finishPendingCleanup(jobId: string): Promise<void> {
     if (!requireJob(jobId).cleanupPending) return;
     if (!await stop(jobId)) throw new StudioError(503, 'worker_stop_unconfirmed');
+    await deps.originals.reconcileAnalysisPins(jobId);
     try { await derived.cleanupOwner(jobId); }
     catch { throw new StudioError(507, 'derived_cleanup_pending'); }
     c.prepare('UPDATE analysis_jobs SET cleanup_pending=0 WHERE id=?').run(jobId);
@@ -114,6 +115,7 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
     const active = current?.attempt.jobId === jobId ? current : undefined; active?.controller.abort(new Error('analysis_cancelled'));
     const work = (async () => {
       await active?.done; if (!await stop(jobId)) throw new StudioError(503, 'worker_stop_unconfirmed');
+      await deps.originals.reconcileAnalysisPins(jobId);
       failedRender(jobId);
       c.prepare("UPDATE analysis_jobs SET state=CASE WHEN state='withdrawn' THEN state ELSE 'cancelled' END,active_attempt_id=NULL,cleanup_pending=1,updated_at=? WHERE id=?").run(now(), jobId);
       await derived.cleanupOwner(jobId);

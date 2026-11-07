@@ -19,7 +19,7 @@ Face proposal counts are not counts of unique individuals. Profile tags are expl
 
 ## Technical measurements
 
-The measured split contains one licensed 512×512 NASA technical fixture and one synthetic 256×128 empty image. Both were imported and authorized through real operator APIs. Both detectors used the same normalized RGB per image. The report hash is `09c3244f8a557bff27c82c3a2ca509cfe423bcd3de725d8ee0414c0d6d70e6a3`; its runtime fingerprint is `db386bdbc8f845cf2746d647478c43b98f5145482ed365c7f96fdb1031e1b492`.
+The measured split contains one licensed 512×512 NASA technical fixture and one synthetic 256×128 empty image. Both were imported and authorized through real operator APIs. Both detectors used the same normalized RGB per image. The canonical result digest (`resultSha256`, compact JSON before adding that field) is `09c3244f8a557bff27c82c3a2ca509cfe423bcd3de725d8ee0414c0d6d70e6a3`; its runtime fingerprint is `db386bdbc8f845cf2746d647478c43b98f5145482ed365c7f96fdb1031e1b492`.
 
 The following measurements are from the NASA fixture. Times include worker startup/stop. Memory is MiB (1,048,576 bytes).
 
@@ -54,3 +54,5 @@ The tested native packaging uses Linux x86-64, systemd/cgroup v2 and bubblewrap.
 Use representative authorized annotations across pose, size, occlusion, costumes/makeup, groups and image quality. Record missed regions, excess masking, crop acceptance/corrections, latency and storage before setting studio-specific targets. The evaluation tool accepts only non-identity annotations and exact current purpose generations. It runs offline with the studio's single database-writer lock and refuses workspaces that require recovery first.
 
 Reviewers must inspect the full image before marking an exclusion review complete. A consumer can use a reviewed mask only after that acknowledgement and the matching server render are current. Revocation denies access immediately, stops affected workers/streams and cleans only the ended purpose generation; independent contributions and purposes remain separate.
+
+The exact licensed/synthetic [technical measurement report](../manual-testing/data/studio-detection-technical-evaluation.json) is retained with the acceptance evidence for studio review.
