@@ -79,9 +79,16 @@ export async function* readAnalysisFrames(source: Readable, identity: AnalysisId
   if (!hello || current || !terminal) return invalid();
 }
 export async function* readAnalysisCommands(source: Readable, identity: AnalysisIdentity): AsyncIterable<AnalysisControl> {
-  let initialized = false, executed = false, count = 0;
+  let initialized = false, executed = false, evaluation = false, released = false, count = 0;
   for await (const message of frames(source, identity)) {
-    if (++count > 512 || message.type === 'data' || executed || !['init', 'batch', 'batch_end', 'execute'].includes(message.type) || !initialized && message.type !== 'init' || initialized && message.type === 'init') return invalid();
+    if (++count > 512 || message.type === 'data') return invalid();
+    if (executed) {
+      const payload = message.payload as Record<string, unknown> | null;
+      if (!evaluation || released || message.type !== 'execute' || !payload || Object.keys(payload).length !== 1 || payload.operation !== 'evaluation_release') return invalid();
+      released = true; yield message; continue;
+    }
+    if (!['init', 'batch', 'batch_end', 'execute'].includes(message.type) || !initialized && message.type !== 'init' || initialized && message.type === 'init') return invalid();
+    if (message.type === 'init') evaluation = (message.payload as Record<string,unknown>|null)?.evaluation === true;
     initialized = true; if (message.type === 'execute') executed = true; yield message;
   }
 }

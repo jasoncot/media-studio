@@ -1,0 +1,4 @@
+{
+  "astronaut": { "file": "resources/evaluation/astronaut.png", "bytes": 791555, "sha256": "88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5", "url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/astronaut.png", "materialKind": "authorized_pilot", "evidenceRef": "NASA-public-domain-technical-fixture", "representativeStudioBenchmark": false },
+  "emptyScene": { "recipe": { "width": 256, "height": 128, "channels": 3, "background": "#000000", "encoding": "png" }, "materialKind": "synthetic", "evidenceRef": "synthetic-zero-rgb", "representativeStudioBenchmark": false }
+}

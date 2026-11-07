@@ -5,7 +5,7 @@ import sharp from 'sharp';
 import { build } from 'esbuild';
 
 await build({
-  entryPoints: { main: 'src/main.ts', 'analysis-runtime': 'src/analysis/runtimeInventory.ts' },
+  entryPoints: { main: 'src/main.ts', 'analysis-runtime': 'src/analysis/runtimeInventory.ts', 'analysis-evaluation': 'src/analysis/evaluationExecution.ts' },
   outdir: 'dist', outExtension: { '.js': '.mjs' },
   bundle: true, packages: 'external', platform: 'node', format: 'esm', target: 'node24',
   loader: { '.txt': 'text' },

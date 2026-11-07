@@ -78,6 +78,8 @@ export function createLinuxAnalysisRunner({ config, journal }: { config: StudioC
   }
   async function start(run: AnalysisWorkerRun, input: AnalysisWorkerInput): Promise<AnalysisWorkerSession> {
     valid(run); const descriptor = journal.validateInput(run, input), pack = await load();
+    const evaluation = run.jobId !== null && journal.get(run.jobId)?.kind === 'evaluation';
+    if (input.kind === 'vision' && input.payload.evaluationDetector !== undefined && (!evaluation || input.payload.evaluationDetector !== 'blazeface')) throw new StudioError(403,'evaluation_only_detector');
     if (input.fingerprint !== pack.fingerprint || stopping.has(run.id)) throw new StudioError(409, 'analysis_version_mismatch');
     const python = input.kind === 'vision' || input.kind === 'probe' && input.runtime === 'python';
     const program = python ? (input.kind === 'probe' ? pack.pythonPrograms.probe : pack.pythonPrograms.vision) : input.kind === 'probe' ? pack.node.probe : pack.node.derivative;
@@ -142,7 +144,7 @@ export function createLinuxAnalysisRunner({ config, journal }: { config: StudioC
       }
       const attempt = run.attemptId ? journal.attempt(run.attemptId) : null;
       const purposes = attempt?.permits.map(permit => permit.purpose) ?? [];
-      await writeAnalysisControl(child.stdin, { ...identity(run), type: 'init', payload: { ...(input.kind === 'probe' ? {} : input.payload), kind: input.kind, fingerprint: input.fingerprint, inputPath: source ? '/input' : null, modelInput, runtimeRoot: config.analysisRuntimeDirectory, purposes, modelPaths: Object.fromEntries(Object.entries(pack.python.models).map(([role, asset]) => [role, asset?.path])), modelSpecs: pack.python.models } });
+      await writeAnalysisControl(child.stdin, { ...identity(run), type: 'init', payload: { ...(input.kind === 'probe' ? {} : input.payload), evaluation, kind: input.kind, fingerprint: input.fingerprint, inputPath: source ? '/input' : null, modelInput, runtimeRoot: config.analysisRuntimeDirectory, purposes, modelPaths: Object.fromEntries(Object.entries(pack.python.models).map(([role, asset]) => [role, asset?.path])), modelSpecs: pack.python.models } });
       return {
         clientPid: child.pid!, exited,
         messages: (async function* () { yield hello.value; for (;;) { const next = await iterator.next(); if (next.done) return; yield next.value; } })(),

@@ -8,6 +8,12 @@ const identity: AnalysisIdentity = { protocol: 2, domain: 'analysis', studioId: 
 const control = (type: AnalysisControl['type'], payload: unknown = {}): Buffer => encodeAnalysisControl({ ...identity, type, payload });
 async function collect(source: Readable): Promise<unknown[]> { const result = []; for await (const frame of readAnalysisFrames(source, identity)) result.push(frame); return result; }
 describe('bounded cross-language analysis framing', () => {
+  it('permitsOneEvaluationReleaseAndRejectsOrdinaryOrRepeatedRelease',async()=>{
+    const read=async(wire:Buffer):Promise<AnalysisControl[]>=>{const messages=[];for await(const message of readAnalysisCommands(Readable.from([wire]),identity))messages.push(message);return messages;};
+    const release=control('execute',{operation:'evaluation_release'}),evaluation=control('init',{evaluation:true}),execute=control('execute',{operation:'vision'});
+    expect(await read(Buffer.concat([evaluation,execute,release]))).toHaveLength(3);
+    for(const wire of [Buffer.concat([control('init'),execute,release]),Buffer.concat([evaluation,execute,release,release]),Buffer.concat([evaluation,execute,control('execute',{operation:'vision'})])])await expect(read(wire)).rejects.toThrow('analysis_protocol_error');
+  });
   it('rejectsProducerPrefetchAndWrongCommandOrder', async () => {
     await expect(collect(Readable.from([Buffer.alloc(131_073)]))).rejects.toThrow('analysis_protocol_error');
     for (const wire of [control('execute'), Buffer.concat([control('init'), control('init')]), Buffer.concat([control('init'), control('execute'), control('execute')])]) {

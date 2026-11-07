@@ -30,6 +30,7 @@ async function main(): Promise<void> {
   const batches: unknown[] = [];
   let ended: Record<string, unknown> | null = null;
   for await (const message of runtime.commands) {
+    if (executed && init.evaluation === true && message.type === 'execute' && object(message.payload).operation === 'evaluation_release') break;
     if (message.type === 'init') { init = object(message.payload); continue; }
     if (message.type === 'batch') {
       if (ended) throw new Error('invalid_derivative_request');
@@ -99,6 +100,7 @@ async function main(): Promise<void> {
       const reasonCode = error instanceof Error && ['mask_edit_too_complex', 'invalid_mask_pixels', 'invalid_mask_grid', 'derivative_output_limit', 'invalid_derivative_request'].includes(error.message) ? error.message : 'image_decode_failed';
       await runtime.send('failure', { reasonCode });
     }
+    if (init.evaluation === true) continue;
     break;
   }
   process.stdin.destroy();

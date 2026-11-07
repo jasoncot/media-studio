@@ -13,8 +13,10 @@ import { createAnalysisWorkers } from '../analysisWorkers';
 import { openDerivedStore } from '../../derived/derivedStore';
 import type { Purpose } from '../../../shared/analysisDtos';
 import type { AnalysisRunner, AnalysisWorkerExit } from '../analysisTypes';
+import { compareBlazeFace } from '../evaluationFaces';
+import { createMeasuredEvaluationRunner } from '../evaluationRunner';
 
-async function fixture(bytes: Buffer, width: number, height: number, purposes: Purpose[], positive = false) {
+async function fixture(bytes: Buffer, width: number, height: number, purposes: Purpose[], positive = false, evaluation = false) {
   const f = await storeFixture(), original = f.job(bytes);
   await f.store.reserve(original.job.id, bytes.length);
   const candidate = await f.store.stage(original.job.id, original.attempt.id, original.entry, (async function* () { yield await Promise.resolve(bytes); })(), new AbortController().signal);
@@ -25,18 +27,27 @@ async function fixture(bytes: Buffer, width: number, height: number, purposes: P
   authorizations.grant({ submissionId: original.job.submissionId, entryIds: null, purposes, evidenceRef: positive ? 'NASA-public-domain-technical-fixture' : 'synthetic-zero-rgb', materialKind: positive ? 'authorized_pilot' : 'synthetic', expiresAt: null }, randomUUID());
   const journal = createAnalysisJournal({ db: f.db, authorizations, now: f.now }), native = createLinuxAnalysisRunner({ config: f.config, journal, now: f.now });
   const exits: AnalysisWorkerExit[] = [];
-  const runner: AnalysisRunner = { ...native, async start(run, input) { const session = await native.start(run, input); return { ...session, async stop() { const result = await session.stop(); if (result.confirmedStopped) exits.push(await session.exited); return result; } }; } };
+  const tracked: AnalysisRunner = { ...native, async start(run, input) { const session = await native.start(run, input); return { ...session, async stop() { const result = await session.stop(); if (result.confirmedStopped) exits.push(await session.exited); return result; } }; } };
+  const measured=createMeasuredEvaluationRunner(tracked,journal),runner=evaluation?measured.runner:tracked;
   const capabilities = await runner.capabilities(); expect(Object.values(capabilities.stages).every(stage => stage.available)).toBe(true);
   const derived = await openDerivedStore({ db: f.db, config: f.config, authorizations, now: f.now }); registerCleanup(() => derived.close());
   const derivatives = createDerivativeWorkers({ runner, journal, originals: f.store, derived, authorizations });
   const workers = createAnalysisWorkers({ derivatives, runner, journal, derived, authorizations });
-  journal.start({ submissionId: original.job.submissionId, entryIds: null, purposes, mode: 'automatic' }, capabilities.fingerprint, randomUUID());
+  const admitted=journal.start({ submissionId: original.job.submissionId, entryIds: null, purposes, mode: 'automatic' }, capabilities.fingerprint, randomUUID());
+  if(evaluation)f.db.connection.prepare("UPDATE analysis_jobs SET kind='evaluation' WHERE id=?").run(admitted.id);
   const attempt = journal.claimNext()!, owner = { jobId: attempt.jobId, attemptId: attempt.id, entryId: attempt.entryId };
   await derived.reserve(owner, 67_108_864);
-  const prepared = await f.store.withRetainedInput(attempt.entryId, { kind: 'analysis', id: attempt.id }, source => workers.prepare(attempt, source, new AbortController().signal));
-  return { ...f, attempt, owner, prepared, workers, derived, journal, exits };
+  const prepared = await f.store.withRetainedInput(attempt.entryId, { kind: 'analysis', id: attempt.id }, source => workers.prepare(attempt, source, new AbortController().signal)).catch((error:unknown) => { throw new Error('fixture_preparation_failed:'+JSON.stringify(measured.stages),{cause:error}); });
+  return { ...f, attempt, owner, prepared, workers, derived, journal, exits, runner, authorizations, resources:measured.stages };
 }
 describe('actual pinned CPU inference', () => {
+  it('comparesPinnedBlazeFaceOnTheSameLicensedInputUnderContainment',async()=>{
+    const bytes=await readFile(fileURLToPath(new URL('../../../resources/evaluation/astronaut.png',import.meta.url))),f=await fixture(bytes,512,512,['crop_review'],true,true);
+    const baseline=await f.workers.infer(f.attempt,f.prepared.prepared,f.prepared.rgbArtifactId,new AbortController().signal);
+    const comparator=await compareBlazeFace(f,f.attempt,f.prepared.prepared,f.prepared.rgbArtifactId,new AbortController().signal);
+    expect(baseline.faceRegions.length).toBeGreaterThan(0);expect(comparator.faceRegions.length).toBeGreaterThan(0);expect(comparator).toMatchObject({completeness:'proposed',personRegions:[],maskWorkArtifactId:null,reasonCodes:[]});expect(f.journal.workers().every(run=>run.state==='stopped')).toBe(true);
+    expect(f.resources).toHaveLength(3);for(const stage of f.resources){expect(stage.kernelMemoryPeakBytes).toBeGreaterThan(0);expect(stage.processTreeRssSamplePeakBytes).toBeGreaterThan(0);expect(stage.confirmedStopped).toBe(true);}
+  });
   it('cropOnlyNeverLoadsPersonModels', async () => {
     const bytes = await sharp({ create: { width: 257, height: 129, channels: 3, background: '#000000' } }).png().toBuffer();
     const f = await fixture(bytes, 257, 129, ['crop_review']);

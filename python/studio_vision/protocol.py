@@ -64,11 +64,21 @@ def read_frames(source, expected):
             yield validate(value, expected)
 
 def commands(source, identity):
-    initialized, executed, count = False, False, 0
+    initialized, executed, evaluation, released, count = False, False, False, False, 0
     for value in read_frames(source, identity):
         count += 1
-        if not isinstance(value, dict) or executed or count > 512 or value["type"] not in ("init", "batch", "batch_end", "execute") or (not initialized and value["type"] != "init") or (initialized and value["type"] == "init"):
+        if not isinstance(value, dict) or count > 512:
             raise ProtocolError("analysis_protocol_error")
+        if executed:
+            if not evaluation or released or value["type"] != "execute" or value["payload"] != {"operation": "evaluation_release"}:
+                raise ProtocolError("analysis_protocol_error")
+            released = True
+            yield value
+            continue
+        if value["type"] not in ("init", "batch", "batch_end", "execute") or (not initialized and value["type"] != "init") or (initialized and value["type"] == "init"):
+            raise ProtocolError("analysis_protocol_error")
+        if value["type"] == "init":
+            evaluation = isinstance(value["payload"], dict) and value["payload"].get("evaluation") is True
         initialized = True
         executed = value["type"] == "execute"
         yield value

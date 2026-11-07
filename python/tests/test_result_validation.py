@@ -11,6 +11,10 @@ from studio_vision.mask_policy import automatic_mask
 from studio_vision.worker import allowed_roles, validate_stage_result
 
 class ResultTests(unittest.TestCase):
+    def test_evaluation_comparator_has_face_only_roles(self):
+        self.assertEqual(allowed_roles(["exclusion_review"], "blazeface"), ["blazeface"])
+        with self.assertRaises(ValueError):
+            allowed_roles(["crop_review"], "unknown")
     def test_shared_node_mask_vectors(self):
         vectors = json.loads(pathlib.Path(__file__).with_name("mask-golden.json").read_text())
         for vector in vectors:

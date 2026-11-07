@@ -6,11 +6,21 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from studio_vision.protocol import ProtocolError, encode_control, encode_data, read_frames
+from studio_vision.protocol import ProtocolError, encode_control, encode_data, read_frames, commands
 
 IDENTITY = {"protocol": 2, "domain": "analysis", "studioId": "10000000-0000-4000-8000-000000000001", "jobId": None, "attemptId": None, "entryId": None, "runId": "20000000-0000-4000-8000-000000000002"}
 
 class ProtocolTests(unittest.TestCase):
+    def test_only_evaluation_can_release_once_after_execution(self):
+        def control(kind, payload):
+            return encode_control({**IDENTITY, "type": kind, "payload": payload})
+        init = control("init", {"evaluation": True})
+        execute = control("execute", {"operation": "vision"})
+        release = control("execute", {"operation": "evaluation_release"})
+        self.assertEqual(len(list(commands(io.BytesIO(init + execute + release), IDENTITY))), 3)
+        for wire in (control("init", {}) + execute + release, init + execute + release + release):
+            with self.assertRaises(ProtocolError):
+                list(commands(io.BytesIO(wire), IDENTITY))
     def test_missing_owner_keys_cannot_become_a_probe(self):
         value = {**IDENTITY, "type": "hello", "payload": {}}
         del value["entryId"]
