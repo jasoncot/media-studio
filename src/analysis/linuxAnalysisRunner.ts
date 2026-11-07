@@ -25,6 +25,7 @@ function object(value: unknown): Record<string, unknown> {
 function identity(run: AnalysisWorkerRun): AnalysisIdentity { return { protocol: 2, domain: 'analysis', studioId: run.studioId, jobId: run.jobId, attemptId: run.attemptId, entryId: run.entryId, runId: run.id }; }
 export function createLinuxAnalysisRunner({ config, journal }: { config: StudioConfig; journal: AnalysisJournal; now: () => number }): AnalysisRunner {
   let packagePromise: Promise<Package> | undefined, cached: AnalysisCapabilities | undefined;
+  let probing: Promise<AnalysisCapabilities> | undefined;
   const stopping = new Map<string, Promise<AnalysisWorkerExit>>();
   async function load(): Promise<Package> {
     if (packagePromise) return packagePromise;
@@ -168,26 +169,30 @@ export function createLinuxAnalysisRunner({ config, journal }: { config: StudioC
     },
     async capabilities() {
       if (cached) return cached;
-      const no = (reasonCode: string): Capability => ({ available: false, reasonCode });
-      let fingerprint = '0'.repeat(64);
-      try {
-        const pack = await load(); fingerprint = pack.fingerprint;
-        for (const runtime of ['node', ...(pack.pythonPrograms.probe ? ['python'] : [])] as Array<'node' | 'python'>) {
-          const run = journal.prepareWorker(null, 'probe');
-          const session = await start(run, { kind: 'probe', runtime, fingerprint, remainingMs: 10_000, probeInput: 'none' });
-          try {
-            await session.send({ ...identity(run), type: 'execute', payload: { operation: 'inspect', forbiddenPath: join(config.dataDirectory, 'db/studio.sqlite') } });
-            let verified = false;
-            await deadline((async () => { for await (const frame of session.messages) if (frame.type === 'result') { const proof = object(frame.payload); verified = ['rootReadOnly', 'runtimeReadOnly', 'privateFilesDenied', 'environmentClean', 'tmpBounded', 'onlyPrivateTmpWritable', 'gpuDenied', 'networkDenied'].every(key => proof[key] === true); } })(), 10_000);
-            if (!verified) throw new Error('analysis_probe_failed');
-          } finally { await session.stop(); }
-          if (!(await session.stop()).confirmedStopped) throw new Error('worker_stop_unconfirmed');
-        }
-        const node = pack.node.derivative ? { available: true, reasonCode: null } : no('derivative_bundle_missing');
-        const stage = (role: 'yunet' | 'person' | 'segment'): Capability => !pack.pythonPrograms.vision ? no('vision_worker_missing') : pack.python.availability[role];
-        cached = { fingerprint, stages: { prepare: node, render: node, face: stage('yunet'), person: stage('person'), segment: stage('segment') } };
-        return cached;
-      } catch { return { fingerprint, stages: { prepare: no('analysis_isolation_unavailable'), render: no('analysis_isolation_unavailable'), face: no('analysis_isolation_unavailable'), person: no('analysis_isolation_unavailable'), segment: no('analysis_isolation_unavailable') } }; }
+      if (probing) return probing;
+      probing = (async (): Promise<AnalysisCapabilities> => {
+        const no = (reasonCode: string): Capability => ({ available: false, reasonCode });
+        let fingerprint = '0'.repeat(64);
+        try {
+          const pack = await load(); fingerprint = pack.fingerprint;
+          for (const runtime of ['node', ...(pack.pythonPrograms.probe ? ['python'] : [])] as Array<'node' | 'python'>) {
+            const run = journal.prepareWorker(null, 'probe');
+            const session = await start(run, { kind: 'probe', runtime, fingerprint, remainingMs: 10_000, probeInput: 'none' });
+            try {
+              await session.send({ ...identity(run), type: 'execute', payload: { operation: 'inspect', forbiddenPath: join(config.dataDirectory, 'db/studio.sqlite') } });
+              let verified = false;
+              await deadline((async () => { for await (const frame of session.messages) if (frame.type === 'result') { const proof = object(frame.payload); verified = ['rootReadOnly', 'runtimeReadOnly', 'privateFilesDenied', 'environmentClean', 'tmpBounded', 'onlyPrivateTmpWritable', 'gpuDenied', 'networkDenied'].every(key => proof[key] === true); } })(), 10_000);
+              if (!verified) throw new Error('analysis_probe_failed');
+            } finally { await session.stop(); }
+            if (!(await session.stop()).confirmedStopped) throw new Error('worker_stop_unconfirmed');
+          }
+          const node = pack.node.derivative ? { available: true, reasonCode: null } : no('derivative_bundle_missing');
+          const stage = (role: 'yunet' | 'person' | 'segment'): Capability => !pack.pythonPrograms.vision ? no('vision_worker_missing') : pack.python.availability[role];
+          cached = { fingerprint, stages: { prepare: node, render: node, face: stage('yunet'), person: stage('person'), segment: stage('segment') } };
+          return cached;
+        } catch { return { fingerprint, stages: { prepare: no('analysis_isolation_unavailable'), render: no('analysis_isolation_unavailable'), face: no('analysis_isolation_unavailable'), person: no('analysis_isolation_unavailable'), segment: no('analysis_isolation_unavailable') } }; }
+      })();
+      try { return await probing; } finally { probing = undefined; }
     },
   };
 }

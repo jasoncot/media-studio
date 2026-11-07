@@ -5,6 +5,19 @@ import { report } from './fixtures';
 import type { ReviewApi } from '../types';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe('exclusion draft saving', () => {
+  it('reports a bounded brush stroke instead of silently dropping later points', () => {
+    vi.stubGlobal('PointerEvent',MouseEvent);
+    Object.defineProperty(SVGElement.prototype,'getScreenCTM',{configurable:true,value:()=>({a:1,b:0,c:0,d:1,e:0,f:0})});
+    Object.defineProperty(SVGElement.prototype,'setPointerCapture',{configurable:true,value:()=>{}});
+    const value=report();value.purpose='exclusion_review';
+    render(<ExclusionEditor api={{} as ReviewApi} entryId="entry" report={value} onSaved={()=>{}} />);
+    fireEvent.change(screen.getByLabelText('Tool'),{target:{value:'brush'}});
+    const surface=screen.getByRole('application');fireEvent.pointerDown(surface,{clientX:1,clientY:1});
+    for(let index=0;index<130;index++)fireEvent.pointerMove(surface,{clientX:2+index,clientY:2});
+    fireEvent.pointerUp(surface);
+    expect(screen.getByRole('status').textContent).toContain('128-point limit');
+  });
+
   it('draws rectangles, polygons and round brushes in upright coordinates and undoes the last operation', async () => {
     vi.stubGlobal('PointerEvent',MouseEvent);
     Object.defineProperty(SVGElement.prototype,'getScreenCTM',{configurable:true,value:() => ({a:2,b:0,c:0,d:2,e:0,f:0})});

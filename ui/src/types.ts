@@ -1,6 +1,9 @@
 import type { AnalysisJob, AnalysisRequest, CropReviewInput, DerivedReferenceDTO, EntryAnalysisReport, EntryFilter, EntryPage, ExclusionReviewInput, MaskDraftInput, MaskOperation, Purpose, ReviewReceipt } from '../../shared/analysisDtos';
 import type { GrantReceipt, PilotGrantInput } from '../../shared/analysisDtos';
 import type { RevocationInput, InvalidationReceipt } from '../../shared/analysisDtos';
+import type { Rect } from '../../shared/geometryTypes';
+
+export interface CropWorkspaceSelection { box: Rect; updateBox: (box: Rect) => void }
 
 export interface ReviewApi {
   grant(input: PilotGrantInput, signal?: AbortSignal): Promise<GrantReceipt>;

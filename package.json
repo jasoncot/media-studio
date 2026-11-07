@@ -13,6 +13,8 @@
     "build": "node scripts/build.mjs && vite build",
     "test:ui": "vitest run --config vitest.ui.config.ts",
     "typecheck:ui": "tsc -p tsconfig.ui.json --noEmit",
+    "test:browser": "playwright test --config playwright.config.ts",
+    "typecheck:browser": "tsc -p tsconfig.browser.json --noEmit",
     "start": "node dist/main.mjs",
     "test:worker": "vitest run --config vitest.worker.config.ts",
     "test:analysis:worker": "vitest run --config vitest.analysis-worker.config.ts",
@@ -23,6 +25,7 @@
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",
+    "@playwright/test": "1.64.1",
     "@testing-library/react": "16.3.2",
     "@types/node": "24.19.2",
     "@types/react": "18.3.28",

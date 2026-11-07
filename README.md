@@ -1,8 +1,8 @@
-# Studio media intake
+# Studio media intake and private review
 
 A separate operator service for registering projects, photographer credits, and studio submissions, then receiving their bytes through resumable uploads. Each deployment owns one studio UUID and its own SQLite data directory. It does not read Chat Bridge captures or the profile catalog.
 
-This implements milestones 1–3 of the [studio media roadmap](../docs/superpowers/plans/2026-10-30-studio-media-roadmap.md). Registration starts at `awaiting_upload`. A completed transfer reaches `bytes_verified` after stored length and SHA-256 checks; this says nothing about ZIP contents, image safety, or permissions. A separate import validates ZIP contents and retains supported originals with explicit reports and review metadata. This service remains an internal loopback pilot; general studio intake requires the roadmap's operational acceptance.
+This implements milestones 1–3 and the technical detection/review workflow of milestone 4 of the [studio media roadmap](../docs/superpowers/plans/2026-10-30-studio-media-roadmap.md). Registration starts at `awaiting_upload`. A completed transfer reaches `bytes_verified` after stored length and SHA-256 checks; this says nothing about ZIP contents, image safety, or permissions. A separate import validates ZIP contents and retains supported originals with explicit reports and review metadata. Analysis runs only with separate purpose grants. This service remains an internal loopback pilot; representative studio quality and operating acceptance remain pending.
 
 ## Requirements and setup
 
@@ -165,22 +165,53 @@ Runtime pins: yauzl 3.4.0 (MIT), csv-parse 7.0.3 (MIT), Sharp 0.35.5 (Apache-2.0
 
 Local entries and standard 32/64-bit data descriptors must account for the complete span from byte zero to the directory; central records must account for its exact count/span through ZIP/ZIP64 end records. Self-extracting prefixes, unexplained padding and unrecognized records/gaps are rejected. Recovery preserves durable execution checkpoints when workers were already confirmed stopped. First stop confirmation commits elapsed accounting atomically; potentially surviving workers conservatively consume time up to their enforced remaining budget. Repeated stop confirmation cannot consume later downtime.
 
-## Analysis runtime work in progress
+## Analysis runtime
 
 Milestone 4 uses a dedicated CPython 3.12.16 CPU environment with MediaPipe 0.10.35, opencv-contrib-python 4.12.0.88 and NumPy 2.2.6. Model URLs, sizes and SHA-256 values are in `runtime/models.lock.json`. Runtime inventory verifies installed files, native shared libraries, symlink targets and model roles. Processing never downloads assets at startup.
 
 Explicit provisioning uses `npm run runtime:analysis:provision -- --directory /absolute/private/runtime`; verification after building uses `npm run runtime:analysis:verify -- --directory /absolute/private/runtime`. Initial maintainer setup may use `--resolve-lock` to generate a complete transitive wheel hash lock with the exact Python before installation; copy the resulting `requirements.lock` to `runtime/requirements.lock` before completing the runtime task. Subsequent installations use that committed lock. A ready runtime is immutable; incomplete setup has no published manifest and cannot enable model processing.
 
-Building Python requires a C toolchain and development headers for zlib, OpenSSL, libffi, bzip2 and xz. Provisioning reports missing headers and does not install system packages. An explicitly selected `--private-build-deps` fallback uses the thirteen hash-pinned Ubuntu 26.04 dev/runtime archives in `runtime/build-deps.lock.json` inside the private runtime, including the OpenCV loader libraries; it is specific to that packaging host. The native prefix must be mounted at its configured absolute path, with the manifest's verified `nativeLibraryPaths` as its loader search path. The private-build prefix must use letters, numbers, `/`, `.`, `_` and `-`. `--log` retains setup diagnostics privately and prints short stage progress. The dedicated runtime, nineteen application wheels and four model artifacts have been provisioned and checksum-verified. Actual contained inference, representative quality and resource measurements remain pending. The default host Python 3.14 is not a substitute. Metadata and import service work remains available while analysis capabilities are unavailable.
+Building Python requires a C toolchain and development headers for zlib, OpenSSL, libffi, bzip2 and xz. Provisioning reports missing headers and does not install system packages. An explicitly selected `--private-build-deps` fallback uses the thirteen hash-pinned Ubuntu 26.04 dev/runtime archives in `runtime/build-deps.lock.json` inside the private runtime, including the OpenCV loader libraries; it is specific to that packaging host. The native prefix must be mounted at its configured absolute path, with the manifest's verified `nativeLibraryPaths` as its loader search path. The private-build prefix must use letters, numbers, `/`, `.`, `_` and `-`. `--log` retains setup diagnostics privately and prints short stage progress. Actual contained inference and fixture resource measurements passed; representative studio quality remains pending. The default host Python 3.14 is not a substitute. See the [packaging inventory and setup](runtime/README.md), [evaluation addendum](../docs/proposals/2026-11-06-studio-detection-evaluation-addendum.md) and [acceptance record](../docs/manual-testing/2026-11-01-studio-detection-review.md).
+
+After provisioning, run `npm run build`, `npm run runtime:analysis:stage`, then `npm run runtime:analysis:verify`. The stager adds an immutable worker source version to the inventory. Keep the configured absolute runtime prefix, Node binary, dependency directory and built worker bundles together. Processing checks hashes, native versions and actual Linux controls; it has no download or unconfined fallback. `GET /api/v1/analysis/capacity` reports separate prepare/face/person/segment/render capabilities. Startup and simultaneous admissions share one containment probe. A missing runtime leaves metadata/intake available and explicitly denies unavailable analysis stages.
+
+Before changing the shared launcher, Node/dependency lock or runtime, finish or cancel interrupted imports and analysis jobs, or retain their exact recorded runtime for resumption. An old job with a different fingerprint remains `analysis_version_mismatch` (or the import equivalent). Never rewrite its fingerprint or reset its retry/budget checkpoints. New explicit work records the new fingerprint. Host library drift also fails inventory verification; the narrowly scoped private PCRE migration is documented in the packaging inventory.
+
+## Private visual review
+
+Open `/review/` on the service's numeric loopback address and enter the studio operator Bearer credential. The public shell has no image or operator data. The credential lives in React memory; API and media requests send it in headers, images use authenticated Blob URLs, and logout/selection changes revoke those URLs. Reload requires login. Scripts, styles and fonts are local, with a restrictive CSP; credentials never belong in URLs, cookies or browser storage. Supplied cross-origin requests and unexpected Host/port values are rejected. This is one trusted operator role, not a photographer-facing account system.
+
+Authorize contributed entry IDs explicitly using `POST /api/v1/analysis/grants` with submission, entries, purposes, evidence reference, material kind and optional expiry. Import declarations do not grant analysis. Review filters span eligible contributions in this studio, including separate photographer credits for shared source bytes.
+
+| Granted purpose | Available processing and review |
+| --- | --- |
+| `crop_review` | Normalization, face geometry, manual crop correction, accepted crop previews and explicit per-crop registered profile references |
+| `exclusion_review` | Normalization, face/person geometry, segmentation, exclusion/restoration edits and masks; no crop labels/library |
+| Both | Shared computation with independently authorized media references and review branches |
+| Neither | Minimal status/audit metadata; no image previews or sensitive review payloads |
+
+Start `POST /api/v1/submissions/:id/analysis` with `entryIds`, `purposes` and `mode` (`automatic` or `manual`). The UI starts the selected image/purpose. Crop correction supports dragging on the upright preview at 100/150/200% zoom, scrolling and keyboard/numeric fields. Mask tools offer rectangles, polygons, round brushes, restore and undo, plus numeric rectangles. A stroke/polygon has at most128 points; start another when its visible limit message appears. Every proposed crop starts excluded/unassigned; labels are assigned explicitly and are never inferred from a face or inherited from the image's declarations. Saved edits retain their original basis after reprocessing. Adopting newer proposals is a separate explicit action.
+
+Review saves are append-only expected-revision operations with UUID keys. A stale save preserves local edits and reports a conflict; **Discard local edits** reloads the latest saved revision. Brush chunks retry the same key after a lost response. **Saved review** and **ready render** are separate states: a full queue or render failure does not discard geometry. Use **Render saved review** after capacity is available. An exclusion review marked reviewed also requires full-image acknowledgement, and its effective mask is ready only after the matching PNG publishes. Incomplete models/zero detections remain manually editable; automatic results are proposals requiring review.
+
+Revocation/expiry immediately denies the affected purpose before asynchronous cleanup. A new grant gets a new generation and cannot revive old URLs or review keys. Other active purposes and shared-byte photographer contributions retain their own uses. `POST /api/v1/submissions/:id/media-withdrawals` ends the contribution's access, stops streams/workers and removes its files when no other live use remains. Cleanup failure keeps quota charges and a retryable durable intent. Retained originals remain until explicit withdrawal; acknowledgement retires the source ZIP separately and does not prevent analysis or later manual render. No original download, biometric grouping, scene comparison or artwork/export is implemented here.
+
+Analysis and renders share one active lane plus four queued jobs; import has its own lane. Automatic processing has120 seconds per image across stages/retries/continuations, with at most two automatic transient retries per entry/fingerprint, and one hour per batch excluding queue/offline time. Explicit continuation selects unfinished eligible entries into a new batch and preserves image/retry checkpoints. Manual rendering has separate bounded stages. Workers use2 GiB RAM, no swap, one CPU,32 tasks and64 MiB tmpfs with no network, GPU, database or credential access. Normalization is bounded to1280-edge RGB,1600-edge previews,320-edge thumbnails and512-edge crops, without upscaling. Derived storage defaults to20 GiB with64 MiB per-image staging reservations and shared-disk free-space headroom. See the design for exact output/region/raster limits.
 
 ## Verification and remaining milestones
 
 ```sh
 npm test
+npm run test:ui
 npm run typecheck
+npm run typecheck:ui
+npm run typecheck:browser
 npm run lint
 npm run build
 npm run test:worker
+npm run test:analysis:worker
+npm run test:browser
+node scripts/check-analysis.mjs
 node scripts/check-import.mjs
 node scripts/check-intake.mjs
 ```
@@ -189,4 +220,6 @@ Tests use isolated temporary directories and loopback ports, including child-pro
 
 The explicit acceptance command streams a synthetic **1,000,000,000-byte ZIP**, kills a process mid-chunk, resumes after restart, checks the declared SHA-256, verifies retained quotas/no downloads, and cancels the archive. It needs space for that temporary archive plus the 1 GiB headroom; it cleans up its own workspace and children. Reported time and Linux `/proc` peak RSS are local observations, not delivery guarantees. The transport dependency is pinned `@tus/server` 2.4.6 (MIT).
 
-The [intake acceptance record](../docs/manual-testing/2026-10-30-studio-media-intake.md) and [foundation record](../docs/manual-testing/2026-10-30-studio-media-foundation.md) distinguish performed checks from pending work. Participant-purpose grants, user roles, browser intake, face/person detection, background comparisons, mosaic output, scheduled original expiry, and backup/restore operation remain later milestones. Import and metadata declarations are implemented; see the [import acceptance record](../docs/manual-testing/2026-10-31-studio-media-import.md). The optional collection-grouping branch remains a documented architectural boundary with no model or implementation here. General studio intake remains pending the roadmap's operating acceptance.
+For browser tests install the pinned Playwright Chromium with `npx playwright install chromium` during explicit setup; never at service startup. Tests use the licensed NASA fixture and synthetic images, isolated operator imports/grants and disposable deployments. Automatic traces/video are disabled to avoid retaining credentials or private media. The accepted fixture screenshot is explicit. The process harness parks the unchanged built API with an external preload at derivative staging, physical promotion, final references and review/render handoff, then kills/restarts it. It also checks a full queue, a real vision-worker failure, ZIP retirement and zero final charges/files/live units.
+
+The [intake acceptance record](../docs/manual-testing/2026-10-30-studio-media-intake.md), [import record](../docs/manual-testing/2026-10-31-studio-media-import.md) and [detection record](../docs/manual-testing/2026-11-01-studio-detection-review.md) distinguish actual evidence from pending work. Representative studio evaluation, participant-purpose operating processes, user roles, browser intake, background comparisons, mosaic output, scheduled original expiry and backup/restore acceptance remain pending. The optional collection-grouping branch remains a documented architectural boundary with no matching implementation. General studio intake remains gated by the roadmap's operating acceptance.

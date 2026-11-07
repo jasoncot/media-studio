@@ -11,6 +11,21 @@ import { createLinuxAnalysisRunner } from '../linuxAnalysisRunner';
 import { readAnalysisRuntime } from '../runtimeInventory';
 
 describe('actual analysis namespaces', () => {
+  it('concurrentAdmissionSharesContainmentProbe', async () => {
+    const f = await workspaceFixture();
+    f.config.workerRuntimeDirectory = fileURLToPath(new URL('../../../dist/workers', import.meta.url));
+    f.config.analysisRuntimeDirectory = fileURLToPath(new URL('../../../.analysis-runtime', import.meta.url));
+    const authorizations = createPilotAuthorizations({ db: f.db, now: Date.now });
+    const journal = createAnalysisJournal({ db: f.db, authorizations, now: Date.now });
+    const runner = createLinuxAnalysisRunner({ config: f.config, journal, now: Date.now });
+    registerCleanup(async () => { await runner.recover(journal.workers()); });
+    const results = await Promise.all([runner.capabilities(), runner.capabilities(), runner.capabilities()]);
+    expect(results.every(result => result.stages.prepare.available && result.stages.face.available)).toBe(true);
+    expect(new Set(results.map(result => result.fingerprint)).size).toBe(1);
+    expect(journal.workers()).toHaveLength(2);
+    expect(journal.workers().every(worker => worker.state === 'stopped')).toBe(true);
+  });
+
   it.each(['node', 'python'] as const)('analysisNamespaceHasNoHostSecrets using %s', async runtime => {
     const f = await workspaceFixture();
     expect((await readFile(join(f.directory, 'db/studio.sqlite'))).length).toBeGreaterThan(0);
