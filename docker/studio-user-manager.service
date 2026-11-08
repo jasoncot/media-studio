@@ -1,0 +1,12 @@
+[Unit]
+Description=Start the studio user's persistent systemd manager
+After=systemd-logind.service
+Wants=systemd-logind.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl start user@10001.service
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

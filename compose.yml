@@ -1,0 +1,48 @@
+services:
+  studio-media:
+    image: studio-media:local
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: Dockerfile
+      platforms: [linux/amd64]
+    env_file: ["${STUDIO_MEDIA_ENV_FILE:-.env}"]
+    environment:
+      STUDIO_MEDIA_CONTAINER_MODE: "1"
+      STUDIO_MEDIA_BIND_HOST: 0.0.0.0
+      STUDIO_MEDIA_PORT: "8792"
+      STUDIO_MEDIA_DATA_DIRECTORY: /var/lib/studio-media
+      STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY: /opt/studio-analysis-runtime
+      STUDIO_MEDIA_WORKER_RUNTIME_DIRECTORY: /app/dist/workers
+      STUDIO_MEDIA_REVIEW_UI_DIRECTORY: /app/dist/ui
+    ports:
+      - "127.0.0.1:${STUDIO_MEDIA_HOST_PORT:-8792}:8792"
+    volumes:
+      - studio-data:/var/lib/studio-media
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    cgroup: host
+    privileged: true
+    read_only: true
+    tmpfs:
+      - /run:size=64m,mode=755
+      - /run/lock:size=16m,mode=755
+      - /tmp:size=64m,mode=1777
+      - /var/tmp:size=16m,mode=1777
+      - /var/log:size=64m,mode=755
+      - /var/lib/systemd:size=16m,mode=755
+    mem_limit: 8g
+    cpus: 4.0
+    pids_limit: 256
+    stop_grace_period: 30s
+    restart: unless-stopped
+    networks: [studio-bridge]
+    healthcheck:
+      test: ["CMD", "/opt/node/bin/node", "-e", "fetch('http://127.0.0.1:8792/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+networks:
+  studio-bridge:
+volumes:
+  studio-data:

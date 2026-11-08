@@ -1,0 +1,29 @@
+[Unit]
+Description=Private Studio Media service
+After=studio-user-manager.service
+Requires=studio-user-manager.service
+
+[Service]
+Type=simple
+User=studio
+Group=studio
+WorkingDirectory=/app
+Environment=HOME=/home/studio
+Environment=XDG_RUNTIME_DIR=/run/user/10001
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/10001/bus
+EnvironmentFile=/run/studio-media.env
+ExecStart=/opt/node/bin/node /app/dist/main.mjs
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/studio-media /run/user/10001
+PrivateTmp=yes
+UMask=0077
+MemoryMax=6G
+TasksMax=128
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
