@@ -23,6 +23,39 @@ try {
   if (info.Os !== 'linux' || info.Architecture !== 'amd64') throw new Error('image_architecture_invalid');
   const node = run('docker', ['run', '--rm', '--network', 'none', '--entrypoint', '/opt/node/bin/node', image, '--version']);
   if (node !== 'v24.18.0') throw new Error('node_version_invalid');
+  const contentAudit = run('docker', ['run', '--rm', '--network', 'none', '--entrypoint', '/opt/node/bin/node', image, '-e', `
+const fs = require('node:fs');
+const path = require('node:path');
+const forbiddenPaths = [
+  '/app/.env', '/app/.analysis-runtime', '/app/.analysis-build', '/app/.analysis-wheelhouse',
+  '/app/coverage', '/app/test-results', '/app/playwright-report',
+  '/opt/studio-analysis-runtime/.build', '/opt/studio-analysis-runtime/.cache',
+  '/opt/studio-analysis-runtime/.tmp', '/opt/studio-analysis-runtime/wheelhouse',
+  '/opt/studio-analysis-runtime/native-packages',
+];
+const secretFile = /^\.env(?:\.|$)/i;
+const privateDataFile = /\.(?:sqlite(?:-[^/]*)?|db|zip)$/i;
+const sourceMedia = /\.(?:jpe?g|png|webp|heic|mp4|mov)$/i;
+const findings = forbiddenPaths.filter(file => fs.existsSync(file));
+function walk(directory) {
+  if (!fs.existsSync(directory)) return;
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const file = path.join(directory, entry.name);
+    const forbiddenFile = !entry.isDirectory() && (
+      secretFile.test(entry.name)
+      || privateDataFile.test(entry.name)
+      || sourceMedia.test(entry.name)
+    );
+    if (forbiddenFile) findings.push(file);
+    if (entry.isDirectory()) walk(file);
+  }
+}
+walk('/var/lib/studio-media');
+walk('/app/dist/resources');
+process.stdout.write(JSON.stringify(findings));
+`]);
+  const forbiddenContent = JSON.parse(contentAudit);
+  if (!Array.isArray(forbiddenContent) || forbiddenContent.length !== 0) throw new Error('private_or_test_data_found_in_image:' + JSON.stringify(forbiddenContent).slice(0, 1000));
   const report = run('docker', ['run', '--rm', '--network', 'none', '--entrypoint', '/bin/sh', image, '-ec', [
     'test -s /app/dist/main.mjs', 'test -s /app/dist/analysis-runtime.mjs', 'test -s /app/dist/workers/runtime.json',
     'test -d /app/dist/ui', 'test -s /opt/studio-analysis-runtime/runtime.json',

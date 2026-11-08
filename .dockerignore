@@ -13,6 +13,7 @@ playwright-report
 compose.yml
 scripts/check-docker*.mjs
 scripts/check-compose-config.mjs
+resources/evaluation/astronaut.png
 *.sqlite
 *.sqlite-*
 *.db
