@@ -23,4 +23,3 @@ touch /tmp/probe-write
 if touch /studio-probe-must-not-write 2>/dev/null; then printf 'root_filesystem_writable\n'; exit 24; fi
 [ -z "$(cat /proc/net/route | tail -n +2)" ] || { printf 'network_route_present\n'; exit 25; }
 printf 'bwrap_ok\n'
-

@@ -18,4 +18,3 @@ COPY studio-probe.service /etc/systemd/system/studio-probe.service
 RUN chmod 0755 /usr/local/sbin/probe-entrypoint /usr/local/sbin/studio-probe-check /usr/local/sbin/studio-probe-bwrap-check /usr/local/sbin/studio-probe-worker
 ENTRYPOINT ["/usr/local/sbin/probe-entrypoint"]
 CMD ["/sbin/init"]
-

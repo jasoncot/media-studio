@@ -80,4 +80,3 @@ for _ in $(seq 1 100); do
 done
 [ ! -e "$cgroot/cgroup.events" ] || [ "$(cat "$cgroot/cgroup.events" 2>/dev/null | sed -n 's/^populated //p')" = 0 ] || fail worker_stop_unconfirmed
 printf '{"schema":1,"ok":true,"user":"studio","systemdUserBus":true,"workerExitedCleanly":true,"containerCgroupRoot":"%s","cgroupPath":"%s","limits":{"memoryBytes":2147483648,"swapBytes":0,"cpuQuotaPercent":100,"tasks":32},"bwrap":{"userNamespace":true,"networkIsolated":true,"rootReadOnly":true,"privateTmpBytes":67108864}}\n' "$container_cgroup_root" "$cgroup" > "$report"
-

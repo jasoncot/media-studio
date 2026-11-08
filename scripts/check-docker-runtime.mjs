@@ -55,4 +55,3 @@ try {
 }
 
 if (!probeOnly && process.exitCode === undefined) process.stdout.write('Docker runtime probe passed.\n');
-
