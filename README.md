@@ -226,3 +226,46 @@ The [intake acceptance record](../docs/manual-testing/2026-10-30-studio-media-in
 
 
 The final independent review's two deferred Minor items are documented in the [acceptance record](../docs/manual-testing/2026-11-01-studio-detection-review.md): the API `profileRef` filter currently means accepted crop labels rather than image-level declared profiles, and independent overlay toggles/immediate crop-draft preview/crop undo are not yet present. The optional identity-grouping boundary remains separate.
+# Docker development deployment
+
+The Docker route packages the Node service, locked CPython/model runtime, systemd user manager and bubblewrap into a `linux/amd64` image. It runs on Linux amd64 and on Apple Silicon through Docker Desktop's amd64 emulation. The Mac route needs no host-installed Node or Python. Emulation can make the initial build slow, especially while CPython and native components compile.
+
+This is a private local development setup, not a production deployment recipe. Compose runs a privileged container with access to the Docker Linux VM's cgroup v2 filesystem so the existing nested systemd worker checks can run. The browser port is published only on host loopback; do not expose this Compose project to a network or add a public proxy. The app is attached to a normal Docker bridge because Docker's internal-only networks discard published host ports. Docker therefore permits container outbound connections at the network layer. The service has no runtime dependency on outbound services, and analysis workers still run with bubblewrap network isolation; this setup does not enforce service-wide egress denial.
+
+From this directory:
+
+```sh
+cp .env.example .env
+```
+
+Edit `.env` and set `STUDIO_MEDIA_STUDIO_ID` to a UUID and `STUDIO_MEDIA_ADMIN_SECRET` to a fresh 32-byte-or-longer ASCII secret. `STUDIO_MEDIA_DATA_DIRECTORY` is fixed inside the container by Compose. Keep `.env` private; it is excluded from the Docker build context. On Apple Silicon, Docker Desktop must have at least 8 GB memory and 4 CPUs available to the Linux VM. The container target is `linux/amd64`.
+
+```sh
+docker compose up --build -d
+docker compose ps
+docker compose logs --tail=100 studio-media
+curl --fail http://127.0.0.1:8792/healthz
+```
+
+Open `http://127.0.0.1:8792/review/` in the same Mac or Linux machine. Change only `STUDIO_MEDIA_HOST_PORT` in `.env` if port 8792 is already in use. Container mode overrides the service bind to `0.0.0.0` internally; Compose binds the host side to `127.0.0.1` and the HTTP Host/Origin checks still accept loopback only.
+
+Stopping and starting the service keeps studio data in the named `studio-data` volume:
+
+```sh
+docker compose down
+docker compose up -d
+docker compose ps
+```
+
+To back up a stopped or running studio volume to the current directory, substitute the actual volume name from `docker volume ls` (Compose normally prefixes it with the project directory name):
+
+```sh
+docker run --rm --entrypoint /bin/tar \
+  --mount source=studio-media-server_studio-data,target=/data,readonly \
+  --mount type=bind,source="$PWD",target=/backup \
+  studio-media:local -czf /backup/studio-media-backup.tar.gz -C /data .
+```
+
+To intentionally delete all data for this Compose project, run `docker compose down --volumes`. This permanently removes its named volume. Do not use that command for an ordinary stop or restart.
+
+The Linux amd64 runtime probe is part of the setup checks. The required Docker Desktop Apple Silicon run remains pending; until that passes, Mac support is a target rather than a verified claim. See the [Docker acceptance record](../../docs/manual-testing/2026-11-07-studio-media-docker.md) for exact results and remaining checks.
