@@ -1,0 +1,13 @@
+[Unit]
+Description=Studio Docker containment probe
+After=systemd-logind.service
+Wants=systemd-logind.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/studio-probe-check
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+
