@@ -136,6 +136,15 @@ describe('studio service lifecycle', () => {
     await first.close(); await first.close();
     const reopened = await f.reopen(); expect(reopened.studioId).toBe(studioId);
   });
+  it('advertises a loopback URL for an explicitly container-bound listener', async () => {
+    const directory = await temporaryDirectory();
+    const launched = await launch(directory, { STUDIO_MEDIA_BIND_HOST: '0.0.0.0', STUDIO_MEDIA_CONTAINER_MODE: '1' });
+    const address = await launched.address;
+    expect(address.hostname).toBe('127.0.0.1');
+    const health = await fetch(new URL('/healthz', address));
+    expect(health.ok).toBe(true);
+    await launched.stop(); expect((await launched.exited).code).toBe(0);
+  });
   it('preserves registration and retry identity through graceful process restart', async () => {
     const directory = await temporaryDirectory();
     const first = await launch(directory);

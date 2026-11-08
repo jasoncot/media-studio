@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { readFile, readlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 export interface ContainedRun { unitName: string; cgroupPath?: string | null }
@@ -17,8 +18,21 @@ export async function unitProperties(name: string): Promise<Record<string,string
   const text = await command('/usr/bin/systemctl',['--user','show',name,'--property=LoadState,ActiveState,ControlGroup,Result']);
   return Object.fromEntries(text.trim().split('\n').map(line => { const index=line.indexOf('='); return [line.slice(0,index),line.slice(index+1)]; }));
 }
-export function cgroupRoot(path: string, run: ContainedRun): string {
-  if (!path.startsWith('/user.slice/') || path.includes('..') || basename(path) !== run.unitName) throw new Error('invalid_worker_cgroup');
+export function cgroupRoot(path: string, run: ContainedRun, pid1Cgroup?: string): string {
+  const segments = path.split('/');
+  if (!path.startsWith('/') || segments.includes('..') || segments.includes('.') || basename(path) !== run.unitName || !/^[A-Za-z0-9_.@:-]+$/.test(run.unitName)) throw new Error('invalid_worker_cgroup');
+  if (!path.startsWith('/user.slice/')) {
+    let membership: string;
+    try { membership = pid1Cgroup ?? readFileSync('/proc/1/cgroup', 'utf8'); }
+    catch { throw new Error('invalid_worker_cgroup'); }
+    const unified = membership.split('\n').filter(line => line.startsWith('0::')).map(line => line.slice(3));
+    if (unified.length !== 1 || !unified[0].startsWith('/') || unified[0].includes('//') || unified[0].split('/').some(segment => segment === '.' || segment === '..')) throw new Error('invalid_worker_cgroup');
+    const matches = [...unified[0].matchAll(/\/(docker-[a-f0-9]{64}\.scope)(?=\/|$)/g)];
+    if (matches.length !== 1) throw new Error('invalid_worker_cgroup');
+    const scopeEnd = matches[0].index + matches[0][0].length;
+    const dockerRoot = unified[0].slice(0, scopeEnd);
+    if (!path.startsWith(`${dockerRoot}/user.slice/`)) throw new Error('invalid_worker_cgroup');
+  }
   return '/sys/fs/cgroup'+path;
 }
 export async function verifyControls(run: ContainedRun, path: string, hello: unknown, memoryLimit: number): Promise<void> {

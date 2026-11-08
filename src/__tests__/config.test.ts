@@ -42,6 +42,12 @@ describe('studio configuration', () => {
   it.each(['0.0.0.0', 'localhost', 'example.org', '192.0.2.1'])('refuses a non-numeric-loopback bind %s', host => {
     expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_BIND_HOST: host })).toThrow('loopback_bind_required');
   });
+  it('allows wildcard bind only in explicitly enabled container mode', () => {
+    expect(parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_BIND_HOST: '0.0.0.0', STUDIO_MEDIA_CONTAINER_MODE: '1' }))
+      .toMatchObject({ host: '0.0.0.0', containerMode: true });
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_BIND_HOST: '0.0.0.0', STUDIO_MEDIA_CONTAINER_MODE: '0' })).toThrow('loopback_bind_required');
+    for (const value of ['true', 'yes', '2', '']) expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_CONTAINER_MODE: value })).toThrow('invalid_container_mode');
+  });
   it.each(['-1', '65536', '1.5', '8792oops', ''])('rejects invalid port %s', port => {
     expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_PORT: port })).toThrow('invalid_port');
   });

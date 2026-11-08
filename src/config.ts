@@ -8,6 +8,7 @@ export interface StudioConfig {
   dataDirectory: string;
   adminSecret: string;
   host: string;
+  containerMode: boolean;
   port: number;
   intakeQuotaBytes: number;
   originalQuotaBytes: number;
@@ -27,7 +28,10 @@ export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
   if (Buffer.byteLength(adminSecret) < 32) throw new Error('administrator_secret_required');
   if (!/^[\x21-\x7e]+$/.test(adminSecret)) throw new Error('invalid_administrator_secret');
   const host = env.STUDIO_MEDIA_BIND_HOST ?? '127.0.0.1';
-  if (host !== '127.0.0.1' && host !== '::1') throw new Error('loopback_bind_required');
+  const containerModeValue = env.STUDIO_MEDIA_CONTAINER_MODE;
+  if (containerModeValue !== undefined && containerModeValue !== '0' && containerModeValue !== '1') throw new Error('invalid_container_mode');
+  const containerMode = containerModeValue === '1';
+  if (host !== '127.0.0.1' && host !== '::1' && !(containerMode && host === '0.0.0.0')) throw new Error('loopback_bind_required');
   const portValue = env.STUDIO_MEDIA_PORT ?? '8792';
   const port = Number(portValue);
   if (!/^\d+$/.test(portValue) || !Number.isInteger(port) || port < 0 || port > 65535) throw new Error('invalid_port');
@@ -46,5 +50,5 @@ export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
   if (!isAbsolute(analysisRuntimeDirectory)) throw new Error('absolute_analysis_runtime_required');
   const reviewUiDirectory = env.STUDIO_MEDIA_REVIEW_UI_DIRECTORY ?? fileURLToPath(new URL('../dist/ui', import.meta.url));
   if (!isAbsolute(reviewUiDirectory)) throw new Error('absolute_review_ui_required');
-  return { studioId, dataDirectory, adminSecret, host, port, intakeQuotaBytes, originalQuotaBytes, workerRuntimeDirectory, derivedQuotaBytes, analysisRuntimeDirectory, reviewUiDirectory };
+  return { studioId, dataDirectory, adminSecret, host, containerMode, port, intakeQuotaBytes, originalQuotaBytes, workerRuntimeDirectory, derivedQuotaBytes, analysisRuntimeDirectory, reviewUiDirectory };
 }

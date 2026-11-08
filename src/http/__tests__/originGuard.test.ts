@@ -12,6 +12,10 @@ describe('loopback request origin guard', () => {
     expect(() => requireLoopbackOrigin(request('127.0.0.1:1234', 'http://127.0.0.1:1234'), new URL('http://127.0.0.1:1234'), true)).not.toThrow();
     expect(() => requireLoopbackOrigin(request('[::1]:1234', 'http://[::1]:1234'), new URL('http://[::1]:1234'), true)).not.toThrow();
   });
+  it('allows loopback browser requests when the container listener binds all interfaces', () => {
+    expect(() => requireLoopbackOrigin(request('127.0.0.1:8792', 'http://127.0.0.1:8792'), new URL('http://0.0.0.0:8792'), true)).not.toThrow();
+    expect(() => requireLoopbackOrigin(request('studio.local:8792', 'http://studio.local:8792'), new URL('http://0.0.0.0:8792'), true)).toThrowError(expect.objectContaining<Partial<StudioError>>({ status: 403, code: 'invalid_origin' }));
+  });
   it('rejects DNS rebinding hosts, cross-origin mutations, and duplicate Host headers', () => {
     for (const call of [
       () => requireLoopbackOrigin(request('rebound.example:1234'), new URL('http://127.0.0.1:1234'), false),

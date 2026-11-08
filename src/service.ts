@@ -16,6 +16,7 @@ export async function startStudioService(input: StudioConfig): Promise<StudioSer
   const config = parseStudioConfig({
     STUDIO_MEDIA_STUDIO_ID: input.studioId, STUDIO_MEDIA_DATA_DIRECTORY: input.dataDirectory,
     STUDIO_MEDIA_ADMIN_SECRET: input.adminSecret, STUDIO_MEDIA_BIND_HOST: input.host,
+    ...(input.containerMode ? { STUDIO_MEDIA_CONTAINER_MODE: '1' } : {}),
     STUDIO_MEDIA_PORT: String(input.port),
     STUDIO_MEDIA_INTAKE_QUOTA_BYTES: String(input.intakeQuotaBytes),
     STUDIO_MEDIA_ORIGINAL_QUOTA_BYTES: String(input.originalQuotaBytes),
@@ -36,7 +37,8 @@ export async function startStudioService(input: StudioConfig): Promise<StudioSer
     imports = await openMediaSubsystem({ config, db: database, now: Date.now, intake, uploadGuard });
     application = createStudioApplication({ config, registry, intake, publicRoutes: imports.publicRoutes, operatorRoutes: imports.operatorRoutes });
     const app = application;
-    const address = await app.listen();
+    const boundAddress = await app.listen();
+    const address = config.containerMode ? new URL(`http://127.0.0.1:${boundAddress.port}`) : boundAddress;
     let closing: Promise<void> | undefined;
     return {
       address,
