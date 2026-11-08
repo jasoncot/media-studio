@@ -19,6 +19,8 @@ The committed locks are the release inputs. The private `runtime.json` is the in
 
 `python-pins.json` pins CPython3.12.16 source (20,839,652 bytes, SHA-256 `b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c`) and primary wheel hashes. `requirements.lock` contains the complete nineteen-distribution wheel versions and download hashes; installation uses `--require-hashes`. Pip25.0.1 is also verified in the installed inventory. The pinned platform is Linux x86-64/CPython3.12; do not resolve a new transitive lock during normal deployment.
 
+The locked OpenCV wheel contains optional Qt desktop libraries/platform plugins, FFmpeg video libraries and AVIF codec libraries. This server accepts JPEG, PNG and WebP still images and uses OpenCV for headless inference; it does not open desktop windows, decode video or accept AVIF, so those optional dependency closures are excluded from the runtime dependency audit. Their files remain hash-verified in the inventory.
+
 | Role | Asset bytes | SHA-256 | Terms |
 | --- | --- | --- | --- |
 | yunet | 232,589 | `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4` | MIT |
@@ -31,6 +33,8 @@ YuNet supplies box/score proposals; keypoints are discarded. EfficientDet-Lite0 
 The installed prefix retains and hashes CPython, wheel and bundled-native licenses, YuNet's license, MediaPipe model cards, EfficientDet publisher evidence and private native package copyright files. Read [NOTICE.md](NOTICE.md) before redistribution. Framework and model terms are separate. `resources/evaluation/NOTICE.md` documents the NASA public-domain technical fixture; it is not a representative studio dataset.
 
 ## Setup and upgrades
+
+For the full Docker-contained service on Linux amd64 or Docker Desktop for Apple Silicon, use the [studio Docker setup](../README.md#docker-development-deployment). The image builds this runtime from the committed locks and hash-verifies source, wheels, models and native archives. Docker Desktop acceptance is tracked separately; amd64 emulation is not assumed to work until that run passes.
 
 From the package directory, on a supported Linux cgroup-v2 host with a working user systemd manager and bubblewrap:
 

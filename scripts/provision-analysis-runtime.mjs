@@ -210,10 +210,23 @@ with zipfile.ZipFile(${JSON.stringify(join(directory, models.person.path))}) as 
       } else if (stat.isDirectory()) await walk(file);
       else if (stat.isFile()) {
         files.push({ path: relative(directory, file), bytes: stat.size, sha256: await hashFile(file), role: 'runtime' });
-        if (name.endsWith('.so') || /\.so\.\d/.test(name) || file === python) {
-          const output = await run('ldd', [file], { capture: true });
+        // OpenCV's Qt platform plugins are not loaded by the headless inference pipeline.
+        // Their optional desktop/X11 dependency tree is intentionally outside the worker closure.
+        const localPath = relative(directory, file);
+        const optionalUnsupportedCodec = localPath.includes('/site-packages/cv2/qt/plugins/') || /\/site-packages\/opencv_contrib_python\.libs\/lib(?:Qt|avcodec|avformat|avutil|avif|swresample|swscale)[^/]*\.so/.test(localPath);
+        if ((name.endsWith('.so') || /\.so\.\d/.test(name) || file === python) && !optionalUnsupportedCodec) {
+          const oldLibraryPath = buildEnvironment.LD_LIBRARY_PATH;
+          buildEnvironment.LD_LIBRARY_PATH = [oldLibraryPath, process.env.LD_LIBRARY_PATH,
+            join(directory, 'python/lib/python3.12/site-packages/opencv_contrib_python.libs'),
+            join(directory, 'python/lib/python3.12/site-packages/numpy.libs')].filter(Boolean).join(':');
+          let output;
+          try { output = await run('ldd', [file], { capture: true }); }
+          finally { if (oldLibraryPath === undefined) delete buildEnvironment.LD_LIBRARY_PATH; else buildEnvironment.LD_LIBRARY_PATH = oldLibraryPath; }
           const { parseNativeDependencies } = await import('../dist/analysis-runtime.mjs');
-          for (const path of parseNativeDependencies(output)) {
+          let dependencies;
+          try { dependencies = parseNativeDependencies(output); }
+          catch { throw new Error('unresolved_native_library:' + relative(directory, file) + ':' + (output.split('\n').find(line => /=>\s+not found/.test(line))?.trim() ?? 'missing_dependency_unknown')); }
+          for (const path of dependencies) {
             const library = await realpath(path); if (!library.startsWith(directory + '/')) libraries.add(library);
           }
         }
