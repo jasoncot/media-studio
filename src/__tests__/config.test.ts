@@ -59,4 +59,15 @@ describe('studio configuration', () => {
   it.each(['🙂'.repeat(8), ' '.repeat(32), 'x'.repeat(32) + '\n'])('refuses credentials that cannot be sent as an ASCII bearer token', secret => {
     expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ADMIN_SECRET: secret })).toThrow('invalid_administrator_secret');
   });
+  it('parses allowed hosts', () => {
+    expect(parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ALLOWED_HOSTS: ' Bananas.TrailOff.net. ,192.168.0.20,[fe80::1] ' }).allowedHosts)
+      .toEqual(['bananas.trailoff.net', '192.168.0.20', 'fe80::1']);
+  });
+  it('defaults allowed hosts to none', () => {
+    expect(parseStudioConfig(validEnvironment).allowedHosts).toEqual([]);
+    expect(parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ALLOWED_HOSTS: '' }).allowedHosts).toEqual([]);
+  });
+  it.each(['bananas:8792', '*.trailoff.net', 'a,,b', 'http://bananas', 'bad_host', Array.from({ length: 17 }, (_, index) => `host${index}.lan`).join(',')])('rejects invalid allowed hosts %s', value => {
+    expect(() => parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_ALLOWED_HOSTS: value })).toThrow('invalid_allowed_hosts');
+  });
 });

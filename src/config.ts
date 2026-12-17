@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ORIGINAL_QUOTA_BYTES } from './imports/importTypes';
@@ -16,6 +17,22 @@ export interface StudioConfig {
   derivedQuotaBytes: number;
   analysisRuntimeDirectory: string;
   reviewUiDirectory: string;
+  allowedHosts: string[];
+}
+
+const MAX_ALLOWED_HOSTS = 16;
+const HOST_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
+// Extra host names, besides loopback, that the Host/Origin check accepts (LAN access, US-100).
+function parseAllowedHosts(value: string | undefined): string[] {
+  if (value === undefined || value.trim() === '') return [];
+  const entries = value.split(',').map(entry => entry.trim());
+  if (entries.length > MAX_ALLOWED_HOSTS) throw new Error('invalid_allowed_hosts');
+  return entries.map(entry => {
+    const host = entry.toLowerCase().replace(/^\[(.*)\]$/, '$1').replace(/\.$/, '');
+    if (!host || (isIP(host) === 0 && !HOST_NAME.test(host))) throw new Error('invalid_allowed_hosts');
+    return host;
+  });
 }
 
 export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
@@ -50,5 +67,6 @@ export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
   if (!isAbsolute(analysisRuntimeDirectory)) throw new Error('absolute_analysis_runtime_required');
   const reviewUiDirectory = env.STUDIO_MEDIA_REVIEW_UI_DIRECTORY ?? fileURLToPath(new URL('../dist/ui', import.meta.url));
   if (!isAbsolute(reviewUiDirectory)) throw new Error('absolute_review_ui_required');
-  return { studioId, dataDirectory, adminSecret, host, containerMode, port, intakeQuotaBytes, originalQuotaBytes, workerRuntimeDirectory, derivedQuotaBytes, analysisRuntimeDirectory, reviewUiDirectory };
+  const allowedHosts = parseAllowedHosts(env.STUDIO_MEDIA_ALLOWED_HOSTS);
+  return { studioId, dataDirectory, adminSecret, host, containerMode, port, intakeQuotaBytes, originalQuotaBytes, workerRuntimeDirectory, derivedQuotaBytes, analysisRuntimeDirectory, reviewUiDirectory, allowedHosts };
 }

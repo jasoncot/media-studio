@@ -9,7 +9,7 @@ import { readStudioJson } from './body';
 import { createUploadRoutes } from './uploadRoutes';
 import type { StudioIntake } from '../intake/intakeTypes';
 import type { OperatorRoutes } from './operatorRoutes';
-import { requireLoopbackOrigin } from './originGuard';
+import { requireAllowedOrigin } from './originGuard';
 
 export interface StudioApplication {
   listen(): Promise<URL>;
@@ -40,7 +40,7 @@ export function createStudioApplication(deps: { config: StudioConfig; registry: 
     const url = new URL(request.url ?? '/', 'http://studio.invalid');
     const method = request.method ?? 'GET'; const path = url.pathname;
     if (!address) throw new StudioError(503, 'service_not_ready');
-    requireLoopbackOrigin(request, address, method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS');
+    requireAllowedOrigin(request, address, method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS', config.allowedHosts);
     for (const route of deps.publicRoutes) if (await route.handle(request, response, signal)) return;
     if (method === 'GET' && (path === '/healthz' || path === '/readyz')) { json(response, 200, { status: 'ok' }); return; }
     requireStudioOperator(request, config.adminSecret);

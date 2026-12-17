@@ -16,7 +16,7 @@ services:
       STUDIO_MEDIA_WORKER_RUNTIME_DIRECTORY: /app/dist/workers
       STUDIO_MEDIA_REVIEW_UI_DIRECTORY: /app/dist/ui
     ports:
-      - "127.0.0.1:${STUDIO_MEDIA_HOST_PORT:-8792}:8792"
+      - "${STUDIO_MEDIA_HOST_ADDR:-127.0.0.1}:${STUDIO_MEDIA_HOST_PORT:-8792}:8792"
     volumes:
       - studio-data:/var/lib/studio-media
       - /sys/fs/cgroup:/sys/fs/cgroup:rw

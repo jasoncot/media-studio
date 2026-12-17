@@ -25,7 +25,7 @@ node --env-file=.env dist/main.mjs
 
 `npm start` also works when these variables are already exported into the environment; it does not load `.env` itself. Startup prints one JSON line containing `event: "studio_media_ready"` and the bound URL. Use that URL if port 0 was selected. A failed startup prints only `studio_media_start_failed`; check Node version, configuration, directory ownership, studio identity, and port availability.
 
-The default address is `http://127.0.0.1:8792`. The only supported bind hosts are `127.0.0.1` and `::1`. Health routes are public and contain no studio metadata; every other route requires `Authorization: Bearer <administrator secret>`, including tus HEAD/OPTIONS/PATCH. No browser session, cookie authentication, public host binding, or permissive CORS is provided.
+The default address is `http://127.0.0.1:8792`. The only supported bind hosts are `127.0.0.1` and `::1`; Docker Compose binds `0.0.0.0` inside its container. Every request must name a loopback host, or a host listed in `STUDIO_MEDIA_ALLOWED_HOSTS` (see [Reaching the studio from your LAN](#reaching-the-studio-from-your-lan)), in its `Host` and any `Origin` header. Health routes are public and contain no studio metadata; every other route requires `Authorization: Bearer <administrator secret>`, including tus HEAD/OPTIONS/PATCH. No browser session, cookie authentication, public host binding, or permissive CORS is provided.
 
 `STUDIO_MEDIA_INTAKE_QUOTA_BYTES` defaults to **10,737,418,240 bytes (10 GiB)** and must be a decimal safe integer >=1,000,000,000. It bounds reserved archive bytes, including completed archives waiting for import. Admission reserves the full declaration and separately checks filesystem free space, leaving **1,073,741,824 bytes (1 GiB)** of headroom. Writes also check headroom and handle storage errors. These checks do not reserve physical filesystem blocks against other applications.
 
@@ -263,6 +263,26 @@ curl --fail http://127.0.0.1:8792/healthz
 ```
 
 Open `http://127.0.0.1:8792/review/` in the same Mac or Linux machine. Change only `STUDIO_MEDIA_HOST_PORT` in `.env` if port 8792 is already in use. Container mode overrides the service bind to `0.0.0.0` internally; Compose binds the host side to `127.0.0.1` and the HTTP Host/Origin checks still accept loopback only.
+
+### Reaching the studio from your LAN
+
+By default the studio answers only on the Docker host itself. To open it from other machines on your network, set two values in `.env` and run `docker compose up -d`:
+
+```sh
+STUDIO_MEDIA_HOST_ADDR=0.0.0.0                  # publish on the host's network interfaces, not only 127.0.0.1
+STUDIO_MEDIA_ALLOWED_HOSTS=bananas.trailoff.net # the names or IPs you type in the browser, comma-separated
+```
+
+`STUDIO_MEDIA_ALLOWED_HOSTS` takes up to 16 host names or IP addresses, without ports or wildcards; case and a trailing dot don't matter. The server still refuses any request whose `Host` or `Origin` names another host, so other websites can't drive it through your browser. Keep `STUDIO_MEDIA_HOST_PORT` at `8792` for LAN use: the check also compares the port in the browser's address with the service's own port.
+
+This is plain HTTP. The operator secret crosses your network unencrypted in every request, so use LAN access only on a network you trust.
+
+Check it from another machine; the first should print `200`, the second `403`:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: bananas.trailoff.net:8792' http://bananas.trailoff.net:8792/healthz
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: unlisted.example:8792' http://bananas.trailoff.net:8792/healthz
+```
 
 Stopping and starting the service keeps studio data in the named `studio-data` volume:
 

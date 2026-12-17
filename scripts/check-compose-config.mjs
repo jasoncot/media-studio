@@ -12,7 +12,8 @@ const apparmorProfile = await readContract('../docker/apparmor/studio-media-cont
 if (!/^profile studio-media-container flags=\(unconfined\) \{$/m.test(apparmorProfile) || !/^\s+userns,$/m.test(apparmorProfile)) throw new Error('apparmor_profile_contract_missing');
 if (!apparmorOverride.includes('apparmor=studio-media-container') || /ports:|privileged:|volumes:/.test(apparmorOverride)) throw new Error('compose_apparmor_override_contract_invalid');
 const required = [
-  'platform: linux/amd64', '127.0.0.1:${STUDIO_MEDIA_HOST_PORT:-8792}:8792',
+  // The host side publishes on localhost unless STUDIO_MEDIA_HOST_ADDR names a LAN address (US-100).
+  'platform: linux/amd64', '${STUDIO_MEDIA_HOST_ADDR:-127.0.0.1}:${STUDIO_MEDIA_HOST_PORT:-8792}:8792',
   'studio-data:/var/lib/studio-media', '/sys/fs/cgroup:/sys/fs/cgroup:rw',
   'cgroup: host', 'privileged: true', 'read_only: true', 'studio-bridge:',
   'mem_limit: 8g', 'cpus: 4.0', 'pids_limit: 256', 'healthcheck:',
@@ -20,7 +21,7 @@ const required = [
 for (const entry of required) if (!source.includes(entry)) throw new Error(`compose_contract_missing:${entry}`);
 if (/^    internal:\s*true$/m.test(source)) throw new Error('compose_internal_network_blocks_loopback_publication');
 const portBlock = /^    ports:\s*\n((?:      - .*\n)+)/m.exec(source)?.[1] ?? '';
-if (source.includes('/var/run/docker.sock') || !portBlock || portBlock.trim().split('\n').some(line => /^\s*-\s*["']?127\.0\.0\.1:/.test(line) === false)) throw new Error('compose_exposes_unapproved_host_mount_or_port');
+if (source.includes('/var/run/docker.sock') || !portBlock || portBlock.trim().split('\n').some(line => /^\s*-\s*["']?\$\{STUDIO_MEDIA_HOST_ADDR:-127\.0\.0\.1\}:/.test(line) === false)) throw new Error('compose_exposes_unapproved_host_mount_or_port');
 const directory = await mkdtemp(join(tmpdir(), 'studio-compose-contract-'));
 const environmentFile = join(directory, 'studio.env');
 await writeFile(environmentFile, 'STUDIO_MEDIA_STUDIO_ID=10000000-0000-4000-8000-000000000001\nSTUDIO_MEDIA_ADMIN_SECRET=compose-contract-validation-secret-0123456789abcdef\nSTUDIO_MEDIA_DATA_DIRECTORY=/var/lib/studio-media\n', { mode: 0o600 });
@@ -31,14 +32,19 @@ const env = {
   STUDIO_MEDIA_ADMIN_SECRET: 'compose-contract-validation-secret-0123456789abcdef',
   STUDIO_MEDIA_DATA_DIRECTORY: '/var/lib/studio-media',
 };
+const hostEnv = { ...process.env };
+delete hostEnv.STUDIO_MEDIA_HOST_ADDR;
 try {
-  const check = spawnSync('docker', ['compose', '--env-file', environmentFile, '-f', new URL('../compose.yml', import.meta.url).pathname, 'config'], { encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 1_000_000 });
+  const check = spawnSync('docker', ['compose', '--env-file', environmentFile, '-f', new URL('../compose.yml', import.meta.url).pathname, 'config'], { encoding: 'utf8', env: { ...hostEnv, ...env }, maxBuffer: 1_000_000 });
   if (check.error) throw check.error;
   if (check.status !== 0) throw new Error((check.stderr || check.stdout || 'compose_config_invalid').trim());
   if (!check.stdout.includes('published: "18792"') || !check.stdout.includes('host_ip: 127.0.0.1')) throw new Error('compose_loopback_port_resolution_invalid');
-  const layered = spawnSync('docker', ['compose', '--env-file', environmentFile, '-f', new URL('../compose.yml', import.meta.url).pathname, '-f', new URL('../compose.apparmor.yml', import.meta.url).pathname, 'config'], { encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 1_000_000 });
+  const lan = spawnSync('docker', ['compose', '--env-file', environmentFile, '-f', new URL('../compose.yml', import.meta.url).pathname, 'config'], { encoding: 'utf8', env: { ...hostEnv, ...env, STUDIO_MEDIA_HOST_ADDR: '192.0.2.10' }, maxBuffer: 1_000_000 });
+  if (lan.error) throw lan.error;
+  if (lan.status !== 0 || !lan.stdout.includes('host_ip: 192.0.2.10') || lan.stdout.includes('host_ip: 127.0.0.1')) throw new Error('compose_lan_port_resolution_invalid');
+  const layered = spawnSync('docker', ['compose', '--env-file', environmentFile, '-f', new URL('../compose.yml', import.meta.url).pathname, '-f', new URL('../compose.apparmor.yml', import.meta.url).pathname, 'config'], { encoding: 'utf8', env: { ...hostEnv, ...env }, maxBuffer: 1_000_000 });
   if (layered.error) throw layered.error;
   if (layered.status !== 0) throw new Error((layered.stderr || layered.stdout || 'compose_apparmor_config_invalid').trim());
   if (!/^\s+- apparmor=studio-media-container$/m.test(layered.stdout) || !layered.stdout.includes('host_ip: 127.0.0.1')) throw new Error('compose_apparmor_resolution_invalid');
-  process.stdout.write(JSON.stringify({ result: 'pass', contract: 'loopback-published-bridge-container', runtimeEgress: 'docker-bridge-permitted' }) + '\n');
+  process.stdout.write(JSON.stringify({ result: 'pass', contract: 'loopback-default-published-bridge-container', runtimeEgress: 'docker-bridge-permitted' }) + '\n');
 } finally { await rm(directory, { recursive: true, force: true }); }

@@ -26,7 +26,7 @@ export async function workspaceFixture(): Promise<{
   reopen: () => Promise<StudioDatabase>;
 }> {
   const directory = await temporaryDirectory();
-  const config: StudioConfig = { studioId, dataDirectory: directory, adminSecret: testSecret, host: '127.0.0.1', containerMode: false, port: 0, intakeQuotaBytes: 10_737_418_240, originalQuotaBytes: 85_899_345_920, workerRuntimeDirectory: join(directory, 'workers'), derivedQuotaBytes: 21_474_836_480, analysisRuntimeDirectory: join(directory, 'analysis-runtime'), reviewUiDirectory: join(directory, 'review-ui') };
+  const config: StudioConfig = { studioId, dataDirectory: directory, adminSecret: testSecret, host: '127.0.0.1', containerMode: false, port: 0, intakeQuotaBytes: 10_737_418_240, originalQuotaBytes: 85_899_345_920, workerRuntimeDirectory: join(directory, 'workers'), derivedQuotaBytes: 21_474_836_480, analysisRuntimeDirectory: join(directory, 'analysis-runtime'), reviewUiDirectory: join(directory, 'review-ui'), allowedHosts: [] };
   let current = await openStudioDatabase(config);
   cleanups.push(() => current.close());
   return {

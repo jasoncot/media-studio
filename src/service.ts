@@ -24,6 +24,7 @@ export async function startStudioService(input: StudioConfig): Promise<StudioSer
     STUDIO_MEDIA_DERIVED_QUOTA_BYTES: String(input.derivedQuotaBytes),
     STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY: input.analysisRuntimeDirectory,
     STUDIO_MEDIA_REVIEW_UI_DIRECTORY: input.reviewUiDirectory,
+    STUDIO_MEDIA_ALLOWED_HOSTS: input.allowedHosts.join(','),
   });
   const database = await openStudioDatabase(config);
   let application: StudioApplication | undefined;
