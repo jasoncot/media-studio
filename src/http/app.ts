@@ -9,6 +9,7 @@ import { readStudioJson } from './body';
 import { createUploadRoutes } from './uploadRoutes';
 import type { StudioIntake } from '../intake/intakeTypes';
 import type { OperatorRoutes } from './operatorRoutes';
+import { operatorPage } from './operatorRoutes';
 import { requireAllowedOrigin } from './originGuard';
 
 export interface StudioApplication {
@@ -50,6 +51,10 @@ export function createStudioApplication(deps: { config: StudioConfig; registry: 
       const after = Number(url.searchParams.get('after') ?? '0');
       const limit = Number(url.searchParams.get('limit') ?? '100');
       json(response, 200, registry.listSubmissions(after, limit)); return;
+    }
+    if (method === 'GET' && (path === '/api/v1/photographers' || path === '/api/v1/projects')) {
+      const page = operatorPage(url);
+      json(response, 200, path === '/api/v1/photographers' ? registry.listPhotographers(page.after, page.limit) : registry.listProjects(page.after, page.limit)); return;
     }
     const submission = /^\/api\/v1\/submissions\/([^/]+)$/.exec(path);
     if (method === 'GET' && submission) {

@@ -3,6 +3,7 @@ import type { SQLOutputValue } from 'node:sqlite';
 import { StudioError } from '../errors';
 import type { StudioDatabase } from '../storage/storageTypes';
 import type { Photographer, StudioProject, StudioRegistry, Submission } from './submissionTypes';
+import type { NamedRecordPage } from '../../shared/batchDtos';
 import { parseCreateSubmission, parseDisplayName, requireUuid } from './validation';
 
 function readSubmission(row: Record<string, SQLOutputValue>): Submission {
@@ -18,6 +19,12 @@ function readSubmission(row: Record<string, SQLOutputValue>): Submission {
 export function createStudioRegistry(db: StudioDatabase, now: () => number): StudioRegistry {
   const connection = db.connection;
   const select = 'SELECT s.*,u.state AS upload_state FROM submissions s LEFT JOIN studio_uploads u ON u.submission_id=s.id';
+  // photographers and projects have no seq column; rowid gives creation order and a stable cursor.
+  const listNamed = (table: 'photographers' | 'projects', after: number, limit: number): NamedRecordPage => {
+    if (!Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new StudioError(400, 'invalid_page');
+    const rows = connection.prepare(`SELECT rowid AS seq,id,name,created_at FROM ${table} WHERE rowid>? ORDER BY rowid LIMIT ?`).all(after, limit);
+    return { items: rows.map(row => ({ id: String(row.id), name: String(row.name), createdAt: Number(row.created_at) })), nextAfter: rows.length === limit ? Number(rows[rows.length - 1].seq) : null };
+  };
   const getSubmission = (id: string): Submission | null => {
     const row = connection.prepare(`${select} WHERE s.id=?`).get(id);
     return row ? readSubmission(row) : null;
@@ -58,6 +65,8 @@ export function createStudioRegistry(db: StudioDatabase, now: () => number): Stu
       });
     },
     getSubmission,
+    listPhotographers: (after, limit) => listNamed('photographers', after, limit),
+    listProjects: (after, limit) => listNamed('projects', after, limit),
     listSubmissions(after, limit): { items: Submission[]; nextAfter: number | null } {
       if (!Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new StudioError(400, 'invalid_pagination');
       const items = connection.prepare(`${select} WHERE s.seq>? ORDER BY s.seq LIMIT ?`).all(after, limit).map(readSubmission);

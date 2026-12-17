@@ -7,6 +7,7 @@ import { createStudioApplication } from '../app';
 import type { StudioApplication } from '../app';
 import { createStudioRegistry } from '../../submissions/registry';
 import type { Photographer, StudioProject, Submission } from '../../submissions/submissionTypes';
+import type { NamedRecordPage } from '../../../shared/batchDtos';
 import { otherStudioId, registerCleanup, testSecret, workspaceFixture } from '../../__tests__/fixtures';
 import { openStudioIntake } from '../../intake/intakeService';
 import { createUploadGuard } from '../../intake/uploadGuard';
@@ -58,6 +59,28 @@ describe('operator registry API', () => {
     expect((await f.post('/api/v1/submissions', { ...input, name: 'Changed' }, key)).status).toBe(409);
     expect(await (await f.call(`/api/v1/submissions/${submission.id}`)).json()).toEqual({ submission });
     expect(await (await f.call('/api/v1/submissions')).json()).toMatchObject({ items: [submission], nextAfter: null });
+  });
+  it('lists photographers and projects in creation order with a cursor', async () => {
+    const f = await httpFixture();
+    for (const kind of ['photographers', 'projects'] as const) {
+      for (const name of ['Second', 'Third']) expect((await f.post(`/api/v1/${kind}`, { name })).status).toBe(201);
+      const first = await (await f.call(`/api/v1/${kind}?limit=2`)).json() as NamedRecordPage;
+      expect(first.items.map(item => item.name)).toEqual([kind === 'photographers' ? 'Photographer' : 'Project', 'Second']);
+      expect(typeof first.nextAfter).toBe('number');
+      const second = await (await f.call(`/api/v1/${kind}?limit=2&after=${first.nextAfter}`)).json() as NamedRecordPage;
+      expect(second).toEqual({ items: [expect.objectContaining({ name: 'Third', id: expect.any(String), createdAt: expect.any(Number) })], nextAfter: null });
+    }
+  });
+  it('requires the operator for lists', async () => {
+    const f = await httpFixture();
+    for (const kind of ['photographers', 'projects']) {
+      expect((await f.call(`/api/v1/${kind}`, {}, false)).status).toBe(401);
+      for (const limit of ['0', '101']) {
+        const response = await f.call(`/api/v1/${kind}?limit=${limit}`);
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'invalid_page' });
+      }
+    }
   });
   it('requires the header credential and never accepts cookies or query credentials', async () => {
     const f = await httpFixture();

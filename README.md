@@ -80,6 +80,7 @@ This creates metadata, not an upload. Names are display labels, never disk paths
 | `GET /healthz`, `GET /readyz` | Public `{ "status": "ok" }` after startup |
 | `POST /api/v1/photographers` | `{ name }` → 201 `{ photographer }` |
 | `POST /api/v1/projects` | `{ name }` → 201 `{ project }` |
+| `GET /api/v1/photographers?after=0&limit=100`, `GET /api/v1/projects?after=0&limit=100` | `{ items, nextAfter }` in creation order; each item is `{ id, name, createdAt }`; pass a non-null `nextAfter` as the next `after` |
 | `POST /api/v1/submissions` | `{ projectId, photographerId, name, declaredBytes, declaredSha256? }` and UUID `Idempotency-Key` → 201 `{ submission, replayed }` |
 | `GET /api/v1/submissions?after=0&limit=100` | `{ items, nextAfter }`; use a returned non-null `nextAfter` as the next cursor |
 | `GET /api/v1/submissions/:id` | `{ submission }`, or 404 |

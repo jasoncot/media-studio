@@ -25,6 +25,9 @@ export interface StudioRegistry {
   createSubmission(input: CreateSubmissionInput, idempotencyKey: string): { submission: Submission; replayed: boolean };
   getSubmission(id: string): Submission | null;
   listSubmissions(after: number, limit: number): { items: Submission[]; nextAfter: number | null };
+  listPhotographers(after: number, limit: number): NamedRecordPage;
+  listProjects(after: number, limit: number): NamedRecordPage;
 }
 import type { UploadState } from '../intake/intakeTypes';
+import type { NamedRecordPage } from '../../shared/batchDtos';
 
