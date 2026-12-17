@@ -4,6 +4,13 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const source = await readFile(new URL('../compose.yml', import.meta.url), 'utf8');
+// Ubuntu 23.10+ hosts (kernel.apparmor_restrict_unprivileged_userns=1) deny bubblewrap's user
+// namespace unless the container runs under a profile that allows `userns` (BUG-028).
+const readContract = async (path, code) => { try { return await readFile(new URL(path, import.meta.url), 'utf8'); } catch { throw new Error(code); } };
+const apparmorOverride = await readContract('../compose.apparmor.yml', 'compose_apparmor_override_missing');
+const apparmorProfile = await readContract('../docker/apparmor/studio-media-container', 'apparmor_profile_missing');
+if (!/^profile studio-media-container flags=\(unconfined\) \{$/m.test(apparmorProfile) || !/^\s+userns,$/m.test(apparmorProfile)) throw new Error('apparmor_profile_contract_missing');
+if (!apparmorOverride.includes('apparmor=studio-media-container') || /ports:|privileged:|volumes:/.test(apparmorOverride)) throw new Error('compose_apparmor_override_contract_invalid');
 const required = [
   'platform: linux/amd64', '127.0.0.1:${STUDIO_MEDIA_HOST_PORT:-8792}:8792',
   'studio-data:/var/lib/studio-media', '/sys/fs/cgroup:/sys/fs/cgroup:rw',
@@ -29,5 +36,9 @@ try {
   if (check.error) throw check.error;
   if (check.status !== 0) throw new Error((check.stderr || check.stdout || 'compose_config_invalid').trim());
   if (!check.stdout.includes('published: "18792"') || !check.stdout.includes('host_ip: 127.0.0.1')) throw new Error('compose_loopback_port_resolution_invalid');
+  const layered = spawnSync('docker', ['compose', '--env-file', environmentFile, '-f', new URL('../compose.yml', import.meta.url).pathname, '-f', new URL('../compose.apparmor.yml', import.meta.url).pathname, 'config'], { encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 1_000_000 });
+  if (layered.error) throw layered.error;
+  if (layered.status !== 0) throw new Error((layered.stderr || layered.stdout || 'compose_apparmor_config_invalid').trim());
+  if (!/^\s+- apparmor=studio-media-container$/m.test(layered.stdout) || !layered.stdout.includes('host_ip: 127.0.0.1')) throw new Error('compose_apparmor_resolution_invalid');
   process.stdout.write(JSON.stringify({ result: 'pass', contract: 'loopback-published-bridge-container', runtimeEgress: 'docker-bridge-permitted' }) + '\n');
 } finally { await rm(directory, { recursive: true, force: true }); }

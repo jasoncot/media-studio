@@ -1,0 +1,21 @@
+# AppArmor profile for the studio-media container on hosts that restrict unprivileged user
+# namespaces (Ubuntu 23.10 and later: kernel.apparmor_restrict_unprivileged_userns=1).
+#
+# Under that restriction, an unconfined process that creates a user namespace is moved to the
+# `unprivileged_userns` profile, which denies the capabilities bubblewrap needs inside it, so
+# every import and analysis worker fails to start (BUG-028). This profile is otherwise
+# unconfined, like the privileged container's default, and only adds the `userns` permission.
+#
+# Install on the Docker host, then start Compose with compose.apparmor.yml (see README.md):
+#   sudo install -m 0644 docker/apparmor/studio-media-container /etc/apparmor.d/
+#   sudo apparmor_parser -r /etc/apparmor.d/studio-media-container
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile studio-media-container flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides.
+  include if exists <local/studio-media-container>
+}

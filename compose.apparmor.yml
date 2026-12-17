@@ -1,0 +1,8 @@
+# Layer over compose.yml on Docker hosts that restrict unprivileged user namespaces
+# (Ubuntu 23.10 and later). Load docker/apparmor/studio-media-container on the host first.
+# Enable it for every Compose command by adding this line to .env:
+#   COMPOSE_FILE=compose.yml:compose.apparmor.yml
+services:
+  studio-media:
+    security_opt:
+      - apparmor=studio-media-container

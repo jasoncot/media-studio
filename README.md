@@ -240,6 +240,21 @@ cp .env.example .env
 
 Edit `.env` and set `STUDIO_MEDIA_STUDIO_ID` to a UUID and `STUDIO_MEDIA_ADMIN_SECRET` to a fresh 32-byte-or-longer ASCII secret. `STUDIO_MEDIA_DATA_DIRECTORY` is fixed inside the container by Compose. Keep `.env` private; it is excluded from the Docker build context. On Apple Silicon, Docker Desktop must have at least 8 GB memory and 4 CPUs available to the Linux VM. The container target is `linux/amd64`.
 
+### Linux hosts that restrict user namespaces (Ubuntu 23.10 and later)
+
+Check the host with `sysctl kernel.apparmor_restrict_unprivileged_userns`. When it prints `1`, the default on Ubuntu 23.10 and later, the worker sandbox cannot start inside the container. `GET /api/v1/import-capacity` then reports `worker_isolation_unavailable` and `GET /api/v1/analysis/capacity` reports `analysis_isolation_unavailable` for every stage. Metadata and uploads still work, but imports and analysis do not. The kernel log shows `apparmor="DENIED" ... profile="unprivileged_userns" ... capname="sys_admin"` for `bwrap`.
+
+Load the container's AppArmor profile once on the host, then make Compose use it. From this directory:
+
+```sh
+sudo install -m 0644 docker/apparmor/studio-media-container /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/studio-media-container
+echo 'COMPOSE_FILE=compose.yml:compose.apparmor.yml' >> .env
+docker compose up -d
+```
+
+The profile is unconfined, like the privileged container's default, and only adds permission to create user namespaces. It does not lift the restriction for anything else on the host. Profiles in `/etc/apparmor.d` load again at boot. Add the `COMPOSE_FILE` line only where the profile is loaded: without it, Docker refuses to start the container with `unable to apply apparmor profile`. Hosts where that setting is `0` or absent need neither step.
+
 ```sh
 docker compose up --build -d
 docker compose ps
