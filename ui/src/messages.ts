@@ -13,6 +13,8 @@ const MESSAGES: Record<string, Message> = {
   upload_gone: { text: 'This upload was cancelled or expired', action: 'Start a new batch' },
   intake_quota_exceeded: { text: 'There is not enough upload space for a file this size', action: 'Free space on the Status page or use a smaller ZIP' },
   intake_storage_unavailable: { text: "The studio's upload storage is unavailable", action: 'Check the data volume, then Retry' },
+  upload_length_mismatch: { text: "The chosen file is a different size from this batch's upload", action: 'Choose the original ZIP for this batch' },
+  invalid_upload_offset: { text: 'The server reported an unexpected upload position', action: 'Retry' },
   sha256_mismatch: { text: "The uploaded file doesn't match the checksum given for it", action: 'Start a new batch with the correct file' },
   archive_in_use: { text: 'This ZIP is still in use by an import', action: 'Wait for the import to finish' },
   submission_not_eligible: { text: "This batch can't be analysed yet", action: 'Finish the import first' },
