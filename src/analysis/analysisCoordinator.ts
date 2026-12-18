@@ -149,6 +149,8 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
       const digest = actionDigest('analysis_continue', { id });
       const result = db.transaction(() => {
         const old = readAction<{ id: string }>(db, key, 'analysis_continue', digest); if (old) { permits(old.id); return requireJob(old.id); }
+        // The parent stays interrupted after a continuation, so without this a second key (another tab) would fork a second child.
+        if (c.prepare('SELECT 1 FROM analysis_jobs WHERE parent_continuation_id=?').get(id)) throw new StudioError(409, 'analysis_already_continued');
         if (requireJob(id).state !== 'interrupted') throw new StudioError(409, 'analysis_not_continuable');
         const work = c.prepare("SELECT * FROM analysis_work_items WHERE job_id=? AND state NOT IN ('complete','failed','skipped') ORDER BY ordinal").all(id);
         if (!work.length) throw new StudioError(409, 'analysis_nothing_to_continue');

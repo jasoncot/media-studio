@@ -69,4 +69,21 @@ describe('analysis recovery and continuation', () => {
     expect(f.db.connection.prepare('SELECT id FROM analysis_machine_runs WHERE entry_id=?').get(first)).toEqual(machine);
     expect(f.db.connection.prepare('SELECT id FROM prepared_images WHERE entry_id=?').get(first)).toEqual(prepared);
   });
+  it('refuses a second continuation but replays the first', async () => {
+    let burned = false;
+    const f = await coordinatorFixture({ count: 2, infer: a => {
+      if (!burned) {
+        burned = true; f.db.connection.prepare('UPDATE analysis_jobs SET elapsed_ms=3599000 WHERE id=?').run(a.jobId);
+        const run = f.journal.prepareWorker(a.id, 'vision'); f.journal.updateWorker(run.id, { state: 'running' }); f.advance(1000); f.journal.updateWorker(run.id, { state: 'stopped' });
+      }
+      return Promise.resolve(undefined);
+    } });
+    const parent = await f.analysis.start(f.request, randomUUID()); await f.waitForJob(parent.id, 'interrupted');
+    const key = randomUUID();
+    const child = await f.coordinator.continue(parent.id, key);
+    await expect(f.coordinator.continue(parent.id, randomUUID())).rejects.toMatchObject({ status: 409, code: 'analysis_already_continued' });
+    expect((await f.coordinator.continue(parent.id, key)).id).toBe(child.id);
+    expect(f.db.connection.prepare('SELECT COUNT(*) AS n FROM analysis_jobs WHERE parent_continuation_id=?').get(parent.id)?.n).toBe(1);
+    await f.waitForJob(child.id);
+  });
 });
