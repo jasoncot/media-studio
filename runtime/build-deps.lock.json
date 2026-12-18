@@ -7,7 +7,7 @@
       "filename": "libbz2-1.0_1.0.8-6ubuntu0.1_amd64.deb",
       "bytes": 36158,
       "sha256": "f4a008f8219118acb7d5e0356d615f4fc6829a9f5a838394d0f7e101e9c5ebf8",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/b/bzip2/libbz2-1.0_1.0.8-6ubuntu0.1_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/b/bzip2/libbz2-1.0_1.0.8-6ubuntu0.1_amd64.deb"
     },
     {
       "package": "libbz2-dev",
@@ -15,7 +15,7 @@
       "filename": "libbz2-dev_1.0.8-6ubuntu0.1_amd64.deb",
       "bytes": 36182,
       "sha256": "a983927bd8f7952d742814b53cef35c21b1836c920fa2e5002e48f2e6f46905e",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/b/bzip2/libbz2-dev_1.0.8-6ubuntu0.1_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/b/bzip2/libbz2-dev_1.0.8-6ubuntu0.1_amd64.deb"
     },
     {
       "package": "libffi-dev",
@@ -23,7 +23,7 @@
       "filename": "libffi-dev_3.5.2-4_amd64.deb",
       "bytes": 66458,
       "sha256": "6f594146dc6f5d77694811c38c6743a99424e5bdd2e955afa82fcd19883f42cc",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/libf/libffi/libffi-dev_3.5.2-4_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/libf/libffi/libffi-dev_3.5.2-4_amd64.deb"
     },
     {
       "package": "libffi8",
@@ -31,7 +31,7 @@
       "filename": "libffi8_3.5.2-4_amd64.deb",
       "bytes": 26348,
       "sha256": "4a7423124bbd459c0aa38b7389ec7802fa6899654767a95fc27de70967fedd48",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/libf/libffi/libffi8_3.5.2-4_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/libf/libffi/libffi8_3.5.2-4_amd64.deb"
     },
     {
       "package": "libgl1",
@@ -39,7 +39,7 @@
       "filename": "libgl1_1.7.0-3_amd64.deb",
       "bytes": 98292,
       "sha256": "83ec3a454b28e947a6886e9ae8167e129e25d7a2fd741aaffcdca76eddff5955",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libgl1_1.7.0-3_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/libg/libglvnd/libgl1_1.7.0-3_amd64.deb"
     },
     {
       "package": "libglvnd0",
@@ -47,7 +47,7 @@
       "filename": "libglvnd0_1.7.0-3_amd64.deb",
       "bytes": 64072,
       "sha256": "db2cd8cff67e3e210f5223dfe41f000efd4d3d887ab05bda2e88c4a622f12b36",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libglvnd0_1.7.0-3_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/libg/libglvnd/libglvnd0_1.7.0-3_amd64.deb"
     },
     {
       "package": "libglx0",
@@ -55,7 +55,7 @@
       "filename": "libglx0_1.7.0-3_amd64.deb",
       "bytes": 38932,
       "sha256": "e0b75c32f773201ebca2184d94dfc34f6e09470c7cf6e425d48b270e516fd909",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libglx0_1.7.0-3_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/libg/libglvnd/libglx0_1.7.0-3_amd64.deb"
     },
     {
       "package": "liblzma-dev",
@@ -63,7 +63,7 @@
       "filename": "liblzma-dev_5.8.3-1ubuntu0.1_amd64.deb",
       "bytes": 178788,
       "sha256": "b00302651654508be52052cd454851f7e1828f9d7ea8bb4cd4f1758084d66e1d",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/x/xz-utils/liblzma-dev_5.8.3-1ubuntu0.1_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/x/xz-utils/liblzma-dev_5.8.3-1ubuntu0.1_amd64.deb"
     },
     {
       "package": "liblzma5",
@@ -71,7 +71,7 @@
       "filename": "liblzma5_5.8.3-1ubuntu0.1_amd64.deb",
       "bytes": 145800,
       "sha256": "da480a60b02a80fd529904dc0a92dae5d537864a9412909e45fbd9dd46f26e2f",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/x/xz-utils/liblzma5_5.8.3-1ubuntu0.1_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/x/xz-utils/liblzma5_5.8.3-1ubuntu0.1_amd64.deb"
     },
     {
       "package": "libssl-dev",
@@ -79,7 +79,7 @@
       "filename": "libssl-dev_3.5.5-1ubuntu3.7_amd64.deb",
       "bytes": 2936724,
       "sha256": "d1cf6cafb141490b7020e392964b1f901835d60cb88c3a68ef0f95ef5e930de4",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl-dev_3.5.5-1ubuntu3.7_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/o/openssl/libssl-dev_3.5.5-1ubuntu3.7_amd64.deb"
     },
     {
       "package": "libssl3t64",
@@ -87,7 +87,7 @@
       "filename": "libssl3t64_3.5.5-1ubuntu3.7_amd64.deb",
       "bytes": 2368026,
       "sha256": "3ff73e121f6cd4f19e80ab4329dfd914108b3936c9db3708200203a9b245b34d",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl3t64_3.5.5-1ubuntu3.7_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/o/openssl/libssl3t64_3.5.5-1ubuntu3.7_amd64.deb"
     },
     {
       "package": "zlib1g",
@@ -95,7 +95,7 @@
       "filename": "zlib1g_1%3a1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb",
       "bytes": 61786,
       "sha256": "10084666f747247550c3e82f9a12cbfd9184c19241a42eb34d8893ecb8e03b35",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb"
     },
     {
       "package": "zlib1g-dev",
@@ -103,7 +103,7 @@
       "filename": "zlib1g-dev_1%3a1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb",
       "bytes": 895424,
       "sha256": "2e4663ab8d018aff8351ee949e53971911b2aca3491eefde61e82111ee83cbc3",
-      "url": "https://us.archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb"
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261107T000000Z/pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb"
     }
   ]
 }
