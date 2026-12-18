@@ -12,6 +12,8 @@ import { otherStudioId, registerCleanup, testSecret, workspaceFixture } from '..
 import { openStudioIntake } from '../../intake/intakeService';
 import { createUploadGuard } from '../../intake/uploadGuard';
 import { openMediaSubsystem } from '../../mediaSubsystem';
+import { createBatchSummaries } from '../../batches/batchSummaries';
+import { createBatchRoutes } from '../batchRoutes';
 
 const applications: StudioApplication[] = [];
 afterEach(async () => { for (const app of applications.splice(0).reverse()) await app.close(); });
@@ -24,7 +26,7 @@ async function httpFixture() {
   registerCleanup(() => intake.close());
   const imports = await openMediaSubsystem({ config: f.config, db: f.db, now: Date.now, intake, uploadGuard });
   registerCleanup(() => imports.close());
-  const app = createStudioApplication({ config: f.config, registry, intake, publicRoutes: imports.publicRoutes, operatorRoutes: imports.operatorRoutes });
+  const app = createStudioApplication({ config: f.config, registry, intake, publicRoutes: imports.publicRoutes, operatorRoutes: [...imports.operatorRoutes, createBatchRoutes(createBatchSummaries(f.db))] });
   applications.push(app);
   const address = await app.listen();
   const project = registry.createProject('Project');

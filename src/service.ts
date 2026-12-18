@@ -9,6 +9,8 @@ import { openStudioIntake } from './intake/intakeService';
 import type { StudioIntake } from './intake/intakeTypes';
 import { openMediaSubsystem } from './mediaSubsystem';
 import type { MediaSubsystem } from './mediaSubsystem';
+import { createBatchSummaries } from './batches/batchSummaries';
+import { createBatchRoutes } from './http/batchRoutes';
 
 export interface StudioService { address: URL; close(): Promise<void> }
 
@@ -36,7 +38,7 @@ export async function startStudioService(input: StudioConfig): Promise<StudioSer
     const uploadGuard = createUploadGuard();
     intake = await openStudioIntake({ config, db: database, now: Date.now, uploadGuard });
     imports = await openMediaSubsystem({ config, db: database, now: Date.now, intake, uploadGuard });
-    application = createStudioApplication({ config, registry, intake, publicRoutes: imports.publicRoutes, operatorRoutes: imports.operatorRoutes });
+    application = createStudioApplication({ config, registry, intake, publicRoutes: imports.publicRoutes, operatorRoutes: [...imports.operatorRoutes, createBatchRoutes(createBatchSummaries(database))] });
     const app = application;
     const boundAddress = await app.listen();
     const address = config.containerMode ? new URL(`http://127.0.0.1:${boundAddress.port}`) : boundAddress;
