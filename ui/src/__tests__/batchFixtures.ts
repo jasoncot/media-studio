@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import type { BatchSummary } from '../../../shared/batchDtos';
 
 export const BATCH_ID = '10000000-0000-4000-8000-0000000000b1';
@@ -18,3 +19,26 @@ export function batch(overrides: Overrides = {}): BatchSummary {
   };
 }
 export const verified = { state: 'bytes_verified' as const, committedBytes: 1_000_000_000 };
+
+// A fake studio server: the first matching handler answers; photographer and project lists have defaults.
+export interface Call { method: string; path: string; key: string | undefined; body: unknown }
+export type Handler = [method: string, path: string | RegExp, reply: (call: Call, index: number) => Response | Error];
+export const json = (value: unknown, status = 200, headers: Record<string, string> = {}): Response => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+export function serve(handlers: Handler[]): Call[] {
+  const calls: Call[] = [];
+  vi.stubGlobal('fetch', vi.fn((path: string, init: RequestInit = {}) => {
+    const method = init.method ?? 'GET', headers = (init.headers ?? {}) as Record<string, string>;
+    const call: Call = { method, path, key: headers['Idempotency-Key'], body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body };
+    calls.push(call);
+    const lists: Record<string, unknown> = { '/api/v1/photographers': { items: [{ id: PHOTOGRAPHER_ID, name: 'Jane', createdAt: 1 }], nextAfter: null }, '/api/v1/projects': { items: [{ id: PROJECT_ID, name: 'Rooftop', createdAt: 1 }], nextAfter: null } };
+    for (const [verb, pattern, reply] of handlers) {
+      if (verb !== method || !(typeof pattern === 'string' ? path === pattern : pattern.test(path))) continue;
+      const result = reply(call, calls.filter(other => other.method === verb && (typeof pattern === 'string' ? other.path === pattern : pattern.test(other.path))).length - 1);
+      return result instanceof Error ? Promise.reject(result) : Promise.resolve(result);
+    }
+    const list = Object.entries(lists).find(([prefix]) => path.startsWith(prefix + '?'));
+    return Promise.resolve(json(list ? list[1] : { items: [], nextAfter: null }));
+  }));
+  return calls;
+}
+export const posts = (calls: Call[], path: string): Call[] => calls.filter(call => call.method === 'POST' && call.path === path);

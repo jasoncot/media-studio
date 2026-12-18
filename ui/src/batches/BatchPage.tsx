@@ -8,6 +8,7 @@ import type { Message } from '../messages';
 import { ReviewApiError } from '../request';
 import type { Route } from '../route';
 import type { StudioApi } from '../studioApi';
+import AnalyseStep, { AuthorizeForm, PURPOSE_LABELS, useAnalysisFlow } from './AnalyseStep';
 import ImportStep from './ImportStep';
 import { stageOf } from './nextAction';
 import type { Stage } from './nextAction';
@@ -41,6 +42,7 @@ export default function BatchPage({ api, submissionId: initialId, onReplaceRoute
     // Replace, not push, so Back doesn't return to a half-made new batch; the page stays mounted.
     onRegistered: id => { onReplaceRoute({ page: 'batch', submissionId: id }); setSubmissionId(id); },
   });
+  const analysis = useAnalysisFlow({ api, batch, onChanged: refresh, onUnauthorized: () => unauthorized.current() });
   useEffect(() => {
     if (!submissionId) return;
     const controller = new AbortController();
@@ -55,7 +57,8 @@ export default function BatchPage({ api, submissionId: initialId, onReplaceRoute
   }, [submissionId, stage, refresh]);
 
   const uploading = flow.phase !== 'idle' && flow.phase !== 'complete';
-  const current = !submissionId ? 0 : uploading ? 1 : !batch ? 1 : SECTION_OF[stage];
+  // Once purposes are granted, a batch still waiting to start analysis is on the Analyse step.
+  const current = !submissionId ? 0 : uploading ? 1 : !batch ? 1 : stage === 'authorize' && batch.purposes.length > 0 ? 4 : SECTION_OF[stage];
   if (submissionId && !batch && loadError) return <section className="batch-page"><Problem message={loadError} /><a href="#/batches">Back to Batches</a></section>;
   const skipped = batch?.import ? batch.import.rejected + batch.import.ignored : 0;
   return <section className="batch-page">
@@ -73,8 +76,11 @@ export default function BatchPage({ api, submissionId: initialId, onReplaceRoute
     <Step index={2} current={current} title="Import" summary={batch?.import ? `Imported ${batch.import.importedImages} images${skipped ? `, ${skipped} skipped` : ''}` : undefined}>
       {batch && <ImportStep api={api} batch={batch} stage={stage} onChanged={refresh} onError={fail} />}
     </Step>
-    {/* Authorize and Analyse arrive in the next step of US-100; until then they stay greyed. */}
-    <Step index={3} current={Math.min(current, 3) === 3 ? -1 : current} title="Authorize" />
-    <Step index={4} current={-1} title="Analyse" />
+    <Step index={3} current={current} title="Authorize" summary={batch?.purposes.length ? batch.purposes.map(purpose => PURPOSE_LABELS[purpose]).join(' · ') : undefined}>
+      <AuthorizeForm flow={analysis} />
+    </Step>
+    <Step index={4} current={current} title="Analyse" summary={batch?.analysis ? `${batch.analysis.counts.entries} images analysed` : undefined}>
+      {batch && <AnalyseStep api={api} batch={batch} stage={stage} flow={analysis} onChanged={refresh} onUnauthorized={() => unauthorized.current()} />}
+    </Step>
   </section>;
 }

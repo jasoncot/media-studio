@@ -2,35 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Shell from '../Shell';
 import { SessionProvider } from '../useSession';
-import { batch, BATCH_ID, OTHER_ID, PHOTOGRAPHER_ID, PROJECT_ID, verified } from './batchFixtures';
+import { batch, BATCH_ID, json, OTHER_ID, PHOTOGRAPHER_ID, posts, PROJECT_ID, serve, verified } from './batchFixtures';
+import type { Handler } from './batchFixtures';
 
-interface Call { method: string; path: string; key: string | undefined; body: unknown }
-type Handler = [method: string, path: string | RegExp, reply: (call: Call, index: number) => Response | Error];
-const json = (value: unknown, status = 200, headers: Record<string, string> = {}): Response => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json', ...headers } });
-function serve(handlers: Handler[]): Call[] {
-  const calls: Call[] = [];
-  vi.stubGlobal('fetch', vi.fn((path: string, init: RequestInit = {}) => {
-    const method = init.method ?? 'GET', headers = (init.headers ?? {}) as Record<string, string>;
-    const call: Call = { method, path, key: headers['Idempotency-Key'], body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body };
-    calls.push(call);
-    const lists: Record<string, unknown> = { '/api/v1/photographers': { items: [{ id: PHOTOGRAPHER_ID, name: 'Jane', createdAt: 1 }], nextAfter: null }, '/api/v1/projects': { items: [{ id: PROJECT_ID, name: 'Rooftop', createdAt: 1 }], nextAfter: null } };
-    for (const [verb, pattern, reply] of handlers) {
-      if (verb !== method || !(typeof pattern === 'string' ? path === pattern : pattern.test(path))) continue;
-      const result = reply(call, calls.filter(other => other.method === verb && (typeof pattern === 'string' ? other.path === pattern : pattern.test(other.path))).length - 1);
-      return result instanceof Error ? Promise.reject(result) : Promise.resolve(result);
-    }
-    const list = Object.entries(lists).find(([prefix]) => path.startsWith(prefix + '?'));
-    return Promise.resolve(json(list ? list[1] : { items: [], nextAfter: null }));
-  }));
-  return calls;
-}
 const tus = (offset: number, length: number): Handler[] => [
   ['HEAD', '/api/v1/uploads/u1', () => new Response(null, { status: 200, headers: { 'Upload-Offset': String(offset), 'Upload-Length': String(length) } })],
   ['PATCH', '/api/v1/uploads/u1', () => new Response(null, { status: 204, headers: { 'Upload-Offset': String(length) } })],
 ];
 const allocated = (): Response => json({ upload: { uploadPath: '/api/v1/uploads/u1', committedBytes: 0, state: 'allocating' }, replayed: false }, 201);
 const registered = (): Response => json({ submission: { id: BATCH_ID }, replayed: false }, 201);
-const posts = (calls: Call[], path: string): Call[] => calls.filter(call => call.method === 'POST' && call.path === path);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); window.location.hash = ''; });
 
 function login(hash: string): void {
