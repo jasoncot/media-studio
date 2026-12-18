@@ -182,7 +182,7 @@ Before changing the shared launcher, Node/dependency lock or runtime, finish or 
 
 ## Private visual review
 
-Open `/review/` on the service's numeric loopback address and enter the studio operator Bearer credential. The public shell has no image or operator data. The credential lives in React memory; API and media requests send it in headers, images use authenticated Blob URLs, and logout/selection changes revoke those URLs. Reload requires login. Scripts, styles and fonts are local, with a restrictive CSP; credentials never belong in URLs, cookies or browser storage. Supplied cross-origin requests and unexpected Host/port values are rejected. This is one trusted operator role, not a photographer-facing account system.
+Open `/review/` on the service's numeric loopback address (or a host listed in `STUDIO_MEDIA_ALLOWED_HOSTS`) and enter the studio operator Bearer credential. The public shell has no image or operator data. The credential lives in React memory; API and media requests send it in headers, images use authenticated Blob URLs, and logout/selection changes revoke those URLs. Reload requires login. Scripts, styles and fonts are local, with a restrictive CSP; credentials never belong in URLs, cookies or browser storage. Supplied cross-origin requests and unexpected Host/port values are rejected. This is one trusted operator role, not a photographer-facing account system.
 
 Existing authorizations can be loaded after login using the submission-scoped, paginated `GET /api/v1/analysis/grants?submissionId=...&after=0&limit=100`. The UI shows the selected grant's submission, evidence, current revision and per-purpose entry counts; revocation applies to the explicitly selected purposes across that grant's scope. Changing the image/submission cannot silently retarget a retained receipt. Authorize contributed entry IDs explicitly using `POST /api/v1/analysis/grants` with submission, entries, purposes, evidence reference, material kind and optional expiry. Import declarations do not grant analysis. Review filters span eligible contributions in this studio, including separate photographer credits for shared source bytes.
 
@@ -201,6 +201,41 @@ Revocation/expiry immediately denies the affected purpose before asynchronous cl
 
 Analysis and renders share one active lane plus four queued jobs; import has its own lane. Automatic processing has120 seconds per image across stages/retries/continuations, with at most two automatic transient retries per entry/fingerprint, and one hour per batch excluding queue/offline time. Explicit continuation selects unfinished eligible entries into a new batch and preserves image/retry checkpoints. A job can be continued once: a repeat call with a new `Idempotency-Key` returns 409 `analysis_already_continued`, while a replay with the original key returns the same child. Manual rendering has separate bounded stages. Workers use2 GiB RAM, no swap, one CPU,32 tasks and64 MiB tmpfs with no network, GPU, database or credential access. Normalization is bounded to1280-edge RGB,1600-edge previews,320-edge thumbnails and512-edge crops, without upscaling. Worker output is also limited to1024 control frames and1 MiB of cumulative parsed control JSON per stage; empty/padded region batches are rejected before retention. Derived storage defaults to20 GiB with64 MiB per-image staging reservations and shared-disk free-space headroom. See the design for exact output/region/raster limits.
 
+## Batches and Status pages
+
+The same `/review/` app is the studio's setup wizard: after login it opens **Batches**, with **Review** (the workspace above) and **Status** in the top bar. Every step that used to need curl is a button. The page lives in the address hash (`#/batches`, `#/batches/<submissionId>`, `#/review?submission=<id>`, `#/status`), which never carries the credential. Enter the operator secret again after every reload: it is kept only in the page's memory.
+
+A batch is one ZIP of at most 1,000,000,000 bytes (1 GB) for one photographer and one project. **+ New batch** walks through five steps on one page; finished steps fold into a summary line and later ones stay greyed:
+
+1. **Who and what**: choose the photographer and project, or create either inline with **+ New**; choose the ZIP. The batch name defaults to the file name.
+2. **Upload**: registers the batch and sends the ZIP in 4 MiB pieces. Progress is what the studio has stored, so a lost connection never skips a piece. **Pause** stops after the current piece; **Cancel** asks first and deletes what was sent. Only one batch can upload at a time; the page names the one that is and links to it.
+3. **Import**: one option, "This ZIP includes a manifest.csv" (off by default). The page shows imported, rejected and ignored counts and lists skipped files with plain reasons. An import with issues needs **Acknowledge**, which starts the 48-hour countdown for deleting the uploaded ZIP; imported photos stay.
+4. **Authorize**: "Face crops (for grouping by model)" and "People masked out (for grouping by location)", both on by default, and a **Permission record** saying where the models' permission is kept. The grant covers every image in the batch.
+5. **Analyse**: automatic analysis of every image, with progress, **Cancel analysis**, and **Open in review** when done.
+
+The Batches list shows each batch's next action:
+
+| Where the batch is | Next action |
+| --- | --- |
+| Registered, nothing uploaded | Upload ZIP |
+| Partly uploaded or paused | Resume upload |
+| Verifying the upload | (wait) |
+| Upload failed, rejected, cancelled or expired; import rejected or cancelled | Shows the reason, then "Start a new batch with this ZIP" |
+| Uploaded, not imported | Import |
+| Importing, or import interrupted (with **Retry import**) | View progress |
+| Imported with issues, not acknowledged | Review issues |
+| Imported, not authorized | Authorize & analyse |
+| Analysing | View progress |
+| Stopped after its one-hour budget with images left | Continue analysis |
+| Stopped for another reason | Shows the reason, then Retry |
+| Analysed | Open in review |
+
+**Resuming an upload.** Closing or reloading the page loses the chosen file. Open the batch and choose the same ZIP again: a file of a different size is refused before anything is sent, and in the same page session a different name or modified time asks first. The studio checks the bytes themselves only at import. Leaving the batch page pauses its upload after the current piece; coming back offers **Resume upload**.
+
+**Automatic continuation.** An analysis run has one hour of processing time. While a batch's page is open, a run that stops with images left (`analysis_budget_exhausted`) is continued automatically a few seconds later, and the page shows "Continuing automatically · run N" with a **Stop** control for the rest of that page session. A run that finished no images is not continued by itself; the page explains why and offers **Continue analysis**. Nothing continues while the page is closed. A run can be continued only once, so two open tabs never start two runs for the same images.
+
+**Status** shows server health, free upload space, import workers and each analysis stage (prepare, face, person, segment, render) in plain words with a next step, refreshed every 15 seconds. The top-bar badge reads "Status ● ready", or turns amber with "needs attention" when any of them is unavailable. On Ubuntu 23.10 and later, "The import sandbox can't start on this host" points to [Linux hosts that restrict user namespaces](#linux-hosts-that-restrict-user-namespaces-ubuntu-2310-and-later).
+
 ## Verification and remaining milestones
 
 ```sh
@@ -213,7 +248,7 @@ npm run lint
 npm run build
 npm run test:worker
 npm run test:analysis:worker
-npm run test:browser
+npm run test:browser          # or, on a Linux Docker host: scripts/check-browser-in-docker.sh
 node scripts/check-analysis.mjs
 node scripts/check-import.mjs
 node scripts/check-intake.mjs
@@ -223,9 +258,9 @@ Tests use isolated temporary directories and loopback ports, including child-pro
 
 The explicit acceptance command streams a synthetic **1,000,000,000-byte ZIP**, kills a process mid-chunk, resumes after restart, checks the declared SHA-256, verifies retained quotas/no downloads, and cancels the archive. It needs space for that temporary archive plus the 1 GiB headroom; it cleans up its own workspace and children. Reported time and Linux `/proc` peak RSS are local observations, not delivery guarantees. The transport dependency is pinned `@tus/server` 2.4.6 (MIT).
 
-For browser tests install the pinned Playwright Chromium with `npx playwright install chromium` during explicit setup; never at service startup. Tests use the licensed NASA fixture and synthetic images, isolated operator imports/grants and disposable deployments. Automatic traces/video are disabled to avoid retaining credentials or private media. The accepted fixture screenshot is explicit. The process harness parks the unchanged built API with an external preload at derivative staging, physical promotion, final references and review/render handoff, then kills/restarts it. It also checks a full queue, a real vision-worker failure, ZIP retirement and zero final charges/files/live units.
+For browser tests install the pinned Playwright Chromium with `npx playwright install chromium` during explicit setup; never at service startup. The browser fixture runs the service natively, so its workers need the same cgroup v2, user systemd manager and bubblewrap as import. On a Linux Docker host, `scripts/check-browser-in-docker.sh` provides them: it builds `docker/browser-test/Dockerfile` (the studio image plus Chromium), runs a copy of this checkout in a privileged container like Compose's, adds the checkout's analysis workers to the image's runtime (`STUDIO_BROWSER_ANALYSIS_RUNTIME_DIRECTORY` points the fixture at it), and removes the container afterwards. Tests use the licensed NASA fixture and synthetic images, isolated operator imports/grants and disposable deployments. Automatic traces/video are disabled to avoid retaining credentials or private media. The accepted fixture screenshot is explicit. The process harness parks the unchanged built API with an external preload at derivative staging, physical promotion, final references and review/render handoff, then kills/restarts it. It also checks a full queue, a real vision-worker failure, ZIP retirement and zero final charges/files/live units.
 
-The [intake acceptance record](../docs/manual-testing/2026-10-30-studio-media-intake.md), [import record](../docs/manual-testing/2026-10-31-studio-media-import.md) and [detection record](../docs/manual-testing/2026-11-01-studio-detection-review.md) distinguish actual evidence from pending work. Representative studio evaluation, participant-purpose operating processes, user roles, browser intake, background comparisons, mosaic output, scheduled original expiry and backup/restore acceptance remain pending. The optional collection-grouping branch remains a documented architectural boundary with no matching implementation. General studio intake remains gated by the roadmap's operating acceptance.
+The [intake acceptance record](../docs/manual-testing/2026-10-30-studio-media-intake.md), [import record](../docs/manual-testing/2026-10-31-studio-media-import.md) and [detection record](../docs/manual-testing/2026-11-01-studio-detection-review.md) distinguish actual evidence from pending work. Representative studio evaluation, participant-purpose operating processes, user roles, background comparisons, mosaic output, scheduled original expiry and backup/restore acceptance remain pending. The optional collection-grouping branch remains a documented architectural boundary with no matching implementation. General studio intake remains gated by the roadmap's operating acceptance.
 
 
 The final independent review's two deferred Minor items are documented in the [acceptance record](../docs/manual-testing/2026-11-01-studio-detection-review.md): the API `profileRef` filter currently means accepted crop labels rather than image-level declared profiles, and independent overlay toggles/immediate crop-draft preview/crop undo are not yet present. The optional identity-grouping boundary remains separate.

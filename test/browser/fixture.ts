@@ -26,7 +26,7 @@ export interface BrowserFixture {
 }
 export async function createBrowserFixture():Promise<BrowserFixture> {
   const root=await mkdtemp(join(tmpdir(),'studio-browser-')),data=join(root,'data'),secret=randomBytes(32).toString('hex'),studioId=randomUUID(),contributions:Contribution[]=[];
-  const env={...process.env,STUDIO_MEDIA_STUDIO_ID:studioId,STUDIO_MEDIA_DATA_DIRECTORY:data,STUDIO_MEDIA_ADMIN_SECRET:secret,STUDIO_MEDIA_BIND_HOST:'127.0.0.1',STUDIO_MEDIA_PORT:'0',STUDIO_MEDIA_WORKER_RUNTIME_DIRECTORY:fileURLToPath(new URL('../../dist/workers',import.meta.url)),STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY:fileURLToPath(new URL('../../.analysis-runtime',import.meta.url))};
+  const env={...process.env,STUDIO_MEDIA_STUDIO_ID:studioId,STUDIO_MEDIA_DATA_DIRECTORY:data,STUDIO_MEDIA_ADMIN_SECRET:secret,STUDIO_MEDIA_BIND_HOST:'127.0.0.1',STUDIO_MEDIA_PORT:'0',STUDIO_MEDIA_WORKER_RUNTIME_DIRECTORY:fileURLToPath(new URL('../../dist/workers',import.meta.url)),STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY:process.env.STUDIO_BROWSER_ANALYSIS_RUNTIME_DIRECTORY??fileURLToPath(new URL('../../.analysis-runtime',import.meta.url))};
   let child:ChildProcess|undefined,exited:Promise<void>|undefined,url:URL|undefined,projectId:string|undefined;
   async function launch():Promise<void>{
     child=spawn(process.execPath,[fileURLToPath(new URL('../../dist/main.mjs',import.meta.url))],{env,stdio:['ignore','pipe','pipe']});const current=child;exited=new Promise(accept=>current.once('close',()=>accept()));let pending='';

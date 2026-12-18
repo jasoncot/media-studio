@@ -13,6 +13,8 @@ playwright-report
 compose.yml
 compose.apparmor.yml
 docker/apparmor
+docker/browser-test
+scripts/check-browser-in-docker.sh
 scripts/check-docker*.mjs
 scripts/check-compose-config.mjs
 resources/evaluation/astronaut.png
