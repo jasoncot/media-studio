@@ -232,7 +232,7 @@ The Batches list shows each batch's next action:
 
 **Resuming an upload.** Closing or reloading the page loses the chosen file. Open the batch and choose the same ZIP again: a file of a different size is refused before anything is sent, and in the same page session a different name or modified time asks first. The studio checks the bytes themselves only at import. Leaving the batch page pauses its upload after the current piece; coming back offers **Resume upload**.
 
-**Automatic continuation.** An analysis run has one hour of processing time. While a batch's page is open, a run that stops with images left (`analysis_budget_exhausted`) is continued automatically a few seconds later, and the page shows "Continuing automatically · run N" with a **Stop** control for the rest of that page session. A run that finished no images is not continued by itself; the page explains why and offers **Continue analysis**. Nothing continues while the page is closed. A run can be continued only once, so two open tabs never start two runs for the same images.
+**Automatic continuation.** An analysis run has one hour of processing time. While a batch's page is open, a run that stops with images left (`analysis_budget_exhausted`) is continued automatically a few seconds later (within about 30 seconds while the tab is in the background), and the page shows "Continuing automatically · run N" with a **Stop** control for the rest of that page session. A run that finished no images is not continued by itself; the page explains why and offers **Continue analysis**. If the studio refuses a continuation (for example, too many runs are already waiting), the page says why and offers **Continue analysis** instead of retrying on its own. Nothing continues while the page is closed. Progress counts the whole batch across runs, and **Show image outcomes** lists, by file name, every image that failed, was skipped or finished incomplete, with the reasons. A run can be continued only once, so two open tabs never start two runs for the same images.
 
 **Status** shows server health, free upload space, import workers and each analysis stage (prepare, face, person, segment, render) in plain words with a next step, refreshed every 15 seconds. The top-bar badge reads "Status ● ready", or turns amber with "needs attention" when any of them is unavailable. On Ubuntu 23.10 and later, "The import sandbox can't start on this host" points to [Linux hosts that restrict user namespaces](#linux-hosts-that-restrict-user-namespaces-ubuntu-2310-and-later).
 
@@ -300,18 +300,18 @@ docker compose logs --tail=100 studio-media
 curl --fail http://127.0.0.1:8792/healthz
 ```
 
-Open `http://127.0.0.1:8792/review/` in the same Mac or Linux machine. Change only `STUDIO_MEDIA_HOST_PORT` in `.env` if port 8792 is already in use. Container mode overrides the service bind to `0.0.0.0` internally; Compose binds the host side to `127.0.0.1` and the HTTP Host/Origin checks still accept loopback only.
+Open `http://127.0.0.1:8792/review/` in the same Mac or Linux machine. Keep `STUDIO_MEDIA_HOST_PORT` at `8792`: the Host/Origin check compares the port in the browser's address with the service's own port, so publishing on another host port makes every request fail with 403 `invalid_origin`. If 8792 is taken on the host, free it. Container mode overrides the service bind to `0.0.0.0` internally; Compose binds the host side to `127.0.0.1` and the HTTP Host/Origin checks still accept loopback only.
 
 ### Reaching the studio from your LAN
 
 By default the studio answers only on the Docker host itself. To open it from other machines on your network, set two values in `.env` and run `docker compose up -d`:
 
 ```sh
-STUDIO_MEDIA_HOST_ADDR=0.0.0.0                  # publish on the host's network interfaces, not only 127.0.0.1
+STUDIO_MEDIA_HOST_ADDR=192.168.0.55             # the Docker host's LAN address, not only 127.0.0.1
 STUDIO_MEDIA_ALLOWED_HOSTS=bananas.trailoff.net # the names or IPs you type in the browser, comma-separated
 ```
 
-`STUDIO_MEDIA_ALLOWED_HOSTS` takes up to 16 host names or IP addresses, without ports or wildcards; case and a trailing dot don't matter. The server still refuses any request whose `Host` or `Origin` names another host, so other websites can't drive it through your browser. Keep `STUDIO_MEDIA_HOST_PORT` at `8792` for LAN use: the check also compares the port in the browser's address with the service's own port.
+Prefer the host's own LAN address over `0.0.0.0`: `0.0.0.0` publishes the port on every interface, including VPN and public ones, and Docker's published ports are not filtered by `ufw` (see Docker's "Packet filtering and firewalls" documentation). Give the host a fixed LAN address (a DHCP reservation), or Compose can't publish once the address changes. `STUDIO_MEDIA_ALLOWED_HOSTS` takes up to 16 host names or IP addresses, without ports or wildcards; case and a trailing dot don't matter. The server still refuses any request whose `Host` or `Origin` names another host, so other websites can't drive it through your browser. Keep `STUDIO_MEDIA_HOST_PORT` at `8792` for LAN use: the check also compares the port in the browser's address with the service's own port.
 
 This is plain HTTP. The operator secret crosses your network unencrypted in every request, so use LAN access only on a network you trust.
 

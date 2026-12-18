@@ -1,4 +1,4 @@
-import type { AnalysisJob, Capability, GrantReceipt, Purpose } from '../../shared/analysisDtos';
+import type { AnalysisEntryOutcome, AnalysisJob, Capability, GrantReceipt, Purpose } from '../../shared/analysisDtos';
 import type { BatchPage, BatchSummary, BatchUploadState, NamedRecord, NamedRecordPage } from '../../shared/batchDtos';
 import { createRequest, ReviewApiError } from './request';
 
@@ -32,6 +32,8 @@ export interface StudioApi {
   grant(submissionId: string, purposes: Purpose[], evidenceRef: string, key: string): Promise<GrantReceipt>;
   startAnalysis(submissionId: string, purposes: Purpose[], key: string): Promise<AnalysisJob>;
   job(jobId: string, signal?: AbortSignal): Promise<AnalysisJob>;
+  /** One page (up to 100) of a run's per-image outcomes, and the run it continued. */
+  outcomes(jobId: string, after: number, signal?: AbortSignal): Promise<{ parentContinuationId: string | null; outcomes: AnalysisEntryOutcome[]; nextAfter: number | null }>;
   continueJob(jobId: string, key: string): Promise<AnalysisJob>;
   retryJob(jobId: string, key: string): Promise<AnalysisJob>;
   cancelJob(jobId: string, key: string): Promise<AnalysisJob>;
@@ -67,6 +69,10 @@ export function createStudioApi(getCredential: () => string | null): StudioApi {
     grant: (submissionId, purposes, evidenceRef, key) => request('/api/v1/analysis/grants', undefined, 'POST', { submissionId, entryIds: null, purposes, evidenceRef, materialKind: 'authorized_pilot', expiresAt: null }, key),
     async startAnalysis(submissionId, purposes, key) { return (await request<{ job: AnalysisJob }>(`/api/v1/submissions/${id(submissionId)}/analysis`, undefined, 'POST', { entryIds: null, purposes, mode: 'automatic' }, key)).job; },
     async job(jobId, signal) { return (await request<{ job: AnalysisJob }>(`/api/v1/analysis/jobs/${id(jobId)}?after=0&limit=1`, signal)).job; },
+    async outcomes(jobId, after, signal) {
+      const job = (await request<{ job: AnalysisJob }>(`/api/v1/analysis/jobs/${id(jobId)}?after=${after}&limit=100`, signal)).job;
+      return { parentContinuationId: job.parentContinuationId, outcomes: job.outcomes ?? [], nextAfter: job.nextOutcomeAfter ?? null };
+    },
     continueJob: (jobId, key) => jobAction(jobId, 'continue', key),
     retryJob: (jobId, key) => jobAction(jobId, 'retry', key),
     cancelJob: (jobId, key) => jobAction(jobId, 'cancel', key),

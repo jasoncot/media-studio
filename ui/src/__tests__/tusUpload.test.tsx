@@ -53,6 +53,11 @@ describe('resumable upload', () => {
     expect(await startUpload({ file: blob(9_000_000), uploadPath: '/u', credential: 's', onProgress: () => undefined, fetchImpl: f.fetchImpl, sleep: instant }).done).toEqual({ kind: 'unauthorized' });
     expect(f.calls.map(call => call.method)).toEqual(['HEAD', 'PATCH']);
   });
+  it('stops on 403 without retrying', async () => {
+    const f = fakeServer(9_000_000, { step: index => index === 1 ? () => new Response(JSON.stringify({ error: 'invalid_origin' }), { status: 403 }) : undefined });
+    expect(await startUpload({ file: blob(9_000_000), uploadPath: '/u', credential: 's', onProgress: () => undefined, fetchImpl: f.fetchImpl, sleep: instant }).done).toEqual({ kind: 'unauthorized' });
+    expect(f.calls.map(call => call.method)).toEqual(['HEAD', 'PATCH']);
+  });
   it('ends on 410', async () => {
     const f = fakeServer(9_000_000, { step: () => () => new Response(null, { status: 410 }) });
     expect(await startUpload({ file: blob(9_000_000), uploadPath: '/u', credential: 's', onProgress: () => undefined, fetchImpl: f.fetchImpl, sleep: instant }).done).toEqual({ kind: 'gone' });

@@ -16,7 +16,7 @@ describe('exclusion draft saving', () => {
   it('keeps unsaved exclusions and their basis after background reprocessing',async()=>{
     const value=report();value.purpose='exclusion_review';const createDraft=vi.fn().mockResolvedValue({id:'draft'}),appendDraft=vi.fn().mockResolvedValue({}),saveExclusions=vi.fn().mockResolvedValue({revision:1});
     const api={createDraft,appendDraft,saveExclusions} as unknown as ReviewApi,selected={entryId:'entry',status:'available' as const,purpose:'exclusion_review' as const,seq:1,submissionId:'submission',projectId:'project',photographerId:'photographer',displayName:'Fixture',thumbnail:null,reviewState:'pending' as const,renderState:'pending' as const,hasNewProposals:false};
-    const props={api,session:{credential:null,login(){},logout(){}},selected,purpose:'exclusion_review' as const,onRefresh(){}};
+    const props={api,session:{credential:null,login(){},logout() {}, refused: false, refuse() {}},selected,purpose:'exclusion_review' as const,onRefresh(){}};
     const view=render(<ImageWorkspace {...props} report={value}/>);fireEvent.click(screen.getByRole('button',{name:'Add rectangle'}));
     view.rerender(<ImageWorkspace {...props} report={{...value,prepared:{...value.prepared!,id:'p2'},machine:{...value.machine!,id:'run2',preparedId:'p2'}}}/>);
     expect(screen.getByText(/Edits: 1/)).toBeTruthy();fireEvent.click(screen.getByRole('button',{name:'Save exclusion review'}));await waitFor(()=>expect(createDraft).toHaveBeenCalled());expect(createDraft.mock.calls[0][1]).toMatchObject({preparedId:'prepared',basisRunId:'run'});

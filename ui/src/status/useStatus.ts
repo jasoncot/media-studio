@@ -12,7 +12,7 @@ export function hasProblem(status: StudioStatus | null): boolean {
 // Polls the studio's health and capacity every 15 s while the page is visible; a refused credential logs out.
 export function useStatus(api: StudioApi): { status: StudioStatus | null; problem: boolean; refresh: () => void } {
   const session = useSession(); const [status, setStatus] = useState<StudioStatus | null>(null); const [tick, setTick] = useState(0);
-  const logout = useRef(() => session.logout()); logout.current = () => session.logout();
+  const refuse = useRef(() => session.refuse()); refuse.current = () => session.refuse();
   useEffect(() => {
     let closed = false, timer: number | undefined, controller: AbortController | undefined, first = true;
     const poll = async (): Promise<void> => {
@@ -22,7 +22,7 @@ export function useStatus(api: StudioApi): { status: StudioStatus | null; proble
         try { const value = await api.status(controller.signal); if (!closed) setStatus(value); }
         catch (error) {
           if (closed || controller.signal.aborted) return;
-          if (error instanceof ReviewApiError && (error.status === 401 || error.status === 403)) { logout.current(); return; }
+          if (error instanceof ReviewApiError && (error.status === 401 || error.status === 403)) { refuse.current(); return; }
           setStatus({ healthy: false, intake: null, imports: null, analysis: null });
         }
       }

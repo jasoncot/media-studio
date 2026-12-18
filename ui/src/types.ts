@@ -21,6 +21,7 @@ export interface ReviewApi {
   reference(kind: 'profile' | 'permission', ref: string, evidenceRef: string, signal?: AbortSignal): Promise<unknown>;
 }
 
-export interface Session { credential: string | null; login(credential: string): void; logout(): void }
+// refuse() is logout because the studio rejected the credential (401/403); the login screen then says so.
+export interface Session { credential: string | null; refused: boolean; login(credential: string): void; logout(): void; refuse(): void }
 export interface PrivateMediaState { url: string | null; state: 'idle' | 'loading' | 'ready' | 'denied' | 'error'; error: string | null }
 export type MediaRef = DerivedReferenceDTO;

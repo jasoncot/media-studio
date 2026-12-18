@@ -40,10 +40,10 @@ export default function Shell(): React.JSX.Element {
   const session = useSession(); const { route, navigation, replace } = useRoute();
   const api = useMemo(() => createStudioApi(() => session.credential), [session.credential]);
   if (!session.credential) return <App />;
-  return <SignedIn api={api} route={route} navigation={navigation} replace={replace} onLogout={() => session.logout()} />;
+  return <SignedIn api={api} route={route} navigation={navigation} replace={replace} onLogout={() => session.logout()} onRefused={() => session.refuse()} />;
 }
 
-function SignedIn({ api, route, navigation, replace, onLogout }: { api: StudioApi; route: Route; navigation: number; replace: (route: Route) => void; onLogout: () => void }): React.JSX.Element {
+function SignedIn({ api, route, navigation, replace, onLogout, onRefused }: { api: StudioApi; route: Route; navigation: number; replace: (route: Route) => void; onLogout: () => void; onRefused: () => void }): React.JSX.Element {
   const health = useStatus(api);
   const current: NavPage = route.page === 'batch' ? 'batches' : route.page;
   return <div className="app-shell">
@@ -55,6 +55,6 @@ function SignedIn({ api, route, navigation, replace, onLogout }: { api: StudioAp
     </header>
     {route.page === 'review'
       ? <App key={route.submissionId ?? ''} chrome={false} initialSubmissionId={route.submissionId ?? ''} />
-      : <main className="studio-page">{route.page === 'status' ? <StatusPage status={health.status} onRefresh={health.refresh} /> : route.page === 'batch' ? <BatchPage key={navigation} api={api} submissionId={route.submissionId} onReplaceRoute={replace} onUnauthorized={onLogout} /> : <BatchesPage api={api} onUnauthorized={onLogout} />}</main>}
+      : <main className="studio-page">{route.page === 'status' ? <StatusPage status={health.status} onRefresh={health.refresh} /> : route.page === 'batch' ? <BatchPage key={navigation} api={api} submissionId={route.submissionId} onReplaceRoute={replace} onUnauthorized={onRefused} /> : <BatchesPage api={api} onUnauthorized={onRefused} />}</main>}
   </div>;
 }

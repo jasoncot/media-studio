@@ -48,7 +48,8 @@ export function actionLabel(stage: Stage, batch: BatchSummary): string | null {
 
 const skipped = (batch: BatchSummary): number => (batch.import ? batch.import.rejected + batch.import.ignored : 0);
 const imported = (batch: BatchSummary): string => `Imported ${batch.import?.importedImages ?? 0} images${skipped(batch) ? `, ${skipped(batch)} skipped` : ''}`;
-const analysed = (batch: BatchSummary): number => (batch.analysis ? batch.analysis.counts.proposed + batch.analysis.counts.incomplete + batch.analysis.counts.failed : 0);
+// Whole-batch progress: a continuation run counts only the images it carried over.
+const analysed = (batch: BatchSummary): number => (batch.analysis ? batch.analysis.totals.proposed + batch.analysis.totals.incomplete + batch.analysis.totals.failed : 0);
 
 // One short line for the Batches list, for example "Uploaded 640 MB of 1 GB".
 export function stageLine(batch: BatchSummary, stage: Stage = stageOf(batch)): string {
@@ -61,8 +62,8 @@ export function stageLine(batch: BatchSummary, stage: Stage = stageOf(batch)): s
     case 'importing': return batch.import?.state === 'interrupted' ? `Import stopped: ${describeReason(batch.import.reasonCode).text}` : 'Importing';
     case 'import_issues': return `${imported(batch)} · needs acknowledgement`;
     case 'authorize': return imported(batch);
-    case 'analysing': return `Analysing ${analysed(batch)} of ${batch.analysis?.counts.entries ?? 0}`;
-    case 'continue': return `Analysis paused after its hour · ${analysed(batch)} of ${batch.analysis?.counts.entries ?? 0} done`;
+    case 'analysing': return `Analysing ${analysed(batch)} of ${batch.analysis?.totals.entries ?? 0}`;
+    case 'continue': return `Analysis paused after its hour · ${analysed(batch)} of ${batch.analysis?.totals.entries ?? 0} done`;
     case 'retry': return `Analysis stopped: ${describeReason(batch.analysis?.reasonCode ?? null).text}`;
     case 'ready': return `Ready · ${batch.import?.importedImages ?? 0} images`;
     case 'withdrawn': return 'Withdrawn';

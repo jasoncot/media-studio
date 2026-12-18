@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { actionLabel, stageOf } from '../batches/nextAction';
+import { actionLabel, stageLine, stageOf } from '../batches/nextAction';
 import { batch, verified } from './batchFixtures';
 
 describe('next action', () => {
+  it('counts analysis progress over the whole batch', () => {
+    const value = batch({ upload: verified, import: {}, analysis: { state: 'processing', counts: { entries: 92, prepared: 10, proposed: 3, incomplete: 0, failed: 0, pendingReviews: 0 }, totals: { entries: 212, proposed: 120, incomplete: 2, failed: 1 } } });
+    expect(stageLine(value)).toBe('Analysing 123 of 212');
+    const paused = batch({ upload: verified, import: {}, analysis: { state: 'interrupted', reasonCode: 'analysis_budget_exhausted', counts: { entries: 92, prepared: 10, proposed: 3, incomplete: 0, failed: 0, pendingReviews: 0 }, totals: { entries: 212, proposed: 120, incomplete: 2, failed: 1 } } });
+    expect(stageLine(paused)).toBe('Analysis paused after its hour · 123 of 212 done');
+  });
   it('maps every stage to the spec\'s action', () => {
     const rows: Array<[ReturnType<typeof batch>, string, string | null]> = [
       [batch(), 'upload', 'Upload ZIP'],

@@ -12,7 +12,7 @@ describe('crop review corrections', () => {
   it('discarding a pinned draft loads the newer saved review even if preparation is unchanged',()=>{
     const value=report();value.review={id:'r1',revision:1,preparedId:'prepared',basisRunId:'run',createdAt:1,crops:[{id:'crop',proposalId:'proposal',box:{x:10,y:10,width:20,height:20},disposition:'accepted',profileRef:null}]};
     const selected={entryId:'entry',status:'available' as const,purpose:'crop_review' as const,seq:1,submissionId:'submission',projectId:'project',photographerId:'photographer',displayName:'Fixture',thumbnail:null,reviewState:'reviewed' as const,renderState:'ready' as const,hasNewProposals:false};
-    const props={api:{} as ReviewApi,session:{credential:null,login(){},logout(){}},selected,purpose:'crop_review' as const,onRefresh(){}};
+    const props={api:{} as ReviewApi,session:{credential:null,login(){},logout() {}, refused: false, refuse() {}},selected,purpose:'crop_review' as const,onRefresh(){}};
     const view=render(<ImageWorkspace {...props} report={value}/>);fireEvent.change(screen.getByLabelText('x for crop 1'),{target:{value:'40'}});
     view.rerender(<ImageWorkspace {...props} report={{...value,review:{...value.review,id:'r2',revision:2,crops:[{...value.review.crops[0],box:{x:12,y:10,width:20,height:20}}]}}}/>);
     fireEvent.click(screen.getByRole('button',{name:'Discard local edits'}));expect(screen.getByLabelText<HTMLInputElement>('x for crop 1').value).toBe('12');
@@ -21,14 +21,14 @@ describe('crop review corrections', () => {
   it('distinguishes incomplete inference from a successful empty proposal set',()=>{
     const value=report();value.machine={...value.machine!,completeness:'incomplete',reasonCodes:['face_failed'],faceRegions:[]};
     const selected={entryId:'entry',status:'available' as const,purpose:'crop_review' as const,seq:1,submissionId:'submission',projectId:'project',photographerId:'photographer',displayName:'Fixture',thumbnail:null,reviewState:'pending' as const,renderState:'pending' as const,hasNewProposals:false};
-    render(<ImageWorkspace api={{} as ReviewApi} session={{credential:null,login(){},logout(){}}} selected={selected} purpose="crop_review" report={value} onRefresh={()=>{}}/>);
+    render(<ImageWorkspace api={{} as ReviewApi} session={{credential:null,login(){},logout() {}, refused: false, refuse() {}}} selected={selected} purpose="crop_review" report={value} onRefresh={()=>{}}/>);
     expect(screen.getByText(/Automatic proposals incomplete/)).toBeTruthy();expect(screen.getByText(/face_failed/)).toBeTruthy();expect(screen.getByRole('button',{name:'Add manual crop'})).toBeTruthy();
   });
 
   it('keeps the whole dirty crop basis when background reprocessing changes preparation',async()=>{
     const value=report(),saveCrops=vi.fn().mockResolvedValue({revision:1}),api={saveCrops} as unknown as ReviewApi;
     const selected={entryId:'entry',status:'available' as const,purpose:'crop_review' as const,seq:1,submissionId:'submission',projectId:'project',photographerId:'photographer',displayName:'Fixture',thumbnail:null,reviewState:'pending' as const,renderState:'pending' as const,hasNewProposals:false};
-    const props={api,session:{credential:null,login(){},logout(){}},selected,purpose:'crop_review' as const,onRefresh(){}};
+    const props={api,session:{credential:null,login(){},logout() {}, refused: false, refuse() {}},selected,purpose:'crop_review' as const,onRefresh(){}};
     const view=render(<ImageWorkspace {...props} report={value}/>);fireEvent.click(screen.getByRole('button',{name:'Add manual crop'}));fireEvent.change(screen.getByLabelText('x for crop 2'),{target:{value:'17'}});
     view.rerender(<ImageWorkspace {...props} report={{...value,prepared:{...value.prepared!,id:'p2'},machine:{...value.machine!,id:'run2',preparedId:'p2'}}}/>);
     expect(screen.getByLabelText<HTMLInputElement>('x for crop 2').value).toBe('17');fireEvent.click(screen.getByRole('button',{name:'Save crop review'}));await waitFor(()=>expect(saveCrops).toHaveBeenCalled());expect(saveCrops.mock.calls[0][1]).toMatchObject({preparedId:'prepared',basisRunId:'run'});
@@ -69,7 +69,7 @@ describe('crop review corrections', () => {
     value.newest = { prepared:{...value.prepared!,id:'new-prepared'},media:[],machine:{...value.machine!,id:'new-run',preparedId:'new-prepared'} };
     const saveCrops = vi.fn().mockResolvedValue({revision:2}); const api = {saveCrops} as unknown as ReviewApi;
     const selected = {entryId:'entry',status:'available' as const,purpose:'crop_review' as const,seq:1,submissionId:'submission',projectId:'project',photographerId:'photographer',displayName:'Fixture',thumbnail:null,reviewState:'reviewed' as const,renderState:'pending' as const,hasNewProposals:true};
-    render(<ImageWorkspace api={api} session={{credential:null,login() {},logout() {}}} selected={selected} purpose="crop_review" report={value} onRefresh={() => {}} />);
+    render(<ImageWorkspace api={api} session={{credential:null,login() {},logout() {}, refused: false, refuse() {}}} selected={selected} purpose="crop_review" report={value} onRefresh={() => {}} />);
     expect(screen.getByLabelText<HTMLInputElement>('x for crop 1').value).toBe('10');
     fireEvent.click(screen.getByRole('button',{name:'Review newer proposals'}));
     expect(screen.getByLabelText<HTMLInputElement>('Profile reference (assign explicitly)').value).toBe('');

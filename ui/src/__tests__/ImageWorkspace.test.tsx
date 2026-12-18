@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { usePrivateMedia } from '../usePrivateMedia';
 import type { DerivedReferenceDTO } from '../../../shared/analysisDtos';
 const ref: DerivedReferenceDTO = { id:'ref',entryId:'entry',purpose:'crop_review',generation:1,kind:'preview',bytes:10,mime:'image/webp',width:100,height:80,reviewRevision:null };
-const session = { credential:'secret',login() {},logout() {} };
+const session = { credential:'secret',login() {},logout() {}, refused: false, refuse() {} };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe('private preview ownership', () => {
   it('logoutReleasesEveryPrivateBlob', async () => {

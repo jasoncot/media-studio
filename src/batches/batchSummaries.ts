@@ -2,7 +2,7 @@ import type { SQLOutputValue } from 'node:sqlite';
 import { StudioError } from '../errors';
 import type { StudioDatabase } from '../storage/storageTypes';
 import type { AnalysisCounts, AnalysisState, Purpose } from '../../shared/analysisDtos';
-import type { BatchImportState, BatchPage, BatchSummary, BatchUploadState } from '../../shared/batchDtos';
+import type { AnalysisTotals, BatchImportState, BatchPage, BatchSummary, BatchUploadState } from '../../shared/batchDtos';
 
 // One read model per submission for the setup wizard (US-100). It reports states and counts only:
 // never import settings, entry paths or claims, so a withdrawn batch reveals nothing extra.
@@ -22,6 +22,17 @@ export function createBatchSummaries(db: StudioDatabase): BatchSummaries {
   const purposesOf = c.prepare("SELECT DISTINCT p.purpose FROM pilot_purposes p JOIN pilot_grants g ON g.id=p.grant_id WHERE g.submission_id=? AND p.state='active' ORDER BY p.purpose");
   const analysisOf = c.prepare("SELECT id,state,reason_code,counts_json,parent_continuation_id FROM analysis_jobs WHERE submission_id=? AND kind='analysis' ORDER BY rowid DESC LIMIT 1");
   const withdrawnOf = c.prepare('SELECT 1 AS found FROM media_withdrawals WHERE submission_id=?');
+  // A continuation carries only unfinished images, so every image finishes in exactly one run of the chain.
+  const chainOf = c.prepare('WITH RECURSIVE chain(id,parent,counts) AS (SELECT id,parent_continuation_id,counts_json FROM analysis_jobs WHERE id=? UNION ALL SELECT j.id,j.parent_continuation_id,j.counts_json FROM analysis_jobs j JOIN chain ON j.id=chain.parent) SELECT parent,counts FROM chain');
+  function totalsOf(jobId: string): AnalysisTotals {
+    const totals: AnalysisTotals = { entries: 0, proposed: 0, incomplete: 0, failed: 0 };
+    for (const row of chainOf.all(jobId)) {
+      const counts = JSON.parse(String(row.counts)) as Record<string, unknown>;
+      if (row.parent === null) totals.entries = numberField(counts.entries);
+      totals.proposed += numberField(counts.proposed); totals.incomplete += numberField(counts.incomplete); totals.failed += numberField(counts.failed);
+    }
+    return totals;
+  }
 
   function summarize(row: Row): BatchSummary {
     const id = String(row.id);
@@ -48,6 +59,7 @@ export function createBatchSummaries(db: StudioDatabase): BatchSummaries {
           entries: numberField(analysisCounts.entries), prepared: numberField(analysisCounts.prepared), proposed: numberField(analysisCounts.proposed),
           incomplete: numberField(analysisCounts.incomplete), failed: numberField(analysisCounts.failed), pendingReviews: numberField(analysisCounts.pendingReviews),
         } satisfies AnalysisCounts,
+        totals: totalsOf(String(analysis.id)),
         parentContinuationId: optionalText(analysis.parent_continuation_id),
       } : null,
       withdrawn: withdrawnOf.get(id) !== undefined,

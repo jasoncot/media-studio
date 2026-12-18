@@ -7,11 +7,14 @@ import Problem from '../Problem';
 import { ReviewApiError } from '../request';
 import { routeHash } from '../route';
 import type { StudioApi } from '../studioApi';
+import AnalysisOutcomes from './AnalysisOutcomes';
 import { shouldAutoContinue } from './autoContinue';
 import type { Stage } from './nextAction';
 import { useStepKey } from './stepKeys';
 
 const POLL_MS = 3000;
+// A background tab checks less often but keeps going: continuing is what keeps a long batch moving.
+const HIDDEN_POLL_MS = 30_000;
 export const PURPOSE_LABELS: Record<Purpose, string> = { crop_review: 'Face crops (for grouping by model)', exclusion_review: 'People masked out (for grouping by location)' };
 const PURPOSES: Purpose[] = ['crop_review', 'exclusion_review'];
 const EVIDENCE_HINT = "where the models' permission for these photos is recorded, for example 'Release forms, binder 3'";
@@ -62,6 +65,8 @@ export function AuthorizeForm({ flow }: { flow: AnalysisFlow }): React.JSX.Eleme
 // Step 5: the newest run's progress, cancel, retry, and continuing by itself while this page is open.
 export default function AnalyseStep({ api, batch, stage, flow, onChanged, onUnauthorized }: { api: StudioApi; batch: BatchSummary; stage: Stage; flow: AnalysisFlow; onChanged: () => void; onUnauthorized: () => void }): React.JSX.Element {
   const [job, setJob] = useState<AnalysisJob | null>(null); const [problem, setProblem] = useState<Message | null>(null);
+  // A failed read clears with the next good one; continueFailed holds the run whose continue was refused.
+  const [pollProblem, setPollProblem] = useState<Message | null>(null); const [continueFailed, setContinueFailed] = useState<string | null>(null);
   const [enabled, setEnabled] = useState(true); const [runs, setRuns] = useState(0); const [busy, setBusy] = useState(false);
   const continued = useRef(new Set<string>()), enabledRef = useRef(enabled); enabledRef.current = enabled;
   const continueKey = useStepKey('continue'), retryKey = useStepKey('retry'), cancelKey = useStepKey('cancel');
@@ -76,26 +81,30 @@ export default function AnalyseStep({ api, batch, stage, flow, onChanged, onUnau
       // Another tab (or an earlier visit) already continued it: follow the batch's newest run instead.
       if (error instanceof ReviewApiError && error.code === 'analysis_already_continued') { callbacks.current.onChanged(); return; }
       if (error instanceof TypeError) continued.current.delete(target.id); // lost connection: the next tick retries with the same key
+      else setContinueFailed(target.id); // refused (queue full, restarting…): offer the button rather than retrying on every tick
       fail(error); return;
     }
-    callbacks.current.onChanged();
+    setContinueFailed(null); callbacks.current.onChanged();
   }, [api, continueKey, fail]);
   const continueRef = useRef(continueJob); continueRef.current = continueJob;
 
   const polling = stage === 'analysing' || stage === 'continue';
   useEffect(() => {
     if (!jobId) return;
-    let closed = false, controller: AbortController | undefined;
+    let closed = false, controller: AbortController | undefined, last = 0;
     // The first read only shows the run; continuing waits for a tick, so the operator has a moment to Stop.
     const load = async (tick: boolean): Promise<void> => {
-      controller = new AbortController();
+      controller = new AbortController(); last = Date.now();
       try {
-        const value = await api.job(jobId, controller.signal); if (closed) return; setJob(value);
+        const value = await api.job(jobId, controller.signal); if (closed) return; setJob(value); setPollProblem(null);
         if (tick && shouldAutoContinue(value, enabledRef.current) && !continued.current.has(value.id)) await continueRef.current(value, true);
-      } catch (error) { if (!closed && !controller.signal.aborted) fail(error); }
+      } catch (error) {
+        if (closed || controller.signal.aborted) return;
+        if (isAuthFailure(error)) callbacks.current.onUnauthorized(); else setPollProblem(describeError(error));
+      }
     };
     void load(false);
-    const timer = polling ? window.setInterval(() => { if (document.visibilityState === 'visible') void load(true); }, POLL_MS) : undefined;
+    const timer = polling ? window.setInterval(() => { if (document.visibilityState === 'visible' || Date.now() - last >= HIDDEN_POLL_MS) void load(true); }, POLL_MS) : undefined;
     return () => { closed = true; controller?.abort(); if (timer !== undefined) window.clearInterval(timer); };
   }, [api, jobId, polling, fail]);
 
@@ -104,10 +113,12 @@ export default function AnalyseStep({ api, batch, stage, flow, onChanged, onUnau
     try { await run(); renew(); callbacks.current.onChanged(); } catch (error) { fail(error); } finally { setBusy(false); }
   }
   const current = job && job.id === jobId ? job : null;
-  const counts = current?.counts ?? batch.analysis?.counts;
-  const done = counts ? counts.proposed + counts.incomplete + counts.failed : 0;
+  // Whole-batch progress: each continuation run holds only the images it carried over.
+  const totals = batch.analysis?.totals;
+  const done = totals ? totals.proposed + totals.incomplete + totals.failed : 0;
   const qualifies = current !== null && shouldAutoContinue(current, true);
-  const pending = qualifies && enabled && !continued.current.has(current.id);
+  const refused = current !== null && continueFailed === current.id;
+  const pending = qualifies && enabled && !refused && !continued.current.has(current.id);
   const autoRun = pending ? runs + 1 : runs;
   const stalled = stage === 'continue' && current !== null && !qualifies;
 
@@ -116,9 +127,9 @@ export default function AnalyseStep({ api, batch, stage, flow, onChanged, onUnau
     {!flow.startError && <button className="primary" disabled={flow.busy} onClick={flow.retryStart}>Start analysis</button>}
   </div>;
   return <div className="step-body">
-    {counts && <p>{stage === 'ready' ? 'Analysed' : 'Analysing'} {done} of {counts.entries} images{counts.failed ? ` · ${counts.failed} failed` : ''}{counts.incomplete ? ` · ${counts.incomplete} incomplete` : ''}{current && stage === 'analysing' ? ` · ${current.state.replace(/_/g, ' ')}` : ''}</p>}
-    {enabled && autoRun > 0 && (stage === 'analysing' || stage === 'continue') && <div className="actions"><span role="status">Continuing automatically · run {autoRun}</span><button onClick={() => setEnabled(false)}>Stop</button></div>}
-    {stage === 'continue' && (!enabled || stalled) && <div className="actions">
+    {totals && <p>{stage === 'ready' ? 'Analysed' : 'Analysing'} {done} of {totals.entries} images{totals.failed ? ` · ${totals.failed} failed` : ''}{totals.incomplete ? ` · ${totals.incomplete} incomplete` : ''}{current && stage === 'analysing' ? ` · ${current.state.replace(/_/g, ' ')}` : ''}</p>}
+    {enabled && !refused && autoRun > 0 && (stage === 'analysing' || stage === 'continue') && <div className="actions"><span role="status">Continuing automatically · run {autoRun}</span><button onClick={() => setEnabled(false)}>Stop</button></div>}
+    {stage === 'continue' && (!enabled || stalled || refused) && <div className="actions">
       {stalled && <span>The last run finished no images, so it won't continue by itself.</span>}
       <button className="primary" disabled={busy || !current} onClick={() => { if (current) void continueJob(current, false); }}>Continue analysis</button>
     </div>}
@@ -126,5 +137,7 @@ export default function AnalyseStep({ api, batch, stage, flow, onChanged, onUnau
     {stage === 'analysing' && jobId && <button disabled={busy} onClick={() => { if (window.confirm('Cancel this analysis run? Images it already finished keep their results.')) void act(() => api.cancelJob(jobId, cancelKey.key), cancelKey.renew); }}>Cancel analysis</button>}
     {stage === 'ready' && <a className="button-link" href={routeHash({ page: 'review', submissionId: batch.submissionId })}>Open in review</a>}
     {problem && <Problem message={problem} />}
+    {!problem && pollProblem && <Problem message={pollProblem} />}
+    {jobId && <AnalysisOutcomes key={jobId} api={api} jobId={jobId} importId={batch.import?.id ?? null} onUnauthorized={() => callbacks.current.onUnauthorized()} />}
   </div>;
 }

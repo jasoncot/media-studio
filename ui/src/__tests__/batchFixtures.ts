@@ -15,14 +15,20 @@ export function batch(overrides: Overrides = {}): BatchSummary {
     purposes: [], withdrawn: false, ...rest,
     upload: upload === undefined || upload === null ? null : { uploadPath: '/api/v1/uploads/u1', state: 'uploading', committedBytes: 0, failureCode: null, actualSha256: null, ...upload },
     import: job === undefined || job === null ? null : { id: 'imp', state: 'completed', reasonCode: null, importedImages: 212, rejected: 0, ignored: 0, reportRevision: 1, acknowledgementPending: false, ...job },
-    analysis: analysis === undefined || analysis === null ? null : { jobId: 'job', state: 'processing', reasonCode: null, counts, parentContinuationId: null, ...analysis },
+    analysis: analysis === undefined || analysis === null ? null : withTotals({ jobId: 'job', state: 'processing', reasonCode: null, counts, parentContinuationId: null, ...analysis }),
   };
+}
+// Unless a test gives totals, the batch has had one run, so its totals are that run's counts.
+type AnalysisPart = Omit<NonNullable<BatchSummary['analysis']>, 'totals'> & { totals?: NonNullable<BatchSummary['analysis']>['totals'] };
+function withTotals(part: AnalysisPart): NonNullable<BatchSummary['analysis']> {
+  const { entries, proposed, incomplete, failed } = part.counts;
+  return { ...part, totals: part.totals ?? { entries, proposed, incomplete, failed } };
 }
 export const verified = { state: 'bytes_verified' as const, committedBytes: 1_000_000_000 };
 
 // A fake studio server: the first matching handler answers; photographer and project lists have defaults.
 export interface Call { method: string; path: string; key: string | undefined; body: unknown }
-export type Handler = [method: string, path: string | RegExp, reply: (call: Call, index: number) => Response | Error];
+export type Handler = [method: string, path: string | RegExp, reply: (call: Call, index: number) => Response | Error | Promise<Response>];
 export const json = (value: unknown, status = 200, headers: Record<string, string> = {}): Response => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 export function serve(handlers: Handler[]): Call[] {
   const calls: Call[] = [];

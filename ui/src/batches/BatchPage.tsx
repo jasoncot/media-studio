@@ -79,7 +79,7 @@ export default function BatchPage({ api, submissionId: initialId, onReplaceRoute
     <Step index={3} current={current} title="Authorize" summary={batch?.purposes.length ? batch.purposes.map(purpose => PURPOSE_LABELS[purpose]).join(' · ') : undefined}>
       <AuthorizeForm flow={analysis} />
     </Step>
-    <Step index={4} current={current} title="Analyse" summary={batch?.analysis ? `${batch.analysis.counts.entries} images analysed` : undefined}>
+    <Step index={4} current={current} title="Analyse" summary={batch?.analysis ? `${batch.analysis.totals.entries} images analysed` : undefined}>
       {batch && <AnalyseStep api={api} batch={batch} stage={stage} flow={analysis} onChanged={refresh} onUnauthorized={() => unauthorized.current()} />}
     </Step>
   </section>;

@@ -47,10 +47,10 @@ async function batchFixture() {
     c.prepare("INSERT INTO pilot_grants(id,submission_id,evidence_ref,material_kind,expires_at,revision,created_at,studio_id) VALUES(?,?,'Release forms','authorized_pilot',NULL,1,1,?)").run(grantId, submissionId, f.config.studioId);
     for (const purpose of purposes) c.prepare("INSERT INTO pilot_purposes(entry_id,purpose,grant_id,generation,state) VALUES(?,?,?,1,'active')").run(entryId, purpose, grantId);
   };
-  const analysisJob = (submissionId: string, state: string, reasonCode: string | null, parent: string | null = null): string => {
+  const analysisJob = (submissionId: string, state: string, reasonCode: string | null, parent: string | null = null, counts: Record<string, number> = { entries: 4, prepared: 2, proposed: 1, incomplete: 0, failed: 0, pendingReviews: 1 }): string => {
     const id = randomUUID();
     c.prepare(`INSERT INTO analysis_jobs(id,kind,submission_id,request_json,selection_json,settings_json,fingerprint,parent_continuation_id,state,counts_json,created_at,updated_at,reason_code)
-      VALUES(?,'analysis',?,'{}','{}','{}','fingerprint',?,?,?,1,1,?)`).run(id, submissionId, parent, state, JSON.stringify({ entries: 4, prepared: 2, proposed: 1, incomplete: 0, failed: 0, pendingReviews: 1 }), reasonCode);
+      VALUES(?,'analysis',?,'{}','{}','{}','fingerprint',?,?,?,1,1,?)`).run(id, submissionId, parent, state, JSON.stringify(counts), reasonCode);
     return id;
   };
   const call = (path: string, authorized = true): Promise<Response> => fetch(new URL(path, address), { headers: authorized ? { Authorization: `Bearer ${testSecret}` } : {} });
@@ -77,11 +77,24 @@ describe('batch summaries', () => {
     const summary = await f.batch(imported);
     expect(summary.import).toEqual({ id: importId, state: 'completed_with_issues', reasonCode: null, importedImages: 212, rejected: 2, ignored: 1, reportRevision: 3, acknowledgementPending: true });
     expect(summary.purposes).toEqual(['crop_review', 'exclusion_review']);
-    expect(summary.analysis).toEqual({ jobId: newer, state: 'queued', reasonCode: null, counts: { entries: 4, prepared: 2, proposed: 1, incomplete: 0, failed: 0, pendingReviews: 1 }, parentContinuationId: older });
+    expect(summary.analysis).toEqual({ jobId: newer, state: 'queued', reasonCode: null, counts: { entries: 4, prepared: 2, proposed: 1, incomplete: 0, failed: 0, pendingReviews: 1 }, totals: { entries: 4, proposed: 2, incomplete: 0, failed: 0 }, parentContinuationId: older });
     f.c.prepare('UPDATE import_jobs SET acknowledged_at=5 WHERE id=?').run(importId);
     expect((await f.batch(imported)).import?.acknowledgementPending).toBe(false);
   });
 
+  it('totals every run of a continued analysis', async () => {
+    // A continuation carries only unfinished images, so each image finishes in exactly one run of the chain.
+    const f = await batchFixture();
+    const id = f.submission('Backlog'), uploadId = f.upload(id, 'bytes_verified', 100);
+    f.importJob(id, uploadId, 'completed', { importedImages: 212, rejected: 0, ignored: 0 });
+    const first = f.analysisJob(id, 'interrupted', 'analysis_budget_exhausted', null, { entries: 212, prepared: 130, proposed: 100, incomplete: 10, failed: 10, pendingReviews: 100 });
+    const second = f.analysisJob(id, 'interrupted', 'analysis_budget_exhausted', first, { entries: 92, prepared: 70, proposed: 60, incomplete: 2, failed: 3, pendingReviews: 60 });
+    const third = f.analysisJob(id, 'processing', null, second, { entries: 27, prepared: 9, proposed: 5, incomplete: 0, failed: 0, pendingReviews: 5 });
+    const analysis = (await f.batch(id)).analysis!;
+    expect(analysis.jobId).toBe(third);
+    expect(analysis.counts.entries).toBe(27);
+    expect(analysis.totals).toEqual({ entries: 212, proposed: 165, incomplete: 12, failed: 13 });
+  });
   it('pages newest first', async () => {
     const f = await batchFixture();
     for (const name of ['One', 'Two', 'Three']) f.submission(name);

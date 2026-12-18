@@ -43,7 +43,7 @@ export function useUploadFlow({ api, onRegistered, onChanged, onUnauthorized }: 
       const page = await api.batches();
       const other = page.items.find(item => item.submissionId !== id && ['allocating', 'uploading', 'verifying'].includes(item.upload?.state ?? ''));
       setActiveBatch(other ? { id: other.submissionId, name: other.name } : null);
-      setError(other ? { text: `Another batch is still uploading: ${other.name}.`, action: 'Finish, pause or cancel that upload first' } : describeReason('studio_upload_active'));
+      setError(other ? { text: `Another batch is still uploading: ${other.name}.`, action: describeReason('studio_upload_active').action } : describeReason('studio_upload_active'));
     } catch { setError(describeReason('studio_upload_active')); }
   }, [api]);
 
@@ -96,8 +96,13 @@ export function useUploadFlow({ api, onRegistered, onChanged, onUnauthorized }: 
   const pause = useCallback((): void => { if (handle.current) { handle.current.pause(); setPhase('pausing'); } }, []);
   const cancel = useCallback((submissionId: string): void => {
     if (!window.confirm('Cancel this upload and delete what was sent?')) return;
-    handle.current?.pause();
-    void api.cancelUpload(submissionId).then(() => { sessionFiles.delete(submissionId); setPhase('idle'); setProgress(null); callbacks.current.onChanged(); }, fail);
+    const running = handle.current;
+    void (async () => {
+      // The piece in flight holds the upload on the server; a DELETE sent before it lands is refused as upload_busy.
+      if (running) { running.pause(); await running.done; }
+      try { await api.cancelUpload(submissionId); sessionFiles.delete(submissionId); setError(null); setPhase('idle'); setProgress(null); } catch (value) { fail(value); }
+      callbacks.current.onChanged();
+    })();
   }, [api, fail]);
 
   return { phase, progress, error, activeBatch, start, resume, pause, cancel };

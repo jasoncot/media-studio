@@ -90,6 +90,36 @@ describe('batch page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start upload' }));
     expect(await screen.findByText(/Another batch is still uploading: Spring set/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open Spring set' }).getAttribute('href')).toBe(`#/batches/${OTHER_ID}`);
+    // A paused upload still holds the slot, so pausing it is not advice.
+    expect(screen.getByText(/Finish or cancel that upload first/)).toBeTruthy();
+  });
+  it('cancels once the piece in flight has landed', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    let land: (response: Response) => void = () => undefined; let landed = false;
+    const calls = serve([['POST', '/api/v1/submissions', registered], ['PUT', `/api/v1/submissions/${BATCH_ID}/upload`, allocated],
+      ['HEAD', '/api/v1/uploads/u1', () => new Response(null, { status: 200, headers: { 'Upload-Offset': '0', 'Upload-Length': '10' } })],
+      ['PATCH', '/api/v1/uploads/u1', () => new Promise<Response>(resolve => { land = response => { landed = true; resolve(response); }; })],
+      // Like the studio: the piece in flight holds the upload, so a DELETE that overtakes it is refused.
+      ['DELETE', `/api/v1/submissions/${BATCH_ID}/upload`, () => landed ? new Response(null, { status: 204 }) : json({ error: 'upload_busy' }, 409)],
+      ['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: batch({ declaredBytes: 10, upload: { state: 'uploading', committedBytes: 0 } }) })]]);
+    await fillNewBatch(zip(10));
+    fireEvent.click(screen.getByRole('button', { name: 'Start upload' }));
+    await waitFor(() => expect(calls.some(call => call.method === 'PATCH')).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    land(new Response(null, { status: 204, headers: { 'Upload-Offset': '4' } }));
+    await waitFor(() => expect(calls.filter(call => call.method === 'DELETE')).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText(/still handling the last piece/)).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it('says the credential was refused when it stops working mid-upload', async () => {
+    serve([['POST', '/api/v1/submissions', registered], ['PUT', `/api/v1/submissions/${BATCH_ID}/upload`, allocated],
+      ['HEAD', '/api/v1/uploads/u1', () => new Response(null, { status: 200, headers: { 'Upload-Offset': '0', 'Upload-Length': '10' } })],
+      ['PATCH', '/api/v1/uploads/u1', () => json({ error: 'authentication_required' }, 401)],
+      ['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: batch({ declaredBytes: 10, upload: { state: 'uploading', committedBytes: 0 } }) })]]);
+    await fillNewBatch(zip(10));
+    fireEvent.click(screen.getByRole('button', { name: 'Start upload' }));
+    expect(await screen.findByText("The studio didn't accept that credential. Check it and try again.")).toBeTruthy();
+    expect(screen.getByLabelText('Operator credential')).toBeTruthy();
   });
   it('imports without a manifest by default', async () => {
     const calls = serve([['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: batch({ upload: verified }) })],

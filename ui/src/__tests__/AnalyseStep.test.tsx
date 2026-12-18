@@ -112,6 +112,79 @@ describe('authorize and analyse', () => {
     expect(screen.getByRole('button', { name: 'Continue analysis' })).toBeTruthy();
     expect(screen.queryByText(/Continuing automatically/)).toBeNull();
   });
+  it('offers manual continue when an automatic continue fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls = serve([['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: stopped(2) })], ['GET', /^\/api\/v1\/analysis\/jobs\/job\?/, () => json({ job: analysisJob('interrupted', 'analysis_budget_exhausted', 2) })],
+      ['POST', '/api/v1/analysis/jobs/job/continue', (_call, index) => index === 0 ? json({ error: 'analysis_queue_full' }, 409) : json({ job: analysisJob('queued', null, 0, 'child') }, 202)]]);
+    open();
+    await screen.findByText(/Continuing automatically · run 1/);
+    await tick();
+    expect(await screen.findByText(/Too many analysis runs are waiting/)).toBeTruthy();
+    expect(screen.queryByText(/Continuing automatically/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue analysis' }));
+    await waitFor(() => expect(posts(calls, '/api/v1/analysis/jobs/job/continue')).toHaveLength(2));
+  });
+  it('keeps continuing in a background tab, checking less often', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const calls = serve([['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: stopped(2) })], ['GET', /^\/api\/v1\/analysis\/jobs\/job\?/, () => json({ job: analysisJob('interrupted', 'analysis_budget_exhausted', 2) })],
+      ['POST', '/api/v1/analysis/jobs/job/continue', () => json({ job: analysisJob('queued', null, 0, 'child') }, 202)]]);
+    open();
+    await screen.findByText(/Continuing automatically · run 1/);
+    await tick(); await tick();
+    expect(posts(calls, '/api/v1/analysis/jobs/job/continue')).toHaveLength(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await waitFor(() => expect(posts(calls, '/api/v1/analysis/jobs/job/continue')).toHaveLength(1));
+  });
+  it('clears a lost-connection message once the studio answers again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serve([['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: batch({ upload: verified, import: {}, purposes: PURPOSES as never, analysis: {} }) })],
+      ['GET', /^\/api\/v1\/analysis\/jobs\/job\?/, (_call, index) => index === 1 ? new TypeError('Failed to fetch') : json({ job: analysisJob('processing', null, 5) })]]);
+    open();
+    await screen.findByText(/Analysing 0 of 212 images/);
+    await tick();
+    expect(await screen.findByText(/Couldn't reach the studio server/)).toBeTruthy();
+    await tick();
+    await waitFor(() => expect(screen.queryByText(/Couldn't reach the studio server/)).toBeNull());
+  });
+  it('counts the whole batch across continued runs', async () => {
+    const run = { ...analysisJob('processing', null, 3, 'child'), parentContinuationId: 'job', counts: { entries: 92, prepared: 10, proposed: 3, incomplete: 0, failed: 0, pendingReviews: 0 } };
+    serve([['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: batch({ upload: verified, import: {}, purposes: PURPOSES as never, analysis: { jobId: 'child', counts: run.counts, parentContinuationId: 'job', totals: { entries: 212, proposed: 123, incomplete: 0, failed: 4 } } }) })],
+      ['GET', /^\/api\/v1\/analysis\/jobs\/child\?/, () => json({ job: run })]]);
+    open();
+    expect(await screen.findByText(/Analysing 127 of 212 images · 4 failed/)).toBeTruthy();
+  });
+  it('lists the images that need a look, by file name, across runs', async () => {
+    const outcome = (entryId: string, ordinal: number, state: string, completeness: 'proposed' | 'incomplete' | null, reasonCodes: string[]) => ({ entryId, ordinal, state, prepared: true, completeness, reasonCodes });
+    const child = { ...analysisJob('completed', null, 1, 'child'), parentContinuationId: 'job', outcomes: [outcome('e2', 1, 'failed', null, ['image_decode_failed'])], nextOutcomeAfter: null };
+    const parent = { ...analysisJob('interrupted', 'analysis_budget_exhausted', 2), outcomes: [outcome('e1', 1, 'complete', 'proposed', []), outcome('e3', 2, 'complete', 'incomplete', ['person_detector_unavailable'])], nextOutcomeAfter: null };
+    serve([['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: batch({ upload: verified, import: {}, purposes: PURPOSES as never, analysis: { jobId: 'child', state: 'completed', parentContinuationId: 'job' } }) })],
+      ['GET', /^\/api\/v1\/analysis\/jobs\/child\?/, () => json({ job: child })], ['GET', /^\/api\/v1\/analysis\/jobs\/job\?/, () => json({ job: parent })],
+      ['GET', /^\/api\/v1\/imports\/imp\/entries\?/, () => json({ items: ['a', 'b', 'c'].map((letter, index) => ({ id: `e${index + 1}`, ordinal: index + 1, displayPath: `shoot/${letter}.jpg`, kind: 'image', outcome: 'imported', reasonCode: null })), nextAfter: null })]]);
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show image outcomes' }));
+    const list = await screen.findByRole('region', { name: 'Image outcomes' });
+    await waitFor(() => expect(list.textContent).toContain('shoot/b.jpg'));
+    expect(list.textContent).toContain("Failed · The image couldn't be read");
+    expect(list.textContent).toContain('shoot/c.jpg');
+    expect(list.textContent).toContain('Incomplete · person detector unavailable');
+    expect(list.textContent).not.toContain('shoot/a.jpg');
+    expect(list.textContent).toContain('1 image finished with proposals');
+  });
+  it('follows the new run after another tab continued it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let continued = false;
+    const calls = serve([['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: continued ? batch({ upload: verified, import: {}, purposes: PURPOSES as never, analysis: { jobId: 'child', state: 'processing', parentContinuationId: 'job' } }) : stopped(2) })],
+      ['GET', /^\/api\/v1\/analysis\/jobs\/job\?/, () => json({ job: analysisJob('interrupted', 'analysis_budget_exhausted', 2) })],
+      ['GET', /^\/api\/v1\/analysis\/jobs\/child\?/, () => json({ job: { ...analysisJob('processing', null, 0, 'child'), parentContinuationId: 'job' } })],
+      ['POST', '/api/v1/analysis/jobs/job/continue', () => { continued = true; return json({ error: 'analysis_already_continued' }, 409); }]]);
+    open();
+    await screen.findByText(/Continuing automatically · run 1/);
+    await tick();
+    await waitFor(() => expect(calls.some(call => call.path.startsWith('/api/v1/analysis/jobs/child?'))).toBe(true));
+    expect(await screen.findByRole('button', { name: 'Cancel analysis' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
   it('opens review when the analysis is done', async () => {
     serve([['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: batch({ upload: verified, import: {}, purposes: PURPOSES as never, analysis: { state: 'completed' } }) })], ['GET', /^\/api\/v1\/analysis\/jobs\/job\?/, () => json({ job: analysisJob('completed', null, 212) })]]);
     open();
