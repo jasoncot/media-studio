@@ -28,6 +28,7 @@ export interface StudioApi {
   startImport(submissionId: string, manifest: boolean, key: string): Promise<unknown>;
   importEntries(importId: string, after?: number, signal?: AbortSignal): Promise<{ items: ImportEntryItem[]; nextAfter: number | null }>;
   acknowledgeImport(importId: string, expectedReportRevision: number, key: string): Promise<unknown>;
+  retryImport(importId: string, key: string): Promise<unknown>;
   grant(submissionId: string, purposes: Purpose[], evidenceRef: string, key: string): Promise<GrantReceipt>;
   startAnalysis(submissionId: string, purposes: Purpose[], key: string): Promise<AnalysisJob>;
   job(jobId: string, signal?: AbortSignal): Promise<AnalysisJob>;
@@ -62,6 +63,7 @@ export function createStudioApi(getCredential: () => string | null): StudioApi {
       return { items: page.items.map(({ id: entryId, ordinal, displayPath, kind, outcome, reasonCode }) => ({ id: entryId, ordinal, displayPath, kind, outcome, reasonCode })), nextAfter: page.nextAfter };
     },
     acknowledgeImport: (importId, expectedReportRevision, key) => request(`/api/v1/imports/${id(importId)}/acknowledgements`, undefined, 'POST', { expectedReportRevision }, key),
+    retryImport: (importId, key) => request(`/api/v1/imports/${id(importId)}/retry`, undefined, 'POST', {}, key),
     grant: (submissionId, purposes, evidenceRef, key) => request('/api/v1/analysis/grants', undefined, 'POST', { submissionId, entryIds: null, purposes, evidenceRef, materialKind: 'authorized_pilot', expiresAt: null }, key),
     async startAnalysis(submissionId, purposes, key) { return (await request<{ job: AnalysisJob }>(`/api/v1/submissions/${id(submissionId)}/analysis`, undefined, 'POST', { entryIds: null, purposes, mode: 'automatic' }, key)).job; },
     async job(jobId, signal) { return (await request<{ job: AnalysisJob }>(`/api/v1/analysis/jobs/${id(jobId)}?after=0&limit=1`, signal)).job; },
@@ -78,9 +80,9 @@ export function createStudioApi(getCredential: () => string | null): StudioApi {
       ]);
       return {
         healthy: ok,
-        intake: intake ? { limitBytes: intake.limitBytes, availableBytes: intake.availableBytes } : null,
-        imports: imports ? { available: imports.workers.available, reasonCode: imports.workers.reasonCode } : null,
-        analysis: analysis ? Object.fromEntries(ANALYSIS_STAGES.map(stage => [stage, { available: analysis.workers.stages[stage]?.available ?? false, reasonCode: analysis.workers.stages[stage]?.reasonCode ?? 'analysis_stage_unknown' }])) as Record<AnalysisStage, Capability> : null,
+        intake: typeof intake?.availableBytes === 'number' ? { limitBytes: intake.limitBytes, availableBytes: intake.availableBytes } : null,
+        imports: imports?.workers ? { available: imports.workers.available, reasonCode: imports.workers.reasonCode } : null,
+        analysis: analysis?.workers?.stages ? Object.fromEntries(ANALYSIS_STAGES.map(stage => [stage, { available: analysis.workers.stages[stage]?.available ?? false, reasonCode: analysis.workers.stages[stage]?.reasonCode ?? 'analysis_stage_unknown' }])) as Record<AnalysisStage, Capability> : null,
       };
     },
   };
