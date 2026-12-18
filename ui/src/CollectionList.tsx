@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { EntryFilter, EntryListItem, Purpose } from '../../shared/analysisDtos';
 import type { ReviewApi } from './types';
 
-interface Props { api: ReviewApi; purpose: Purpose; onPurpose: (purpose: Purpose) => void; onSelect: (item: EntryListItem) => void; activeId: string | null }
-export default function CollectionList({ api, purpose, onPurpose, onSelect, activeId }: Props): React.JSX.Element {
+interface Props { api: ReviewApi; purpose: Purpose; onPurpose: (purpose: Purpose) => void; onSelect: (item: EntryListItem) => void; activeId: string | null; initialSubmissionId?: string }
+export default function CollectionList({ api, purpose, onPurpose, onSelect, activeId, initialSubmissionId = '' }: Props): React.JSX.Element {
   const [nextAfter,setNextAfter] = useState<number|null>(null); const [reload,setReload] = useState(0);
   const [loadingMore,setLoadingMore] = useState(false); const scopeRef = useRef('');
-  const [submissionId, setSubmissionId] = useState(''); const [projectId, setProjectId] = useState(''); const [photographerId, setPhotographerId] = useState(''); const [items, setItems] = useState<EntryListItem[]>([]); const [error, setError] = useState('');
+  const [submissionId, setSubmissionId] = useState(initialSubmissionId); const [projectId, setProjectId] = useState(''); const [photographerId, setPhotographerId] = useState(''); const [items, setItems] = useState<EntryListItem[]>([]); const [error, setError] = useState('');
   scopeRef.current = JSON.stringify([purpose,submissionId,projectId,photographerId,reload]);
   useEffect(() => { const controller = new AbortController(); const filter: EntryFilter = { purpose, ...(submissionId ? { submissionId } : {}), ...(projectId ? { projectId } : {}), ...(photographerId ? { photographerId } : {}) }; void api.entries(filter, controller.signal).then(page => { setNextAfter(page.nextAfter); setItems(page.items.filter((item): item is EntryListItem => item.status === 'available')); setError(''); }).catch(() => { if (!controller.signal.aborted) setError('Could not load this collection.'); }); return () => controller.abort(); }, [api, purpose, submissionId, projectId, photographerId, reload]);
   async function more(): Promise<void> { if (nextAfter === null || loadingMore) return; const scope = scopeRef.current; setLoadingMore(true); try { const page = await api.entries({purpose,...(submissionId?{submissionId}:{}),...(projectId?{projectId}:{}),...(photographerId?{photographerId}:{})},undefined,nextAfter); if (scope !== scopeRef.current) return; setItems(values => [...values,...page.items.filter((item): item is EntryListItem => item.status === 'available')]); setNextAfter(page.nextAfter); } catch { if (scope === scopeRef.current) setError('Could not load the next page.'); } finally { setLoadingMore(false); } }

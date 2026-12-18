@@ -1,14 +1,10 @@
 import type { AnalysisJob, AnalysisRequest, CropReviewInput, EntryAnalysisReport, EntryFilter, EntryPage, ExclusionReviewInput, MaskDraftInput, MaskOperation, Purpose, ReviewReceipt } from '../../shared/analysisDtos';
 import type { ReviewApi } from './types';
+import { createRequest, ReviewApiError } from './request';
 
-export class ReviewApiError extends Error { constructor(public readonly status: number, public readonly code: string) { super(code); } }
+export { ReviewApiError };
 export function createReviewApi(getCredential: () => string | null): ReviewApi {
-  async function request<T>(path: string, signal?: AbortSignal, method = 'GET', body?: unknown, key: string = crypto.randomUUID()): Promise<T> {
-    const credential = getCredential(); if (!credential) throw new ReviewApiError(401, 'authentication_required');
-    const response = await fetch(path, { method, signal, headers: { Authorization: `Bearer ${credential}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json', 'Idempotency-Key': key }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    if (!response.ok) { let code = 'request_failed'; try { const data = await response.json() as { error?: unknown }; if (typeof data.error === 'string') code = data.error; } catch { /* Keep the bounded generic code. */ } throw new ReviewApiError(response.status, code); }
-    return response.json() as Promise<T>;
-  }
+  const request = createRequest(getCredential);
   return {
     grants:(submissionId,signal,after=0)=>request(`/api/v1/analysis/grants?${new URLSearchParams({submissionId,after:String(after),limit:'100'})}`,signal),
     grant: (input, signal) => request('/api/v1/analysis/grants', signal, 'POST', input),
