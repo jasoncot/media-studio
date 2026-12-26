@@ -35,7 +35,14 @@ export function useUploadFlow({ api, onRegistered, onChanged, onUnauthorized }: 
   const busy = useRef(false), handle = useRef<UploadHandle | null>(null);
   const callbacks = useRef({ onRegistered, onChanged, onUnauthorized }); callbacks.current = { onRegistered, onChanged, onUnauthorized };
   // Leaving the page pauses after the current piece; nothing keeps sending in the background.
-  useEffect(() => () => handle.current?.pause(), []);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      handle.current?.pause();
+    };
+  }, []);
   const fail = useCallback((value: unknown): void => { if (isAuthFailure(value)) callbacks.current.onUnauthorized(); else setError(describeError(value)); }, []);
 
   const nameActiveUpload = useCallback(async (id: string): Promise<void> => {
@@ -52,16 +59,19 @@ export function useUploadFlow({ api, onRegistered, onChanged, onUnauthorized }: 
     let uploadPath: string;
     try { uploadPath = (await api.allocateUpload(id, allocation.key)).upload.uploadPath; allocation.renew(); }
     catch (value) {
+      if (!mounted.current) return;
       busy.current = false; setPhase('idle');
       if (value instanceof ReviewApiError && value.code === 'studio_upload_active') await nameActiveUpload(id); else fail(value);
       callbacks.current.onChanged(); return;
     }
+    if (!mounted.current) return;
     const credential = session.credential;
     if (!credential) { busy.current = false; setPhase('idle'); callbacks.current.onUnauthorized(); return; }
     setPhase('uploading');
     const current = startUpload({ file, uploadPath, credential, onProgress: setProgress });
     handle.current = current;
     const end = await current.done;
+    if (!mounted.current) return;
     if (handle.current === current) handle.current = null;
     busy.current = false;
     if (end.kind === 'unauthorized') { setPhase('idle'); callbacks.current.onUnauthorized(); return; }
@@ -76,7 +86,8 @@ export function useUploadFlow({ api, onRegistered, onChanged, onUnauthorized }: 
     void (async () => {
       let id: string;
       try { id = (await api.createSubmission({ projectId: pick.projectId, photographerId: pick.photographerId, name: pick.name, declaredBytes: pick.file.size }, registration.key)).submission.id; registration.renew(); }
-      catch (value) { busy.current = false; setPhase('idle'); fail(value); return; }
+      catch (value) { if (!mounted.current) return; busy.current = false; setPhase('idle'); fail(value); return; }
+      if (!mounted.current) return;
       sessionFiles.set(id, pick.file); callbacks.current.onRegistered(id);
       await send(id, pick.file);
     })();

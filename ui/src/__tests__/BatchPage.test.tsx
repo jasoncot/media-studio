@@ -146,3 +146,31 @@ describe('batch page', () => {
     expect(posts(calls, '/api/v1/imports/imp/acknowledgements')[0].body).toEqual({ expectedReportRevision: 3 });
   });
 });
+
+it('registers a batch over LAN HTTP without crypto.randomUUID', async () => {
+  vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+  const calls = serve([['POST', '/api/v1/submissions', registered]]);
+  await fillNewBatch(zip(10));
+  fireEvent.click(screen.getByRole('button', { name: 'Start upload' }));
+  await waitFor(() => expect(posts(calls, '/api/v1/submissions')[0]?.key)
+    .toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/));
+});
+
+it.each(['register', 'allocate'])('leaving during %s prevents any later upload', async phase => {
+  let release!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { release = resolve; });
+  const calls = serve([
+    ['POST', '/api/v1/submissions', () => phase === 'register' ? pending : registered()],
+    ['PUT', `/api/v1/submissions/${BATCH_ID}/upload`, () => phase === 'allocate' ? pending : allocated()],
+    ...tus(0, 10),
+  ]);
+  await fillNewBatch(zip(10));
+  fireEvent.click(screen.getByRole('button', { name: 'Start upload' }));
+  await waitFor(() => expect(calls.some(call => call.method === (phase === 'register' ? 'POST' : 'PUT'))).toBe(true));
+  cleanup();
+  const previousHash = window.location.hash;
+  release(phase === 'register' ? registered() : allocated());
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(window.location.hash).toBe(previousHash);
+  expect(calls.filter(call => ['HEAD', 'PATCH'].includes(call.method))).toEqual([]);
+});

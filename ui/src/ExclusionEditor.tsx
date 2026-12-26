@@ -1,3 +1,4 @@
+import { requestKey } from './requestKey';
 import { useEffect, useId, useState } from 'react';
 import type { EntryAnalysisReport, MaskOperation } from '../../shared/analysisDtos';
 import type { Point } from '../../shared/geometryTypes';
@@ -34,7 +35,7 @@ export default function ExclusionEditor({ api, entryId, report, expectedRevision
       const chunks: MaskOperation[][] = []; let batch: MaskOperation[] = []; let points = 0;
       for (const operation of operations) { const count = operation.kind === 'rectangle' ? 2 : operation.points.length; if (batch.length && (batch.length >= 32 || points + count > 128)) { chunks.push(batch); batch = []; points = 0; } batch.push(operation); points += count; } if (batch.length) chunks.push(batch);
       for (const [chunkIndex, chunk] of chunks.entries()) {
-        const key = crypto.randomUUID();
+        const key = requestKey();
         try { await api.appendDraft(draft.id, chunkIndex, chunk, key); }
         catch { await api.appendDraft(draft.id, chunkIndex, chunk, key); }
       }

@@ -1,3 +1,4 @@
+import { requestKey } from './requestKey';
 import { useEffect, useMemo, useState } from 'react';
 import type { CropChange, CropMachineDTO, CropReviewDTO, CropReviewInput, EntryAnalysisReport } from '../../shared/analysisDtos';
 import type { Rect } from '../../shared/geometryTypes';
@@ -39,7 +40,7 @@ export default function CropEditor({ api, entryId, report, expectedRevision, onA
       const plan = pendingSave ?? { chunks: Array.from({length:Math.ceil(changes.length/32)},(_,index)=>changes.slice(index*32,index*32+32)), next:0, revision:basis.revision, request:null } as PendingSave;
       setPendingSave(plan);
       while (plan.next < plan.chunks.length) {
-        plan.request ??= { input:{expectedRevision:plan.revision,preparedId:basis.preparedId,basisRunId:basis.runId,changes:plan.chunks[plan.next]},key:crypto.randomUUID() };
+        plan.request ??= { input:{expectedRevision:plan.revision,preparedId:basis.preparedId,basisRunId:basis.runId,changes:plan.chunks[plan.next]},key:requestKey() };
         const receipt = await api.saveCrops(entryId, plan.request.input, undefined, plan.request.key);
         plan.revision = receipt.revision; plan.next++; plan.request = null;
       }
