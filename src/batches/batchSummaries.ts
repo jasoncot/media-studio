@@ -2,7 +2,7 @@ import type { SQLOutputValue } from 'node:sqlite';
 import { StudioError } from '../errors';
 import type { StudioDatabase } from '../storage/storageTypes';
 import type { AnalysisCounts, AnalysisState, Purpose } from '../../shared/analysisDtos';
-import type { AnalysisTotals, BatchImportState, BatchPage, BatchSummary, BatchUploadState } from '../../shared/batchDtos';
+import type { AnalysisTotals, BatchImportState, BatchPage, BatchSummary, BatchUploadState, ImportProgress } from '../../shared/batchDtos';
 
 // One read model per submission for the setup wizard (US-100). It reports states and counts only:
 // never import settings, entry paths or claims, so a withdrawn batch reveals nothing extra.
@@ -18,7 +18,17 @@ export function createBatchSummaries(db: StudioDatabase): BatchSummaries {
     FROM submissions s JOIN photographers p ON p.id=s.photographer_id JOIN projects pr ON pr.id=s.project_id`;
   const uploadOf = c.prepare('SELECT id,state,committed_bytes,failure_code,actual_sha256 FROM studio_uploads WHERE submission_id=?');
   // import_jobs.upload_id and studio_uploads.submission_id are both unique, so a submission has at most one import.
-  const importOf = c.prepare('SELECT id,state,reason_code,counts_json,report_revision,acknowledged_at FROM import_jobs WHERE submission_id=?');
+  const importOf = c.prepare('SELECT id,state,inventory_complete,reason_code,counts_json,report_revision,acknowledged_at FROM import_jobs WHERE submission_id=?');
+  const outcomes = c.prepare('SELECT progress_outcome,COUNT(*) AS n FROM import_entries WHERE job_id=? GROUP BY progress_outcome');
+  function progress(jobId: string, complete: boolean): ImportProgress {
+    const counts = { validated: 0, ignored: 0, rejected: 0 };
+    let discovered = 0;
+    for (const { progress_outcome: outcome, n } of outcomes.all(jobId)) {
+      discovered += Number(n);
+      if (outcome === 'validated' || outcome === 'ignored' || outcome === 'rejected') counts[outcome] = Number(n);
+    }
+    return { discovered, total: complete ? discovered : null, checked: counts.validated + counts.ignored + counts.rejected, ...counts };
+  }
   const purposesOf = c.prepare("SELECT DISTINCT p.purpose FROM pilot_purposes p JOIN pilot_grants g ON g.id=p.grant_id WHERE g.submission_id=? AND p.state='active' ORDER BY p.purpose");
   const analysisOf = c.prepare("SELECT id,state,reason_code,counts_json,parent_continuation_id FROM analysis_jobs WHERE submission_id=? AND kind='analysis' ORDER BY rowid DESC LIMIT 1");
   const withdrawnOf = c.prepare('SELECT 1 AS found FROM media_withdrawals WHERE submission_id=?');
@@ -49,6 +59,8 @@ export function createBatchSummaries(db: StudioDatabase): BatchSummaries {
       } : null,
       import: job ? {
         id: String(job.id), state: String(job.state) as BatchImportState, reasonCode: optionalText(job.reason_code),
+        ...(!withdrawnOf.get(id) && ['queued','hashing','inventory','streaming','validating','interrupted','waiting_capacity','publishing'].includes(String(job.state))
+          ? { progress: progress(String(job.id), Boolean(job.inventory_complete)) } : {}),
         importedImages: numberField(importCounts.importedImages), rejected: numberField(importCounts.rejected), ignored: numberField(importCounts.ignored),
         reportRevision: Number(job.report_revision), acknowledgementPending: job.state === 'completed_with_issues' && job.acknowledged_at === null,
       } : null,

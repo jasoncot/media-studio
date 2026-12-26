@@ -140,7 +140,10 @@ export default function UploadStep({ flow, batch, stage }: { flow: UploadFlow; b
       <label>Choose the same ZIP to continue<input type="file" accept=".zip,application/zip" onChange={event => { const file = event.target.files?.[0]; if (file) flow.resume(batch, file); }} /></label>
       <button onClick={() => flow.cancel(batch.submissionId)}>Cancel</button>
     </div>}
-    {!active && stage === 'verifying' && <p role="status">Verifying upload</p>}
+    {!active && stage === 'verifying' && <div className="import-phase" role="status">
+      <strong>Verifying upload</strong>
+      <span>Studio calculates a checksum for the uploaded ZIP so it can detect changes before import. It checks individual images during import.</span>
+    </div>}
     {!active && stage === 'upload_failed' && <p>{describeReason(failure).text}. <a className="button-link" href={routeHash({ page: 'batch', submissionId: null })}>Start a new batch with this ZIP</a></p>}
   </div>;
 }

@@ -1,6 +1,7 @@
 import type { BatchSummary } from '../../../shared/batchDtos';
 import { formatBytes } from '../format';
 import { describeReason } from '../messages';
+import { importPhases } from './importPhases';
 
 // Where a batch is, and the one next action the spec's stage table gives for it (US-100 §3).
 export type Stage = 'register' | 'upload' | 'verifying' | 'upload_failed' | 'import' | 'importing' | 'import_issues' | 'authorize' | 'analysing' | 'continue' | 'retry' | 'ready' | 'withdrawn';
@@ -59,7 +60,15 @@ export function stageLine(batch: BatchSummary, stage: Stage = stageOf(batch)): s
     case 'verifying': return 'Verifying upload';
     case 'upload_failed': return describeReason(batch.import?.reasonCode ?? batch.upload?.failureCode ?? (batch.upload?.state === 'expired' || batch.upload?.state === 'cancelled' ? 'upload_gone' : null)).text;
     case 'import': return `Uploaded ${formatBytes(batch.declaredBytes)} · ready to import`;
-    case 'importing': return batch.import?.state === 'interrupted' ? `Import stopped: ${describeReason(batch.import.reasonCode).text}` : 'Importing';
+    case 'importing': {
+      const job = batch.import;
+      if (job?.state === 'interrupted') return `Import stopped: ${describeReason(job.reasonCode).text}`;
+      const progress = job?.progress;
+      const title = job && importPhases[job.state]?.title || 'Importing';
+      return progress?.total != null
+        ? `${title} · ${progress.checked.toLocaleString('en-US')} of ${progress.total.toLocaleString('en-US')} checked`
+        : title;
+    }
     case 'import_issues': return `${imported(batch)} · needs acknowledgement`;
     case 'authorize': return imported(batch);
     case 'analysing': return `Analysing ${analysed(batch)} of ${batch.analysis?.totals.entries ?? 0}`;

@@ -17,12 +17,13 @@ describe('durable import attempts',()=>{
     f.advance(1000);f.journal.updateWorker(run.id,{state:'stopped'});expect(f.journal.get(f.job.id)?.elapsedMs).toBe(1000);
     f.advance(7_200_000);f.journal.updateWorker(run.id,{state:'stopped'});expect(f.journal.get(f.job.id)?.elapsedMs).toBe(1000);
   });
-  it('potentially surviving workers conservatively consume at most the remaining budget',async()=>{
+  it('records long worker runs without blocking retry',async()=>{
     const f=await coordinatorFixture();const attempt=f.journal.claimNext('test-v1')!;
     f.journal.prepareWorker(attempt.id,'archive',null);f.advance(7_200_000);await f.coordinator.recover();
-    expect(f.journal.get(f.job.id)?.elapsedMs).toBe(3_600_000);
+    expect(f.journal.get(f.job.id)?.elapsedMs).toBe(7_200_000);
     expect(f.journal.listWorkers(f.job.id).every(run=>run.state==='stopped')).toBe(true);
-    await expect(f.coordinator.retry(f.job.id,randomUUID())).rejects.toMatchObject({code:'import_budget_exhausted'});
+    await expect(f.coordinator.retry(f.job.id,randomUUID())).resolves.toHaveProperty('id',f.job.id);
+    await f.wait(['completed_with_issues']);
   });
   it('recoveryReusesValidatedCheckpoints',async()=>{
     const f=await coordinatorFixture([{name:'first.jpg',bytes:Buffer.from('ffd8ff616263','hex')},{name:'second.jpg',bytes:Buffer.from('ffd8ff646566','hex')}]);let failed=false;
@@ -39,9 +40,22 @@ describe('durable import attempts',()=>{
     const f=await coordinatorFixture();f.archives.inventory=()=>Promise.resolve({headers:[],inventoryComplete:false,fatalReason:'worker_interrupted'});f.coordinator.wake();
     const report=await f.wait(['interrupted']);expect(report.inventoryComplete).toBe(false);expect(report.retryCount).toBe(2);expect(f.db.connection.prepare('SELECT * FROM media_refs').all()).toEqual([]);
   });
-  it('manual retry cannot reset an exhausted execution budget',async()=>{
-    const f=await coordinatorFixture();const attempt=f.journal.claimNext('test-v1')!;f.journal.transition(f.job.id,attempt.id,['hashing'],{state:'interrupted',activeAttemptId:null,elapsedMs:3_600_000,retryCount:2});
-    await expect(f.coordinator.retry(f.job.id,randomUUID())).rejects.toMatchObject({code:'import_budget_exhausted'});expect(f.journal.get(f.job.id)?.elapsedMs).toBe(3_600_000);
+  it('resumes a legacy time-limited import without resetting retry history',async()=>{
+    const f=await coordinatorFixture();const attempt=f.journal.claimNext('test-v1')!;f.journal.transition(f.job.id,attempt.id,['hashing'],{state:'interrupted',activeAttemptId:null,elapsedMs:3_600_000,retryCount:2,reasonCode:'import_time_limit'});
+    await expect(f.coordinator.retry(f.job.id,randomUUID())).resolves.toMatchObject({state:'queued',elapsedMs:3_600_000});
+    expect(await f.wait(['completed_with_issues'])).toMatchObject({retryCount:2});
+  });
+  it('finishes after multiple hours and rejects only the timed-out image', async () => {
+    const f = await coordinatorFixture();
+    f.images.validate = (_attempt, entry) => {
+      f.advance(3_700_000);
+      return Promise.resolve(entry.ordinal === 1 ? { ok:false, reasonCode:'image_time_limit' } : { ok:true, metadata });
+    };
+    f.coordinator.wake();
+    const job = await f.wait(['completed_with_issues']);
+    expect(job.elapsedMs).toBeGreaterThanOrEqual(7_400_000);
+    expect(job.counts).toMatchObject({ importedImages:1, rejected:1, ignored:1 });
+    expect(f.journal.entries(job.id)[0]).toMatchObject({ outcome:'rejected', reasonCode:'image_time_limit' });
   });
   it('blocked stale worker recovery retains the source lease',async()=>{
     const f=await coordinatorFixture();const attempt=f.journal.claimNext('test-v1')!;const run=f.journal.prepareWorker(attempt.id,'archive',null);

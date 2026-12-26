@@ -13,7 +13,7 @@ import type { ArchivePolicy } from './archivePolicy';
 import { isArchivePrefix } from './archivePolicy';
 import { inspectImageEnvelope } from './imageEnvelope';
 import type { ImageValidator } from './imageValidator';
-import { emptyImportCounts,JOB_BUDGET_MS,TERMINAL_IMPORT_STATES } from './importTypes';
+import { emptyImportCounts,TERMINAL_IMPORT_STATES } from './importTypes';
 import type { DeclarationResolver,ImportAttempt,ImportChange,ImportCounts,ImportJournal,ImportSummary } from './importTypes';
 import { requireUuid } from '../submissions/validation';
 export interface ImportCoordinator {
@@ -41,10 +41,18 @@ export function createImportCoordinator(deps:ImportCoordinatorDeps):ImportCoordi
     const result=await runner.recover(journal.listWorkers(jobId));if(result.blockedRunIds.length){blocked=true;return false;}return true;
   }
   async function execute(attempt:ImportAttempt,controller:AbortController):Promise<void>{
-    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(Math.max(1,attempt.remainingMs))]);let reader:ArchiveSession|undefined;
-    const began=performance.now();const base=JOB_BUDGET_MS-attempt.remainingMs;
-    const elapsed=():number=>Math.min(JOB_BUDGET_MS,Math.max(requireJob(attempt.jobId).elapsedMs,base+Math.max(0,now()-attempt.startedAt,Math.ceil(performance.now()-began))));
-    const checkpoint=(change:ImportChange={}):ImportSummary=>{signal.throwIfAborted();const job=requireJob(attempt.jobId);if(job.activeAttemptId!==attempt.id)throw new StudioError(409,'import_attempt_conflict');return journal.transition(job.id,attempt.id,[job.state],{...change,elapsedMs:elapsed()});};
+    const signal = controller.signal;
+    let reader: ArchiveSession | undefined;
+    const began = performance.now();
+    const elapsed = (): number => Math.max(requireJob(attempt.jobId).elapsedMs,
+      attempt.elapsedBeforeMs + Math.max(0, now() - attempt.startedAt, Math.ceil(performance.now() - began)));
+    const checkpoint = (change: ImportChange = {}): ImportSummary => {
+      signal.throwIfAborted();
+      const job = requireJob(attempt.jobId);
+      if (job.activeAttemptId !== attempt.id) throw new StudioError(409, 'import_attempt_conflict');
+      const elapsedMs = elapsed();
+      return journal.transition(job.id, attempt.id, [job.state], { ...change, elapsedMs });
+    };
     try {
       await originals.recover();checkpoint();const job=requireJob(attempt.jobId);const source=join(config.dataDirectory,'intake',requireUuid(job.uploadId,'invalid_upload_id')+'.bin');
       const upload=c.prepare('SELECT declared_bytes,actual_sha256 FROM studio_uploads WHERE id=?').get(job.uploadId)!;
@@ -89,13 +97,13 @@ export function createImportCoordinator(deps:ImportCoordinatorDeps):ImportCoordi
     }catch(error){
       const stopped=await stopWorkers(attempt.jobId,reader);reader=undefined;
       const job=requireJob(attempt.jobId);if(job.activeAttemptId!==attempt.id||terminal(job))return;
-      const code=!stopped?'worker_stop_unconfirmed':closed?'service_interrupted':signal.aborted?'import_time_limit':error instanceof StudioError?error.code:'import_io_failed';
+      const code=!stopped?'worker_stop_unconfirmed':closed?'service_interrupted':error instanceof StudioError?error.code:'import_io_failed';
       for(const entry of journal.entries(job.id))if(entry.outcome==='staged'||entry.outcome==='not_processed')journal.checkpointEntry(job.id,attempt.id,entry.ordinal,{outcome:'not_processed',reasonCode:fatalArchives.has(code)?'archive_rejected':code});
       if(fatalArchives.has(code)){
         journal.transition(job.id,attempt.id,[job.state],{state:'rejected',activeAttemptId:null,reasonCode:code,counts:counts(job.id),cleanupPending:true,elapsedMs:elapsed()});
         await originals.cleanup(job.id);journal.releaseArchiveLease(job.id);
       }else{
-        const automatic=stopped&&!closed&&transient.has(code)&&job.retryCount<2&&elapsed()<JOB_BUDGET_MS;
+        const automatic=stopped&&!closed&&transient.has(code)&&job.retryCount<2;
         journal.transition(job.id,attempt.id,[job.state],{state:automatic?'queued':'interrupted',activeAttemptId:null,reasonCode:code,retryCount:job.retryCount+(automatic?1:0),elapsedMs:elapsed(),counts:counts(job.id)});
         if(automatic)await new Promise(resolve=>setTimeout(resolve,100*(job.retryCount+1)));
       }
@@ -138,7 +146,7 @@ export function createImportCoordinator(deps:ImportCoordinatorDeps):ImportCoordi
       const job=db.transaction(()=>{
         const replay=c.prepare('SELECT * FROM import_requests WHERE key=?').get(key);if(replay){if(replay.operation!=='retry'||replay.digest!==digest)throw new StudioError(409,'import_request_conflict');return requireJob(jobId);}
         const value=requireJob(jobId);if(['completed','completed_with_issues'].includes(value.state)){c.prepare("INSERT INTO import_requests(key,operation,digest,job_id) VALUES(?,'retry',?,?)").run(key,digest,jobId);return value;}
-        if(!['interrupted','waiting_capacity'].includes(value.state))throw new StudioError(409,'import_not_retryable');if(value.elapsedMs>=JOB_BUDGET_MS)throw new StudioError(409,'import_budget_exhausted');
+        if(!['interrupted','waiting_capacity'].includes(value.state))throw new StudioError(409,'import_not_retryable');
         if(Number(c.prepare("SELECT COUNT(*) AS n FROM import_jobs WHERE id!=? AND state IN ('queued','waiting_capacity')").get(jobId)?.n)>=4)throw new StudioError(409,'import_queue_full');
         c.prepare("UPDATE import_jobs SET state='queued',active_attempt_id=NULL,updated_at=?,reason_code=NULL WHERE id=?").run(now(),jobId);c.prepare("INSERT INTO import_requests(key,operation,digest,job_id) VALUES(?,'retry',?,?)").run(key,digest,jobId);return requireJob(jobId);
       });wake();return Promise.resolve(job);

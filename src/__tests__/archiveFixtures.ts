@@ -10,7 +10,7 @@ export function makeZip(entries: ZipFixtureEntry[], options: { zip64?:boolean; s
     const cd=Buffer.alloc(46);cd.writeUInt32LE(0x02014b50);cd.writeUInt16LE(e.attributes ? 0x314 : 20,4);cd.writeUInt16LE(20,6);cd.writeUInt16LE(flags,8);cd.writeUInt16LE(e.method ?? 0,10);cd.writeUInt32LE(crc,16);cd.writeUInt32LE(data.length,20);cd.writeUInt32LE(e.size ?? e.bytes.length,24);cd.writeUInt16LE(name.length,28);cd.writeUInt16LE(extra.length,30);cd.writeUInt32LE(e.attributes ?? 0,38);cd.writeUInt32LE(offset,42);
     locals.push(local,name,extra,data);central.push(cd,name,extra);offset+=local.length+name.length+extra.length+data.length;
   }
-  const directory=Buffer.concat(central); const end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(options.split ? 1 : 0,4);end.writeUInt16LE(entries.length,8);end.writeUInt16LE(entries.length,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);
+  const directory=Buffer.concat(central); const end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(options.split ? 1 : 0,4);end.writeUInt16LE(options.zip64 ? 0xffff : entries.length,8);end.writeUInt16LE(options.zip64 ? 0xffff : entries.length,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);
   const tail: Buffer[]=[];
   if (options.zip64) {
     const record=Buffer.alloc(56);record.writeUInt32LE(0x06064b50);record.writeBigUInt64LE(44n,4);record.writeUInt16LE(45,12);record.writeUInt16LE(45,14);record.writeBigUInt64LE(BigInt(entries.length),24);record.writeBigUInt64LE(BigInt(entries.length),32);record.writeBigUInt64LE(BigInt(directory.length),40);record.writeBigUInt64LE(BigInt(offset),48);

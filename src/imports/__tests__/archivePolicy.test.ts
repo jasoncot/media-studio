@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createArchivePolicy } from '../archivePolicy';
+import { createArchivePolicy, validateEntryHeader } from '../archivePolicy';
 import type { ArchivePolicy } from '../archivePolicy';
 import { loadCaseFold17 } from '../unicodeCaseFold';
 import type { EntryHeader, ImportSettings } from '../importTypes';
@@ -24,9 +24,11 @@ describe('studio archive policy', () => {
     expect(folder.fold('Iİı')).toBe('ii\u0307ı');
   });
   it('entryCountIncludesDirectoriesAndUnsupportedFiles', () => {
-    const entries=Array.from({length:10_000},(_,index)=>header('item'+index+'/',index+1));
+    const entries=Array.from({length:100_000},(_,index)=>header('item'+index+'/',index+1));
+    expect(validateEntryHeader(entries[99_999]).ordinal).toBe(100_000);
+    expect(() => validateEntryHeader(header('extra.txt',100_001))).toThrow('worker_protocol_error');
     expect(policy.inventory(entries,settings).complete).toBe(true);
-    expect(policy.inventory([...entries,header('extra.txt',10_001)],settings).fatalReason).toBe('archive_entry_limit');
+    expect(policy.inventory([...entries,header('extra.txt',100_001)],settings).fatalReason).toBe('archive_entry_limit');
   });
   it('rejects links, encryption, nested names and expansion before publication', () => {
     expect(policy.inventory([{...header('link'),externalAttributes:0xa1ff0000,versionMadeBy:0x314}],settings).fatalReason).toBe('archive_special_entry');

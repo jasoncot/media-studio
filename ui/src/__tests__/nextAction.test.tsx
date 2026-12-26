@@ -3,6 +3,10 @@ import { actionLabel, stageLine, stageOf } from '../batches/nextAction';
 import { batch, verified } from './batchFixtures';
 
 describe('next action', () => {
+  it('names the current import phase alongside the count', () => {
+    const progress = { discovered:10, total:10, checked:4, validated:2, ignored:1, rejected:1 };
+    expect(stageLine(batch({ upload: verified, import: { state:'validating', progress } }))).toBe('Validating files · 4 of 10 checked');
+  });
   it('counts analysis progress over the whole batch', () => {
     const value = batch({ upload: verified, import: {}, analysis: { state: 'processing', counts: { entries: 92, prepared: 10, proposed: 3, incomplete: 0, failed: 0, pendingReviews: 0 }, totals: { entries: 212, proposed: 120, incomplete: 2, failed: 1 } } });
     expect(stageLine(value)).toBe('Analysing 123 of 212');

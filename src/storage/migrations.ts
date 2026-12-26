@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-export interface StudioMigration { version: number; sql: string }
+export interface StudioMigration { version: number; sql: string; rebuildsReferencedTables?: boolean }
 export const studioMigrations: readonly StudioMigration[] = [{ version: 1, sql: `
 CREATE TABLE workspace_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1), studio_id TEXT NOT NULL);
 ` }, { version: 2, sql: `
@@ -196,24 +196,61 @@ CREATE TABLE render_generation_outputs(
  artifact_id TEXT NOT NULL REFERENCES derived_artifacts(id) ON DELETE CASCADE,crop_id TEXT,
  PRIMARY KEY(generation_id,artifact_id),UNIQUE(generation_id,crop_id)
 );
+` }, { version: 12, rebuildsReferencedTables: true, sql: `
+CREATE TABLE import_entries_v12(
+ id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES import_jobs(id),
+ ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 1 AND 100000), data_json TEXT NOT NULL, UNIQUE(job_id,ordinal)
+);
+INSERT INTO import_entries_v12 SELECT id,job_id,ordinal,data_json FROM import_entries;
+DROP TABLE import_entries;
+ALTER TABLE import_entries_v12 RENAME TO import_entries;
+CREATE TABLE analysis_work_items_v12(
+ id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES analysis_jobs(id),entry_id TEXT NOT NULL REFERENCES import_entries(id),
+ ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 1 AND 100000),permits_json TEXT NOT NULL,state TEXT NOT NULL,
+ checkpoint_json TEXT NOT NULL DEFAULT '{}',reason_code TEXT,UNIQUE(job_id,entry_id),UNIQUE(job_id,ordinal)
+);
+INSERT INTO analysis_work_items_v12 SELECT id,job_id,entry_id,ordinal,permits_json,state,checkpoint_json,reason_code FROM analysis_work_items;
+DROP TABLE analysis_work_items;
+ALTER TABLE analysis_work_items_v12 RENAME TO analysis_work_items;
+` }, { version: 13, sql: `
+ALTER TABLE import_attempts RENAME COLUMN remaining_ms TO elapsed_before_ms;
+UPDATE import_attempts SET elapsed_before_ms=MAX(0,3600000-elapsed_before_ms);
+-- Interrupted jobs keep validated candidates even when their publication outcome is not_processed.
+ALTER TABLE import_entries ADD COLUMN progress_outcome TEXT GENERATED ALWAYS AS (
+  CASE WHEN json_valid(data_json) THEN
+    CASE WHEN json_extract(data_json,'$.validation')='valid' THEN 'validated'
+         ELSE json_extract(data_json,'$.outcome') END
+  END
+) VIRTUAL;
+CREATE INDEX import_progress ON import_entries(job_id,progress_outcome);
 ` }];
 
-export function applyStudioMigrations(connection: DatabaseSync, steps: readonly StudioMigration[] = studioMigrations): void {
-  connection.exec('CREATE TABLE IF NOT EXISTS studio_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
-  const row = connection.prepare('SELECT MAX(version) AS version FROM studio_migrations').get();
-  const current = Number(row?.version ?? 0);
+export function applyStudioMigrations(
+  connection: DatabaseSync, steps: readonly StudioMigration[] = studioMigrations, studioId?: string,
+): void {
+  const existing = connection.prepare("SELECT 1 FROM sqlite_master WHERE name='studio_migrations'").get();
+  const current = existing ? Number(connection.prepare('SELECT MAX(version) AS version FROM studio_migrations').get()?.version ?? 0) : 0;
   if (current > Math.max(0, ...steps.map(step => step.version))) throw new Error('unsupported_studio_schema');
-  for (const step of steps) {
-    if (step.version <= current) continue;
-    connection.exec('SAVEPOINT studio_migration');
+  const pending = steps.filter(step => step.version > current);
+  // SQLite requires changing foreign_keys outside the transaction for parent table rebuilds.
+  const rebuild = pending.some(step => step.rebuildsReferencedTables);
+  if (rebuild) connection.exec('PRAGMA foreign_keys=OFF');
+  try {
+    connection.exec('BEGIN IMMEDIATE');
     try {
-      connection.exec(step.sql);
-      connection.prepare('INSERT INTO studio_migrations VALUES(?,?)').run(step.version, Date.now());
-      connection.exec('RELEASE SAVEPOINT studio_migration');
+      connection.exec('CREATE TABLE IF NOT EXISTS studio_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
+      for (const step of pending) {
+        connection.exec(step.sql);
+        connection.prepare('INSERT INTO studio_migrations VALUES(?,?)').run(step.version, Date.now());
+      }
+      if (studioId !== undefined) connection.prepare('INSERT OR IGNORE INTO workspace_meta VALUES(1,?)').run(studioId);
+      if (rebuild && connection.prepare('PRAGMA foreign_key_check').get()) throw new Error('studio_migration_foreign_key_violation');
+      connection.exec('COMMIT');
     } catch (error) {
-      connection.exec('ROLLBACK TO SAVEPOINT studio_migration');
-      connection.exec('RELEASE SAVEPOINT studio_migration');
+      connection.exec('ROLLBACK');
       throw error;
     }
+  } finally {
+    if (rebuild) connection.exec('PRAGMA foreign_keys=ON');
   }
 }

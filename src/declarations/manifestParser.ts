@@ -1,3 +1,4 @@
+import { MAX_ARCHIVE_ENTRIES } from '../../shared/archiveLimits';
 import { parse } from 'csv-parse/sync';
 import { StudioError } from '../errors';
 import type { ArchivePolicy } from '../imports/archivePolicy';
@@ -22,7 +23,7 @@ export function parseManifest(bytes:Uint8Array,policy:ArchivePolicy):ManifestRes
     if(index-start>4096)return fail('manifest_record_limit',firstLine);
   }
   if(start<data.length){if(data.length-start>4096)return fail('manifest_record_limit',firstLine);records.push({line:firstLine,bytes:data.length-start});}
-  if(records.length>10_001)return fail('manifest_row_limit');
+  if(records.length > MAX_ARCHIVE_ENTRIES + 1)return fail('manifest_row_limit');
   let parsed:unknown;try{parsed=parse(text,{columns:false,bom:false,record_delimiter:['\r\n','\n'],max_record_size:4096,relax_column_count:false});}catch{return fail('manifest_csv_invalid');}
   if(!Array.isArray(parsed)||!parsed.length||parsed.some(row=>!Array.isArray(row)||row.some(value=>typeof value!=='string')))return fail('manifest_schema_invalid');const rows=parsed as string[][];const header=rows[0];
   const allowed=['path','profile_ref','permission_ref','sha256','asset_role','scene_ref'];

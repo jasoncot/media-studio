@@ -1,3 +1,4 @@
+import { MAX_ARCHIVE_ENTRIES } from '../../shared/archiveLimits';
 import { open } from 'node:fs/promises';
 import type { EntryHeader } from '../imports/importTypes';
 export async function validateLocalSpans(path:string,headers:readonly EntryHeader[],centralOffset:number):Promise<void>{
@@ -48,7 +49,7 @@ export async function zipEnvelope(path:string):Promise<{centralOffset:number;ent
     // The declared span must reach the end records. A smaller forged size must
     // not conceal additional central records in an unexplained trailing gap.
     if (centralOffset+centralSize!==boundary || centralOffset<0) return invalid();
-    if (count>10_000) throw new Error('archive_entry_limit');
+    if (count>MAX_ARCHIVE_ENTRIES) throw new Error('archive_entry_limit');
     // yauzl terminates at the declared count. Independently account for every
     // central-directory byte before allowing it to claim a complete inventory.
     let cursor=centralOffset;

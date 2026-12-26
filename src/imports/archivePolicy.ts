@@ -1,3 +1,4 @@
+import { MAX_ARCHIVE_ENTRIES } from '../../shared/archiveLimits';
 import { StudioError } from '../errors';
 import type { EntryHeader, ImportEntry, ImportSettings } from './importTypes';
 import type { CaseFolder } from './unicodeCaseFold';
@@ -15,7 +16,7 @@ export function validateEntryHeader(value: unknown): EntryHeader {
   if (!value || typeof value!=='object' || Array.isArray(value)) throw new StudioError(422,'worker_protocol_error');
   const h=value as Record<string,unknown>;
   const integers=['ordinal','flags','method','crc32','compressedBytes','uncompressedBytes','externalAttributes','versionMadeBy','localHeaderOffset','dataStart','dataEnd'];
-  if (Object.keys(h).length!==integers.length+4 || integers.some(key => !Number.isSafeInteger(h[key]) || Number(h[key])<0) || typeof h.name!=='string' || Buffer.byteLength(h.name)>1024 || typeof h.rawName!=='string' || h.rawName.length>1368 || typeof h.directory!=='boolean' || typeof h.special!=='boolean' || ['flags','method','versionMadeBy'].some(key=>Number(h[key])>65535) || ['crc32','externalAttributes'].some(key=>Number(h[key])>4294967295) || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(h.rawName) || Number(h.ordinal)<1 || Number(h.ordinal)>10000) throw new StudioError(422,'worker_protocol_error');
+  if (Object.keys(h).length!==integers.length+4 || integers.some(key => !Number.isSafeInteger(h[key]) || Number(h[key])<0) || typeof h.name!=='string' || Buffer.byteLength(h.name)>1024 || typeof h.rawName!=='string' || h.rawName.length>1368 || typeof h.directory!=='boolean' || typeof h.special!=='boolean' || ['flags','method','versionMadeBy'].some(key=>Number(h[key])>65535) || ['crc32','externalAttributes'].some(key=>Number(h[key])>4294967295) || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(h.rawName) || Number(h.ordinal)<1 || Number(h.ordinal)>MAX_ARCHIVE_ENTRIES) throw new StudioError(422,'worker_protocol_error');
   return value as EntryHeader;
 }
 export function createArchivePolicy(folder: CaseFolder): ArchivePolicy {
@@ -34,7 +35,7 @@ export function createArchivePolicy(folder: CaseFolder): ArchivePolicy {
     inventory(headers,settings) {
       const result: InventoryDecision={ entries:[],candidateReservationBytes:0,complete:false,fatalReason:null };
       const fail=(reason: string): InventoryDecision => ({...result,fatalReason:reason});
-      if (headers.length>10000) return fail('archive_entry_limit');
+      if (headers.length>MAX_ARCHIVE_ENTRIES) return fail('archive_entry_limit');
       const names=new Map<string,boolean>(); const parents=new Set<string>(); let expanded=0; const ranges: Array<[number,number]>=[];
       let manifest: string|null;
       try { manifest=settings.manifestPath===null ? null : path(settings.manifestPath,false).key; } catch { return fail('unsafe_manifest_path'); }

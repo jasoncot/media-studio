@@ -59,6 +59,18 @@ async function batchFixture() {
 }
 
 describe('batch summaries', () => {
+  it('counts checked entries during import and retains validated progress on interruption', async () => {
+    const f = await batchFixture();
+    const id = f.submission('Large batch');
+    const job = f.importJob(id, f.upload(id, 'bytes_verified', 100), 'inventory', {});
+    expect((await f.batch(id)).import?.progress).toMatchObject({ total:null, discovered:1, checked:0 });
+    const add = f.c.prepare('INSERT INTO import_entries(id,job_id,ordinal,data_json) VALUES(?,?,?,?)');
+    add.run(randomUUID(), job, 2, JSON.stringify({ outcome:'not_processed', validation:'valid' }));
+    add.run(randomUUID(), job, 3, JSON.stringify({ outcome:'rejected', validation:'rejected' }));
+    add.run(randomUUID(), job, 4, JSON.stringify({ outcome:'ignored' }));
+    f.c.prepare("UPDATE import_jobs SET inventory_complete=1,state='interrupted',reason_code='import_time_limit' WHERE id=?").run(job);
+    expect((await f.batch(id)).import?.progress).toEqual({ total:4, discovered:4, checked:3, validated:1, rejected:1, ignored:1 });
+  });
   it('summarizes a batch at each stage', async () => {
     const f = await batchFixture();
     const fresh = f.submission('Fresh');

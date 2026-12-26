@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { StudioError } from '../errors';
+import { ENTRY_TIMEOUT_MS } from './importTypes';
 import type { ImportAttempt,ImportEntry,ImportJournal,TechnicalMetadata } from './importTypes';
 import type { Candidate } from '../originals/originalTypes';
 import type { WorkerRunner } from '../workers/workerTypes';
@@ -24,8 +25,8 @@ export function createImageValidator(deps:{runner:WorkerRunner;journal:ImportJou
     const file=await open(candidate.path,constants.O_RDONLY|constants.O_NOFOLLOW);let prefix:Buffer;
     try{if((await file.stat()).size!==candidate.bytes)throw new StudioError(507,'media_storage_corrupt');prefix=Buffer.alloc(Math.min(512,candidate.bytes));await file.read(prefix,0,prefix.length,0);}finally{await file.close();}
     const envelope=inspectImageEnvelope(prefix,extname(entry.displayPath??entry.header?.name??''));if(!envelope.ok)return envelope;
-    const run=deps.journal.prepareWorker(attempt.id,'decode',entry.id);const timeout=AbortSignal.timeout(30_000);const combined=AbortSignal.any([signal,timeout]);
-    const session=await deps.runner.start(run,{kind:'decode',inputPath:candidate.path,importerId:attempt.importerId,remainingMs:Math.min(30_000,attempt.remainingMs)});
+    const run=deps.journal.prepareWorker(attempt.id,'decode',entry.id);const timeout=AbortSignal.timeout(ENTRY_TIMEOUT_MS);const combined=AbortSignal.any([signal,timeout]);
+    const session=await deps.runner.start(run,{kind:'decode',inputPath:candidate.path,importerId:attempt.importerId,remainingMs:ENTRY_TIMEOUT_MS});
     const abort=():void=>{void session.stop().catch(()=>undefined);};combined.addEventListener('abort',abort,{once:true});
     let decoded:ImageValidation|undefined;let failure:unknown;let stopped=false;
     try{

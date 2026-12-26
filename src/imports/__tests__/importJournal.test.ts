@@ -13,6 +13,14 @@ async function ready() {
 }
 
 describe('import journal', () => {
+  it('stores entries through 100,000 and rejects larger ordinals', async () => {
+    const f = await ready();
+    const { job } = f.imports.start(f.upload.id, settings, randomUUID(), 'test-v1');
+    const attempt = f.imports.claimNext('test-v1')!;
+    f.imports.checkpointEntry(job.id, attempt.id, 100_000, { kind: 'manifest' });
+    expect(f.imports.entry(job.id, 100_000)).toMatchObject({ ordinal: 100_000, kind: 'manifest' });
+    expect(() => f.imports.checkpointEntry(job.id, attempt.id, 100_001, {})).toThrow('invalid_entry_ordinal');
+  });
   it('startAndLeaseCommitTogether', async () => {
     const f = await ready();
     f.db.connection.exec("CREATE TRIGGER fail_lease BEFORE INSERT ON archive_leases BEGIN SELECT RAISE(ABORT,'lease failure'); END");

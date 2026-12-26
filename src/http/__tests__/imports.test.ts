@@ -24,6 +24,28 @@ async function fixture() {
   return { ...f, intake, reports, imports, lifecycle, call };
 }
 describe('authenticated import API', () => {
+  it('retries an old time-limited batch once and reuses the first validated image', async () => {
+    const f = await fixture();
+    const validate = f.images.validate.bind(f.images);
+    const decoded: number[] = [];
+    f.images.validate = (attempt, entry, candidate, signal) => {
+      decoded.push(entry.ordinal);
+      if (decoded.length === 2) return Promise.reject(new Error('interrupted'));
+      return validate(attempt, entry, candidate, signal);
+    };
+    f.coordinator.wake();
+    await f.wait(['interrupted']);
+    f.journal.transition(f.job.id, null, ['interrupted'], { elapsedMs:3_600_000, reasonCode:'import_time_limit' });
+    const key = randomUUID();
+    const retry = () => f.call('imports/' + f.job.id + '/retry', 'POST', {}, key);
+    expect((await retry()).status).toBe(200);
+    const finished = await f.wait(['completed_with_issues']);
+    expect(finished.counts.importedImages).toBe(1);
+    expect(finished.elapsedMs).toBeGreaterThanOrEqual(3_600_000);
+    expect((await retry()).status).toBe(200);
+    expect(decoded).toEqual([1, 2, 2]);
+    expect(f.db.connection.prepare('SELECT COUNT(*) n FROM import_attempts WHERE job_id=?').get(f.job.id)?.n).toBe(2);
+  });
   it('unavailable launcher rejects new jobs without acquiring a lease', async () => {
     const f = await fixture(); const submission = f.registry.createSubmission(f.input, randomUUID()).submission;
     const uploads = createUploadJournal(f.db, f.now); const upload = uploads.reserve(submission.id, f.config.intakeQuotaBytes).record;

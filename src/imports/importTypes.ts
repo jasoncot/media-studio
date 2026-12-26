@@ -1,5 +1,6 @@
 export const ORIGINAL_QUOTA_BYTES = 85_899_345_920;
-export const JOB_BUDGET_MS = 3_600_000;
+export const ARCHIVE_WORKER_MS = 3_600_000;
+export const ENTRY_TIMEOUT_MS = 30_000;
 export const RETENTION_MS = 172_800_000;
 export const TERMINAL_IMPORT_STATES = ['completed', 'completed_with_issues', 'rejected', 'cancelled', 'withdrawn'] as const;
 export type ImportState = 'queued' | 'hashing' | 'inventory' | 'waiting_capacity' | 'streaming' | 'validating' | 'publishing' | 'interrupted' | 'cancel_requested' | typeof TERMINAL_IMPORT_STATES[number];
@@ -22,7 +23,7 @@ export interface ImportSummary {
   reportRevision: number; counts: ImportCounts; elapsedMs: number; retryCount: number; cleanupPending: boolean;
   acknowledgedAt: number | null; retireAt: number | null; reasonCode: string | null;
 }
-export interface ImportAttempt { id: string; jobId: string; number: number; importerId: string; startedAt: number; remainingMs: number }
+export interface ImportAttempt { id: string; jobId: string; number: number; importerId: string; startedAt: number; elapsedBeforeMs: number }
 export interface WorkerRun {
   id: string; jobId: string | null; attemptId: string | null; studioId: string; kind: WorkerKind; entryId: string | null;
   unitName: string; cgroupPath: string | null; state: 'prepared' | 'running' | 'stopped';
@@ -50,6 +51,7 @@ export interface DeclarationResolver { resolve(jobId: string): Promise<Declarati
 export interface ImportJournal {
   get(id: string): ImportSummary | null;
   getForSubmission(id: string): ImportSummary | null;
+  entry(jobId: string, ordinal: number): ImportEntry | null;
   entries(jobId: string): ImportEntry[];
   start(uploadId: string, settings: ImportSettings, key: string, importerId: string): { job: ImportSummary; replayed: boolean };
   claimNext(importerId: string): ImportAttempt | null;
@@ -57,6 +59,7 @@ export interface ImportJournal {
   checkpointEntry(jobId: string, attemptId: string, ordinal: number, change: EntryChange): ImportEntry;
   prepareWorker(attemptId: string | null, kind: WorkerKind, entryId: string | null): WorkerRun;
   updateWorker(runId: string, change: WorkerRunChange): void;
+  getWorker(runId: string): WorkerRun | null;
   listWorkers(jobId?: string): WorkerRun[];
   releaseArchiveLease(jobId: string): void;
   listRecoverable(): ImportSummary[];

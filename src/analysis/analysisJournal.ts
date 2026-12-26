@@ -1,3 +1,4 @@
+import { MAX_ARCHIVE_ENTRIES } from '../../shared/archiveLimits';
 import { randomUUID } from 'node:crypto';
 import type { SQLOutputValue } from 'node:sqlite';
 import type { AnalysisCounts, AnalysisJob, AnalysisRequest } from '../../shared/analysisDtos';
@@ -50,7 +51,7 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
       const digest = actionDigest('analysis_start', { request, fingerprint });
       return db.transaction(() => {
         const entries = request.entryIds ?? c.prepare("SELECT r.entry_id FROM media_refs r JOIN import_jobs j ON j.id=r.job_id WHERE j.submission_id=? AND r.kind='image' ORDER BY r.entry_id").all(request.submissionId).map(row => String(row.entry_id));
-        if (!entries.length || entries.length > 10_000) throw new StudioError(409, 'submission_not_eligible');
+        if (!entries.length || entries.length > MAX_ARCHIVE_ENTRIES) throw new StudioError(409, 'submission_not_eligible');
         const permits = entries.map(entryId => {
           if (!c.prepare('SELECT 1 FROM media_refs r JOIN import_jobs j ON j.id=r.job_id WHERE r.entry_id=? AND j.submission_id=?').get(entryId, request.submissionId)) throw new StudioError(409, 'entry_not_eligible');
           return request.purposes.map(purpose => authorizations.requirePermit(entryId, purpose));

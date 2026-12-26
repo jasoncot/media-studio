@@ -1,3 +1,4 @@
+import { MAX_ARCHIVE_ENTRIES } from '../../shared/archiveLimits';
 import type { Readable, Writable } from 'node:stream';
 import { StudioError } from '../errors';
 import type { ControlType, WorkerControl, WorkerIdentity, WorkerMessage } from './workerTypes';
@@ -55,12 +56,12 @@ export async function* readWorkerFrames(source: Readable, expected: WorkerIdenti
     else if (message.type === 'data') { if (current === null) return invalid(); }
     else if (message.type === 'entry_begin' || message.type === 'entry_end') {
       const p = message.payload as Record<string,unknown> | undefined;
-      if (!p || !Number.isInteger(p.ordinal) || Number(p.ordinal) < 1 || Number(p.ordinal) > 10_000) return invalid();
+      if (!p || !Number.isInteger(p.ordinal) || Number(p.ordinal) < 1 || Number(p.ordinal) > MAX_ARCHIVE_ENTRIES) return invalid();
       if (message.type === 'entry_begin') { if (current !== null) return invalid(); current = Number(p.ordinal); }
       else { if (current !== p.ordinal) return invalid(); current = null; }
     } else if (message.type === 'entry_error') {
       const payload=message.payload as Record<string,unknown>|undefined;
-      if (!payload || !Number.isInteger(payload.ordinal) || Number(payload.ordinal)<1 || Number(payload.ordinal)>10000 || current!==null && payload.ordinal!==current) return invalid();
+      if (!payload || !Number.isInteger(payload.ordinal) || Number(payload.ordinal)<1 || Number(payload.ordinal)>MAX_ARCHIVE_ENTRIES || current!==null && payload.ordinal!==current) return invalid();
       current=null;
     } else if (message.type === 'failure') { current = null; failed = true; }
     else if (['init','inventory','peek','read','finish'].includes(message.type) || current !== null) return invalid();

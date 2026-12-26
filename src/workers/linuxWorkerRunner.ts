@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
 import type { StudioConfig } from '../config';
 import { StudioError } from '../errors';
+import { ARCHIVE_WORKER_MS, ENTRY_TIMEOUT_MS } from '../imports/importTypes';
 import type { ImportJournal, WorkerRun } from '../imports/importTypes';
 import { helperEnv, deadline, unitProperties, verifyControls, stopContainedUnit } from './linuxContainment';
 import { readWorkerFrames, writeWorkerControl } from './workerProtocol';
@@ -14,7 +15,11 @@ export function createLinuxWorkerRunner(deps: { config: StudioConfig; journal: I
   const { config,journal }=deps; const stopping=new Map<string,Promise<WorkerExit>>();
   let cached: WorkerCapabilities | undefined;
   const validRun = (run: WorkerRun): void => {
-    if (run.studioId!==config.studioId || run.unitName!==`studio-media-${config.studioId}-${run.id}.service` || !/^[0-9a-f-]{36}$/.test(run.id) || !journal.listWorkers().some(row => row.id===run.id && row.unitName===run.unitName && row.kind===run.kind && row.attemptId===run.attemptId && row.jobId===run.jobId && row.state!=='stopped')) throw new StudioError(409,'invalid_worker_identity');
+    const row = journal.getWorker(run.id);
+    if (!row || row.state === 'stopped' || run.studioId !== config.studioId ||
+        run.unitName !== `studio-media-${config.studioId}-${run.id}.service` || !/^[0-9a-f-]{36}$/.test(run.id) ||
+        row.unitName !== run.unitName || row.kind !== run.kind || row.attemptId !== run.attemptId || row.jobId !== run.jobId ||
+        row.entryId !== run.entryId) throw new StudioError(409,'invalid_worker_identity');
   };
   const stop = (run: WorkerRun): Promise<WorkerExit> => {
     const previous=stopping.get(run.id); if (previous) return previous;
@@ -52,7 +57,7 @@ export function createLinuxWorkerRunner(deps: { config: StudioConfig; journal: I
     if (source) bwrap.push('--ro-bind',source,'/input');
     bwrap.push('--remount-ro','/proc','--remount-ro','/dev','--remount-ro','/','--chdir','/app','--','/runtime/node','/app/worker.mjs',JSON.stringify(identity));
     const limit=run.kind==='decode' ? 2_147_483_648 : 268_435_456;
-    const seconds=Math.max(1,Math.ceil(Math.min(input.remainingMs,run.kind==='decode' ? 30000 : 3_600_000)/1000));
+    const seconds=Math.max(1,Math.ceil(Math.min(input.remainingMs,run.kind==='decode' ? ENTRY_TIMEOUT_MS : ARCHIVE_WORKER_MS)/1000));
     const child=spawn('/usr/bin/systemd-run',['--user','--quiet','--wait','--pipe','--collect','--unit='+run.unitName,
       '--property=MemoryMax='+limit,'--property=MemorySwapMax=0','--property=CPUQuota=100%','--property=TasksMax=32','--property=KillMode=control-group','--property=NoNewPrivileges=yes','--property=TimeoutStopSec=5','--property=RuntimeMaxSec='+seconds,'--property=WorkingDirectory=/',...bwrap],{ env:helperEnv(),stdio:['pipe','pipe','pipe'] });
     const closed=new Promise<{ code:number|null; signal:NodeJS.Signals|null }>(resolve => { child.once('error',() => resolve({ code:null,signal:null })); child.once('exit',(code,signal) => resolve({ code,signal })); });

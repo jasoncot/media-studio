@@ -53,6 +53,7 @@ describe('batch page', () => {
     expect(registrations[0].key).toMatch(/^[0-9a-f-]{36}$/);
     expect(window.location.hash).toBe(`#/batches/${BATCH_ID}`);
     expect(await screen.findByText('Verifying upload')).toBeTruthy();
+    expect(screen.getByText(/checksum for the uploaded ZIP/)).toBeTruthy();
   });
   it('starts fresh when New batch is opened after registering', async () => {
     serve([['POST', '/api/v1/submissions', registered], ['PUT', `/api/v1/submissions/${BATCH_ID}/upload`, allocated], ...tus(0, 10),
@@ -60,6 +61,7 @@ describe('batch page', () => {
     await fillNewBatch(zip(10));
     fireEvent.click(screen.getByRole('button', { name: 'Start upload' }));
     expect(await screen.findByText('Verifying upload')).toBeTruthy();
+    expect(screen.getByText(/checksum for the uploaded ZIP/)).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Rooftop set');
     window.location.hash = '#/batches/new';
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('New batch'));
@@ -120,6 +122,55 @@ describe('batch page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start upload' }));
     expect(await screen.findByText("The studio didn't accept that credential. Check it and try again.")).toBeTruthy();
     expect(screen.getByLabelText('Operator credential')).toBeTruthy();
+  });
+  it.each([
+    ['queued', /waiting for an import slot/i],
+    ['hashing', /matches the ZIP you uploaded/i],
+    ['inventory', /counts files and folders/i],
+    ['waiting_capacity', /enough storage space/i],
+    ['streaming', /reads one entry at a time/i],
+    ['validating', /format and dimensions/i],
+    ['publishing', /saves the originals/i],
+    ['cancel_requested', /stops the import workers/i],
+  ] as const)('explains what Studio does during %s even before counts arrive', async (state, explanation) => {
+    serve([['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: batch({ upload: verified, import: { state } }) })]]);
+    login(`#/batches/${BATCH_ID}`);
+    expect(await screen.findByText(explanation)).toBeTruthy();
+  });
+  it('retries the same timed-out import and refreshes progress', async () => {
+    let resumed = false;
+    const calls = serve([
+      ['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: batch({ upload: verified, import: {
+        state: resumed ? 'validating' : 'interrupted', reportRevision: 21, progress: { total:32616, discovered:32616, checked:resumed ? 5024 : 5023, validated:5020, ignored:2, rejected:resumed ? 2 : 1 }, reasonCode: resumed ? null : 'import_time_limit',
+      } }) })],
+      ['POST', '/api/v1/imports/imp/retry', () => { resumed = true; return json({}, 202); }],
+    ]);
+    login(`#/batches/${BATCH_ID}`);
+    const button = await screen.findByRole('button', { name: 'Retry import' });
+    expect(screen.getByText('5,023 of 32,616 entries checked')).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name:'Import progress' }).getAttribute('value')).toBe('5023');
+    expect(screen.getByText('5,020 validated · 2 skipped · 1 rejected')).toBeTruthy();
+    expect(screen.queryByText(/Something went wrong|Start a new batch/)).toBeNull();
+    fireEvent.click(button);
+    expect(await screen.findByText('Validating files')).toBeTruthy();
+    expect(screen.getByText(/decode every pixel/)).toBeTruthy();
+    expect(screen.getByText(/Face and person detection/)).toBeTruthy();
+    fireEvent.click(screen.getByText('What do the counts mean?'));
+    expect(screen.getByText(/folders and unrelated files/)).toBeTruthy();
+    expect(screen.getByText(/extension.*format/)).toBeTruthy();
+    const [request] = posts(calls, '/api/v1/imports/imp/retry');
+    expect(request.body).toEqual({});
+    expect(request.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(screen.getByText('5,024 of 32,616 entries checked')).toBeTruthy();
+  });
+  it('keeps Retry for ordinary interruptions', async () => {
+    const calls = serve([
+      ['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: batch({ upload: verified, import: { state:'interrupted', reasonCode:'worker_interrupted' } }) })],
+      ['POST', '/api/v1/imports/imp/retry', () => json({})],
+    ]);
+    login(`#/batches/${BATCH_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry import' }));
+    await waitFor(() => expect(posts(calls, '/api/v1/imports/imp/retry')).toHaveLength(1));
   });
   it('imports without a manifest by default', async () => {
     const calls = serve([['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: batch({ upload: verified }) })],

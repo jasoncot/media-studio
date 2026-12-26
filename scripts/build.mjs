@@ -20,7 +20,7 @@ for(const directory of ['src/imports','src/originals','src/declarations','src/wo
   let names=[];try{names=await readdir(directory);}catch(error){if(error.code!=='ENOENT')throw error;}
   for(const name of names.filter(name=>name.endsWith('.ts')).sort())sourceHash.update(directory+'/'+name).update(await readFile(join(directory,name)));
 }
-sourceHash.update(await readFile('package-lock.json')).update(await readFile('resources/unicode-17.0.0/CaseFolding.txt'));
+sourceHash.update(await readFile('shared/archiveLimits.ts')).update(await readFile('package-lock.json')).update(await readFile('resources/unicode-17.0.0/CaseFolding.txt'));
 await writeFile('dist/workers/runtime.json',JSON.stringify({protocol:1,importerVersion:1,sourceSha256:sourceHash.digest('hex'),nativeVersions:sharp.versions}));
 
 const analysisEntries = { probe: 'src/workers/analysisProbe.ts' };

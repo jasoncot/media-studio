@@ -4,6 +4,7 @@ import type { BatchSummary } from '../../../shared/batchDtos';
 import { describeError, describeReason } from '../messages';
 import type { Message } from '../messages';
 import type { ImportEntryItem, StudioApi } from '../studioApi';
+import { importPhases } from './importPhases';
 import type { Stage } from './nextAction';
 import { useStepKey } from './stepKeys';
 
@@ -34,14 +35,41 @@ export default function ImportStep({ api, batch, stage, onChanged, onError }: { 
     try { await run(); done(); onChanged(); } catch (error) { setProblem(describeError(error)); onError(error); } finally { setBusy(false); }
   }
   const job = batch.import;
+  const progress = job?.progress;
+  const phase = job && importPhases[job.state];
+  const count = (value: number): string => value.toLocaleString('en-US');
   return <div className="step-body">
     {stage === 'import' && <>
       <label className="checkbox"><input type="checkbox" checked={manifest} onChange={event => setManifest(event.target.checked)} />This ZIP includes a manifest.csv</label>
       <button className="primary" disabled={busy} onClick={() => void act(() => api.startImport(batch.submissionId, manifest, importKey.key), importKey.renew)}>Import</button>
     </>}
-    {job && stage === 'importing' && (job.state === 'interrupted'
-      ? <p>Import stopped: {describeReason(job.reasonCode).text}. <button disabled={busy} onClick={() => void act(() => api.retryImport(job.id, retryKey.key), retryKey.renew)}>Retry import</button></p>
-      : <p role="status">Importing · {job.state.replace(/_/g, ' ')}</p>)}
+    {stage === 'importing' && phase && <div className="import-phase" role="status">
+      <strong>{phase.title}</strong>
+      <span>{phase.explanation}</span>
+    </div>}
+    {stage === 'importing' && progress && <div className="upload-progress" role="status">
+      {progress.total === null
+        ? <span>{count(progress.discovered)} entries found</span>
+        : <>
+          <strong>{count(progress.checked)} of {count(progress.total)} entries checked</strong>
+          <progress aria-label="Import progress" max={Math.max(1, progress.total)} value={progress.checked} />
+          <span>{count(progress.validated)} validated · {count(progress.ignored)} skipped · {count(progress.rejected)} rejected</span>
+        </>}
+    </div>}
+    {stage === 'importing' && progress && progress.total !== null && <details className="import-counts">
+      <summary>What do the counts mean?</summary>
+      <p>Studio alternates between reading and validating files. Each file or folder counts as one entry. On retry, Studio rechecks saved work before the counts advance.</p>
+      <ul>
+        <li><strong>Validated</strong> files passed the technical checks. Studio saves the originals at the end of the import.</li>
+        <li><strong>Skipped</strong> entries include folders and unrelated files that Studio can safely ignore.</li>
+        <li><strong>Rejected</strong> files failed a check. For example, a file’s extension might disagree with its actual format. You can review the reasons when the import finishes.</li>
+      </ul>
+    </details>}
+    {job?.state === 'interrupted' && stage === 'importing' && (
+      job.reasonCode === 'importer_version_mismatch'
+        ? <Problem message={describeReason(job.reasonCode)} />
+        : <p>Import stopped: {describeReason(job.reasonCode).text}. <button disabled={busy} onClick={() => void act(() => api.retryImport(job.id, retryKey.key), retryKey.renew)}>Retry import</button></p>
+    )}
     {job && (job.state === 'completed' || job.state === 'completed_with_issues') && <>
       <p>Imported {job.importedImages} images · {job.rejected} rejected · {job.ignored} ignored</p>
       {job.rejected + job.ignored > 0 && <SkippedEntries api={api} importId={job.id} onError={onError} />}

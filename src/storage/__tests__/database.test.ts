@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { build } from 'esbuild';
 import { openStudioDatabase } from '../database';
-import { applyStudioMigrations } from '../migrations';
+import { applyStudioMigrations, studioMigrations } from '../migrations';
 import { DatabaseSync } from '../sqliteRuntime';
 import { otherStudioId, studioId, temporaryDirectory, workspaceFixture } from '../../__tests__/fixtures';
 
@@ -36,6 +36,61 @@ describe('isolated studio storage', () => {
     expect(db.connection.prepare('SELECT COUNT(*) AS n FROM example').get()).toEqual({ n: 0 });
     expect(() => db.transaction(() => db.transaction(() => 1))).toThrow('nested_transaction');
     expect(db.transaction(() => 42)).toBe(42);
+  });
+  it('upgrades populated v11 imports and analysis without breaking references', async () => {
+    const directory = await temporaryDirectory();
+    await mkdir(join(directory, 'db'));
+    const old = new DatabaseSync(join(directory, 'db/studio.sqlite'));
+    try {
+      applyStudioMigrations(old, studioMigrations.filter(step => step.version <= 11));
+      old.prepare("INSERT INTO workspace_meta VALUES(1,?)").run(studioId);
+      old.exec(`
+        INSERT INTO photographers VALUES('ph','Photo',0);
+        INSERT INTO projects VALUES('pr','Project',0);
+        INSERT INTO submissions(id,project_id,photographer_id,name,declared_bytes,source_kind,created_at)
+          VALUES('s','pr','ph','Batch',1,'studio_contribution',0);
+        INSERT INTO studio_uploads(id,submission_id,state,declared_bytes,committed_bytes,created_at,expires_at)
+          VALUES('u','s','bytes_verified',1,1,0,1);
+        INSERT INTO import_jobs(id,upload_id,submission_id,settings_json,settings_hash,importer_id,state,created_at,updated_at,counts_json)
+          VALUES('j','u','s','{}','hash','v1','completed',0,0,'{}');
+        INSERT INTO import_attempts VALUES('i','j',1,'v1',0,3599000);
+        INSERT INTO import_entries VALUES('e','j',10000,'original');
+        INSERT INTO analysis_jobs(id,kind,submission_id,request_json,selection_json,settings_json,fingerprint,state,counts_json,created_at,updated_at)
+          VALUES('a','analysis','s','{}','[]','{}','fp','completed','{}',0,0);
+        INSERT INTO analysis_work_items VALUES('w','a','e',10000,'[]','complete','{}',NULL);
+        INSERT INTO analysis_attempts VALUES('t','a','w','e',1,'fp','[]',1,1,0);
+      `);
+    } finally { old.close(); }
+    const db = await openStudioDatabase({ dataDirectory: directory, studioId });
+    try {
+      const c = db.connection;
+      expect(c.prepare('PRAGMA foreign_keys').get()?.foreign_keys).toBe(1);
+      expect(c.prepare("SELECT elapsed_before_ms FROM import_attempts WHERE id='i'").get()?.elapsed_before_ms).toBe(1000);
+      expect(c.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+      expect(c.prepare(`SELECT data_json FROM analysis_attempts t JOIN analysis_work_items w ON w.id=t.work_item_id
+        JOIN import_entries e ON e.id=w.entry_id WHERE t.id='t'`).get()?.data_json).toBe('original');
+      c.exec("INSERT INTO import_entries VALUES('f','j',100000,'{}')");
+      c.exec("INSERT INTO analysis_work_items VALUES('x','a','f',100000,'[]','queued','{}',NULL)");
+      expect(() => c.exec('UPDATE import_entries SET ordinal=100001')).toThrow(/CHECK/);
+      expect(() => c.exec('UPDATE analysis_work_items SET ordinal=100001')).toThrow(/CHECK/);
+    } finally { await db.close(); }
+  });
+  it('rolls back a parent table rebuild with broken references and restores enforcement', () => {
+    const db = new DatabaseSync(':memory:');
+    try {
+      const first = { version: 1, sql: `
+        CREATE TABLE parent(id INTEGER PRIMARY KEY);
+        CREATE TABLE child(parent_id INTEGER REFERENCES parent(id));
+        INSERT INTO parent VALUES(1);
+        INSERT INTO child VALUES(1);
+      ` };
+      applyStudioMigrations(db, [first]);
+      const broken = { version: 2, rebuildsReferencedTables: true, sql: 'DELETE FROM parent' };
+      expect(() => applyStudioMigrations(db, [first, broken])).toThrow('studio_migration_foreign_key_violation');
+      expect(db.prepare('SELECT id FROM parent').get()?.id).toBe(1);
+      expect(db.prepare('SELECT MAX(version) AS version FROM studio_migrations').get()?.version).toBe(1);
+      expect(() => db.exec('DELETE FROM parent')).toThrow(/FOREIGN KEY/);
+    } finally { db.close(); }
   });
   it('rolls back a failed migration including DDL', () => {
     const connection = new DatabaseSync(':memory:');

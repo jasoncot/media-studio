@@ -1,3 +1,4 @@
+import { MAX_ARCHIVE_ENTRIES } from '../../shared/archiveLimits';
 import { ReviewApiError } from './request';
 
 // One table for every code the wizard can meet (US-100 §5): a sentence and, where there is one, a next step.
@@ -43,7 +44,7 @@ const MESSAGES: Record<string, Message> = {
   archive_encrypted: { text: 'The ZIP is password-protected', action: 'Create the ZIP again without a password, then start a new batch with it' },
   nested_archive: { text: 'The ZIP contains another ZIP or archive', action: 'Unpack the inner archive, then create one ZIP of the photos and start a new batch with it' },
   archive_expansion_limit: { text: 'The ZIP unpacks to more than 8.6 GB', action: SPLIT },
-  archive_entry_limit: { text: 'The ZIP holds more than 10,000 files and folders', action: SPLIT },
+  archive_entry_limit: { text: `The ZIP holds more than ${MAX_ARCHIVE_ENTRIES.toLocaleString('en-US')} files and folders`, action: SPLIT },
   archive_multipart: { text: 'The ZIP is split into several parts', action: 'Create a single-part ZIP, then start a new batch with it' },
   archive_compression_unsupported: { text: "The ZIP uses a compression method the studio can't read", action: 'Create the ZIP again with standard compression, then start a new batch with it' },
   archive_name_limit: { text: 'A file name in the ZIP is too long', action: 'Shorten the long names, then create the ZIP again and start a new batch with it' },
@@ -57,7 +58,10 @@ const MESSAGES: Record<string, Message> = {
   image_storage_unavailable: { text: "The studio couldn't store the imported photos", action: 'Check the data volume, then Retry import' },
   media_in_use: { text: 'These photos are still in use by analysis', action: 'Wait a moment, then Retry' },
   import_busy: { text: 'The import is busy with another request', action: 'Wait a moment, then Retry' },
-  import_budget_exhausted: { text: 'This import used all of its processing time', action: 'Start a new batch with this ZIP' },
+  import_time_limit: { text: 'The previous time limit paused this import. Retry to resume from saved progress', action: 'Retry import' },
+  import_budget_exhausted: { text: 'The server still uses the old import time limit', action: 'Update Studio, then retry this import' },
+  entry_time_limit: { text: 'Reading this file from the ZIP took too long', action: null },
+  importer_version_mismatch: { text: 'The importer version has changed', action: 'Restore the original importer to resume this batch' },
   import_not_retryable: { text: "This import can't be retried now", action: 'Reload the page to see where it is' },
   import_state_conflict: { text: 'The import changed on the server', action: 'Reload the page to see where it is' },
   archive_not_verified: { text: "The upload hasn't been verified yet", action: 'Wait for verification to finish, then Import' },
@@ -68,7 +72,7 @@ const MESSAGES: Record<string, Message> = {
   manifest_utf8_invalid: { text: "manifest.csv isn't saved as UTF-8 text", action: MANIFEST },
   manifest_schema_invalid: { text: 'manifest.csv is missing a required column (path, profile_ref, permission_ref)', action: MANIFEST },
   manifest_row_invalid: { text: 'A row in manifest.csv is invalid', action: MANIFEST },
-  manifest_row_limit: { text: 'manifest.csv has more than 10,000 rows', action: MANIFEST },
+  manifest_row_limit: { text: `manifest.csv has more than ${MAX_ARCHIVE_ENTRIES.toLocaleString('en-US')} rows`, action: MANIFEST },
   manifest_record_limit: { text: 'A row in manifest.csv is longer than 4,096 bytes', action: MANIFEST },
   manifest_role_invalid: { text: 'manifest.csv gives an unknown asset role', action: MANIFEST },
   manifest_sha256_invalid: { text: "A checksum in manifest.csv isn't 64 hexadecimal characters", action: MANIFEST },

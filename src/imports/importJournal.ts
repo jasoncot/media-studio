@@ -1,9 +1,10 @@
+import { MAX_ARCHIVE_ENTRIES } from '../../shared/archiveLimits';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SQLOutputValue } from 'node:sqlite';
 import { StudioError } from '../errors';
 import type { StudioDatabase } from '../storage/storageTypes';
 import { requireUuid } from '../submissions/validation';
-import { emptyImportCounts, JOB_BUDGET_MS, TERMINAL_IMPORT_STATES } from './importTypes';
+import { emptyImportCounts, TERMINAL_IMPORT_STATES } from './importTypes';
 import type { ImportAttempt, ImportEntry, ImportJournal, ImportSettings, ImportSummary, WorkerRun } from './importTypes';
 
 type Row = Record<string, SQLOutputValue>;
@@ -24,6 +25,11 @@ function worker(r: Row): WorkerRun {
 }
 export function createImportJournal(db: StudioDatabase, now: () => number): ImportJournal {
   const c = db.connection;
+  const lookup = c.prepare('SELECT data_json FROM import_entries WHERE job_id=? AND ordinal=?');
+  const entryByOrdinal = (jobId: string, ordinal: number): ImportEntry | null => {
+    const row = lookup.get(jobId, ordinal);
+    return row ? JSON.parse(String(row.data_json)) as ImportEntry : null;
+  };
   const find = (column: 'id' | 'submission_id', id: string): ImportSummary | null => {
     const row = c.prepare(`SELECT * FROM import_jobs WHERE ${column}=?`).get(id); return row ? summary(row) : null;
   };
@@ -33,6 +39,7 @@ export function createImportJournal(db: StudioDatabase, now: () => number): Impo
   };
   return {
     get: id => find('id', id), getForSubmission: id => find('submission_id', id),
+    entry: entryByOrdinal,
     entries: jobId => c.prepare('SELECT data_json FROM import_entries WHERE job_id=? ORDER BY ordinal').all(jobId).map(row => JSON.parse(String(row.data_json)) as ImportEntry),
     start(uploadId, settings, key, importerId) {
       requireUuid(uploadId, 'invalid_upload_id'); requireUuid(key, 'invalid_idempotency_key');
@@ -70,11 +77,11 @@ export function createImportJournal(db: StudioDatabase, now: () => number): Impo
         const row = c.prepare("SELECT * FROM import_jobs WHERE state IN ('queued','waiting_capacity') ORDER BY (state='waiting_capacity'),created_at,id LIMIT 1").get();
         if (!row) return null;
         const job = summary(row);
-        if (job.importerId !== importerId || job.elapsedMs >= JOB_BUDGET_MS) {
-          c.prepare("UPDATE import_jobs SET state='interrupted',reason_code=?,updated_at=?,report_revision=report_revision+1 WHERE id=?").run(job.importerId !== importerId ? 'importer_version_mismatch' : 'import_time_limit',now(),job.id); return null;
+        if (job.importerId !== importerId) {
+          c.prepare("UPDATE import_jobs SET state='interrupted',reason_code=?,updated_at=?,report_revision=report_revision+1 WHERE id=?").run('importer_version_mismatch',now(),job.id); return null;
         }
-        const attempt: ImportAttempt = { id: randomUUID(), jobId: job.id, number: Number(c.prepare('SELECT COALESCE(MAX(number),0)+1 AS n FROM import_attempts WHERE job_id=?').get(job.id)?.n), importerId, startedAt: now(), remainingMs: JOB_BUDGET_MS - job.elapsedMs };
-        c.prepare('INSERT INTO import_attempts VALUES(?,?,?,?,?,?)').run(attempt.id,job.id,attempt.number,importerId,attempt.startedAt,attempt.remainingMs);
+        const attempt: ImportAttempt = { id: randomUUID(), jobId: job.id, number: Number(c.prepare('SELECT COALESCE(MAX(number),0)+1 AS n FROM import_attempts WHERE job_id=?').get(job.id)?.n), importerId, startedAt: now(), elapsedBeforeMs: job.elapsedMs };
+        c.prepare('INSERT INTO import_attempts VALUES(?,?,?,?,?,?)').run(attempt.id,job.id,attempt.number,importerId,attempt.startedAt,attempt.elapsedBeforeMs);
         c.prepare("UPDATE import_jobs SET active_attempt_id=?,state='hashing',updated_at=?,report_revision=report_revision+1 WHERE id=?").run(attempt.id,now(),job.id);
         return attempt;
       });
@@ -94,9 +101,8 @@ export function createImportJournal(db: StudioDatabase, now: () => number): Impo
       return db.transaction(() => {
         const job = requireAttempt(jobId, attemptId);
         if (TERMINAL_IMPORT_STATES.some(s => s === job.state) || job.state === 'cancel_requested') throw new StudioError(409, 'import_attempt_conflict');
-        if (!Number.isInteger(ordinal) || ordinal < 1 || ordinal > 10_000) throw new StudioError(400, 'invalid_entry_ordinal');
-        const previous = c.prepare('SELECT data_json FROM import_entries WHERE job_id=? AND ordinal=?').get(jobId,ordinal);
-        const entry: ImportEntry = previous ? JSON.parse(String(previous.data_json)) as ImportEntry : { id: randomUUID(), jobId, ordinal, header: null, displayPath: null, pathKey: null, candidateId: null, rawNameSha256: null, payload: 'pending', validation: 'pending', outcome: 'not_processed', reasonCode: null, kind: 'other' };
+        if (!Number.isInteger(ordinal) || ordinal < 1 || ordinal > MAX_ARCHIVE_ENTRIES) throw new StudioError(400, 'invalid_entry_ordinal');
+        const entry: ImportEntry = entryByOrdinal(jobId, ordinal) ?? { id: randomUUID(), jobId, ordinal, header: null, displayPath: null, pathKey: null, candidateId: null, rawNameSha256: null, payload: 'pending', validation: 'pending', outcome: 'not_processed', reasonCode: null, kind: 'other' };
         Object.assign(entry, change);
         c.prepare('INSERT INTO import_entries(id,job_id,ordinal,data_json) VALUES(?,?,?,?) ON CONFLICT(job_id,ordinal) DO UPDATE SET data_json=excluded.data_json').run(entry.id,jobId,ordinal,JSON.stringify(entry));
         c.prepare('UPDATE import_jobs SET updated_at=?,report_revision=report_revision+1 WHERE id=?').run(now(),jobId); return entry;
@@ -124,14 +130,15 @@ export function createImportJournal(db: StudioDatabase, now: () => number): Impo
         if (row.state === 'stopped' && change.state && change.state !== 'stopped') throw new StudioError(409, 'worker_state_conflict');
         if(row.state!=='stopped'&&change.state==='stopped'&&row.attempt_id!==null){
           const attempt=c.prepare('SELECT * FROM import_attempts WHERE id=?').get(row.attempt_id)!;
-          // Confirmed stop and execution accounting commit together. Recovery
-          // conservatively charges potentially surviving workers up to their
-          // enforced remaining budget, but replaying a stop never charges outage.
-          const elapsed=Math.min(JOB_BUDGET_MS,JOB_BUDGET_MS-Number(attempt.remaining_ms)+Math.max(0,now()-Number(attempt.started_at)));
+          const elapsed=Number(attempt.elapsed_before_ms)+Math.max(0,now()-Number(attempt.started_at));
           c.prepare('UPDATE import_jobs SET elapsed_ms=MAX(elapsed_ms,?) WHERE id=?').run(elapsed,attempt.job_id);
         }
         c.prepare('UPDATE import_worker_runs SET cgroup_path=?,state=? WHERE id=?').run(change.cgroupPath === undefined ? row.cgroup_path : change.cgroupPath,change.state ?? row.state,runId);
       });
+    },
+    getWorker(runId) {
+      const row = c.prepare('SELECT * FROM import_worker_runs WHERE id=?').get(runId);
+      return row ? worker(row) : null;
     },
     listWorkers: jobId => (jobId ? c.prepare('SELECT * FROM import_worker_runs WHERE job_id=?').all(jobId) : c.prepare('SELECT * FROM import_worker_runs').all()).map(worker),
     releaseArchiveLease(jobId): void {

@@ -8,6 +8,14 @@ const identity: WorkerIdentity = { protocol: 1, jobId: randomUUID(), attemptId: 
 const control = (type: WorkerControl['type'], payload?: unknown): Buffer => encodeControl({ ...identity, type, ...(payload === undefined ? {} : { payload }) });
 async function collect(parts: Buffer[]) { const out = []; for await (const message of readWorkerFrames(Readable.from(parts), identity)) out.push(message); return out; }
 describe('worker framing', () => {
+  it('allows high entry ordinals for both reads and errors up to the ZIP limit', async () => {
+    const last = { ordinal: 100_000 };
+    await expect(collect([control('hello'), control('entry_begin', last), control('entry_end', last),
+      control('entry_error', last)])).resolves.toHaveLength(4);
+    for (const kind of ['entry_begin', 'entry_error'] as const) {
+      await expect(collect([control('hello'), control(kind, { ordinal: 100_001 })])).rejects.toThrow('worker_protocol_error');
+    }
+  });
   it('accepts split headers and payloads', async () => {
     const bytes = Buffer.concat([control('hello'), control('entry_begin', { ordinal: 1 }), encodeData(Buffer.from('abc')), control('entry_end', { ordinal: 1 })]);
     const messages = await collect([...bytes].map(value => Buffer.from([value])));

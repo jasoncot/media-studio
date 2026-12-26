@@ -126,7 +126,7 @@ All routes below require the operator Bearer header. Mutations require a UUID `I
 | `GET /api/v1/submissions/:id/import` | `{import}` or null before import |
 | `GET /api/v1/imports/:id` | `{import}` with inventory completeness, counts, revision, cleanup and reason |
 | `GET /api/v1/imports/:id/entries?after=0&limit=100` | `{items,nextAfter}`, stable ordinal cursor; claims and current review |
-| `POST /api/v1/imports/:id/retry` | `{}` → same job/checkpoints and remaining budget |
+| `POST /api/v1/imports/:id/retry` | `{}` → resume the same job from saved checkpoints |
 | `POST /api/v1/imports/:id/cancel` | `{}` → 202 `{import}`; stops import, retains source ZIP |
 | `POST /api/v1/imports/:id/acknowledgements` | `{expectedReportRevision}` → first acknowledgement/retirement timestamps |
 | `POST /api/v1/media/references` | `{kind,ref,name?}`; kind profile/permission/scene; explicit local reference |
@@ -139,11 +139,16 @@ Settings default to `{manifestPath:'manifest.csv',defaults:{profileRef:null,perm
 
 `bytes_verified` describes stored upload bytes. Import states separately describe queued/active/waiting/interrupted/completed/completed_with_issues/rejected/cancelled/withdrawn work. Reports distinguish incomplete inventories, zero supported images, rejections, ignored payloads, unresolved declarations and pending reviews. A completed image can still need metadata review. These counts never claim verified unique people.
 
-CSV is strict UTF-8 with optional BOM, <=1,048,576 bytes, <=10,000 data rows and <=4,096 UTF-8 bytes per serialized record excluding its CRLF/LF. Required headers: `path,profile_ref,permission_ref`; optional: `sha256,asset_role,scene_ref`. Baseline rows use asset_role=scene_baseline and may leave profile/permission blank; those blanks do not inherit defaults. Missing references, conflicting rows/folders, hashes and targets remain review conflicts. Source claims stay immutable. Review disposition is accepted/excluded, profileRefs has <=100 distinct declared references, nullable permissionRef/sceneRef, assetRole source/scene_baseline. Revision starts at 0; stale edits conflict, old-key retries return their original revision.
+CSV is strict UTF-8 with optional BOM, <=1,048,576 bytes, <=100,000 data rows and <=4,096 UTF-8 bytes per serialized record excluding its CRLF/LF. Required headers: `path,profile_ref,permission_ref`; optional: `sha256,asset_role,scene_ref`. Baseline rows use asset_role=scene_baseline and may leave profile/permission blank; those blanks do not inherit defaults. Missing references, conflicting rows/folders, hashes and targets remain review conflicts. Source claims stay immutable. Review disposition is accepted/excluded, profileRefs has <=100 distinct declared references, nullable permissionRef/sceneRef, assetRole source/scene_baseline. Revision starts at 0; stale edits conflict, old-key retries return their original revision.
 
 Profiles and baseline roles are image-level declarations. Permission references confer no processing/export grant. No detector, region identity, biometric comparison or model is part of import.
 
-ZIPs are limited to 1,000,000,000 compressed bytes, 8,589,934,592 declared expanded bytes and 10,000 entries including directories and unsupported files. Static JPEG/PNG/WebP images are limited to 67,108,864 bytes and 64,000,000 pixels. Full pixels are decoded and discarded; originals remain unchanged. Unsafe/colliding paths, special/link entries, nested/encrypted/multipart archives reject the archive. Paths are <=1,024 UTF-8 bytes, <=32 segments, <=255 bytes/segment, with Unicode 17 NFC/full non-Turkic folding/NFC keys. Individual corrupt/unsupported/animated images remain explicit entry outcomes.
+ZIPs are limited to 1,000,000,000 compressed bytes, 8,589,934,592 declared expanded bytes and 100,000 entries including directories and unsupported files. Static JPEG/PNG/WebP images are limited to 67,108,864 bytes and 64,000,000 pixels. Full pixels are decoded and discarded; originals remain unchanged. Unsafe/colliding paths, special/link entries, nested/encrypted/multipart archives reject the archive. Paths are <=1,024 UTF-8 bytes, <=32 segments, <=255 bytes/segment, with Unicode 17 NFC/full non-Turkic folding/NFC keys. Individual corrupt/unsupported/animated images remain explicit entry outcomes.
+
+The server upgrades existing import and analysis tables on first startup with schema v13.
+After upgrading, create a new batch for a ZIP previously rejected with `archive_entry_limit`.
+The existing rejected batch keeps its original result. Large archives still share the
+same storage quotas. Import has no overall time limit.
 
 Import requires Linux cgroup v2, a working user systemd manager and bubblewrap with namespaces. Verify `GET /api/v1/import-capacity`; missing controls/runtime bundles produce worker_isolation_unavailable, with no unconfined fallback. Metadata/intake/reports remain available. The service checks actual resource files, namespaces, cleared environment, read-only runtime/input, absent credentials/database and no network before processing. Workers return bounded 16,384-byte control and 65,536-byte data frames (one additional bounded producer prefetch).
 
@@ -153,7 +158,7 @@ Import requires Linux cgroup v2, a working user systemd manager and bubblewrap w
 | Decoder memory | 2,147,483,648 bytes hard cgroup limit |
 | Swap / CPU / tasks | 0 bytes / one CPU equivalent per worker / 32 |
 | Writable private tmpfs | 67,108,864 bytes |
-| Decode / execution | 30 seconds per image / 3,600,000 ms per job excluding queue |
+| ZIP prefix, ZIP extraction and image decode | 30 seconds each per entry |
 | Imports | One active, four queued; images decoded sequentially |
 
 `STUDIO_MEDIA_ORIGINAL_QUOTA_BYTES` defaults to 85,899,345,920 (80 GiB), minimum 67,108,864. It includes full candidate reservations and unpublished objects, with separate intake accounting and 1,073,741,824 bytes free-space headroom. `STUDIO_MEDIA_WORKER_RUNTIME_DIRECTORY` optionally selects an absolute trusted bundle directory, default dist/workers. Keep built runtime files and node_modules together. Native decode imports occur only in image workers. Build fingerprints cover importer/protocol, worker bundles, source/lock/Unicode and Node/native versions.
@@ -205,7 +210,7 @@ Analysis and renders share one active lane plus four queued jobs; import has its
 
 The same `/review/` app is the studio's setup wizard: after login it opens **Batches**, with **Review** (the workspace above) and **Status** in the top bar. Every step that used to need curl is a button. The page lives in the address hash (`#/batches`, `#/batches/<submissionId>`, `#/review?submission=<id>`, `#/status`), which never carries the credential. Enter the operator secret again after every reload: it is kept only in the page's memory.
 
-A batch is one ZIP of at most 1,000,000,000 bytes (1 GB) for one photographer and one project. **+ New batch** walks through five steps on one page; finished steps fold into a summary line and later ones stay greyed:
+A batch is one ZIP of at most 1,000,000,000 bytes (1 GB) and 100,000 entries including folders and non-images for one photographer and one project. **+ New batch** walks through five steps on one page; finished steps fold into a summary line and later ones stay greyed:
 
 1. **Who and what**: choose the photographer and project, or create either inline with **+ New**; choose the ZIP. The batch name defaults to the file name.
 2. **Upload**: registers the batch and sends the ZIP in 4 MiB pieces. Progress is what the studio has stored, so a lost connection never skips a piece. **Pause** stops after the current piece; **Cancel** asks first and deletes what was sent. Only one batch can upload at a time; the page names the one that is and links to it.
@@ -222,7 +227,7 @@ The Batches list shows each batch's next action:
 | Verifying the upload | (wait) |
 | Upload failed, rejected, cancelled or expired; import rejected or cancelled | Shows the reason, then "Start a new batch with this ZIP" |
 | Uploaded, not imported | Import |
-| Importing, or import interrupted (with **Retry import**) | View progress |
+| Importing or temporarily interrupted | View progress or **Retry import** |
 | Imported with issues, not acknowledged | Review issues |
 | Imported, not authorized | Authorize & analyse |
 | Analysing | View progress |
@@ -231,6 +236,28 @@ The Batches list shows each batch's next action:
 | Analysed | Open in review |
 
 **Resuming an upload.** Closing or reloading the page loses the chosen file. Open the batch and choose the same ZIP again: a file of a different size is refused before anything is sent, and in the same page session a different name or modified time asks first. The studio checks the bytes themselves only at import. Leaving the batch page pauses its upload after the current piece; coming back offers **Resume upload**.
+
+**Following a large import.** Open the batch to see entries discovered while the
+ZIP is scanned, then entries checked out of the total, including validated,
+skipped and rejected counts. The page refreshes every three seconds while
+visible. Closing the tab leaves the import running. If reading or decoding an
+entry times out, Studio rejects that entry and moves on. Studio renews the
+isolated ZIP reader between entries and verifies its inventory again.
+
+**Import phases.** After upload, Studio calculates a checksum for the ZIP.
+When import starts, Studio checks that the saved ZIP still matches that
+checksum, then scans file names, paths and sizes. It alternates between
+reading entries and validating files. For each supported image, Studio checks
+that its format matches the extension, checks the dimensions and decodes the
+whole image to catch damage. Face and person detection happen later in
+**Analyse**. Once all entries are checked, Studio saves the originals in its
+private library and finishes the report. Open **What do the counts mean?**
+under the progress bar for examples of skipped and rejected entries.
+
+**Resuming an import.** If a previous release stopped at the one-hour limit,
+select **Retry import** on the same batch. Studio verifies the ZIP and reuses
+validated files. Keep the recorded worker runtime available during the upgrade.
+A different importer fingerprint prevents resumption.
 
 **Automatic continuation.** An analysis run has one hour of processing time. While a batch's page is open, a run that stops with images left (`analysis_budget_exhausted`) is continued automatically a few seconds later (within about 30 seconds while the tab is in the background), and the page shows "Continuing automatically · run N" with a **Stop** control for the rest of that page session. A run that finished no images is not continued by itself; the page explains why and offers **Continue analysis**. If the studio refuses a continuation (for example, too many runs are already waiting), the page says why and offers **Continue analysis** instead of retrying on its own. Nothing continues while the page is closed. Progress counts the whole batch across runs, and **Show image outcomes** lists, by file name, every image that failed, was skipped or finished incomplete, with the reasons. A run can be continued only once, so two open tabs never start two runs for the same images.
 

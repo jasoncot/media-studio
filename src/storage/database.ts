@@ -45,12 +45,7 @@ export async function openStudioDatabase(config: Pick<StudioConfig, 'studioId' |
     }
     connection.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
     // Publish schema and workspace identity together, including on the very first open.
-    connection.exec('BEGIN IMMEDIATE');
-    try {
-      applyStudioMigrations(connection);
-      connection.prepare('INSERT OR IGNORE INTO workspace_meta VALUES(1,?)').run(studioId);
-      connection.exec('COMMIT');
-    } catch (error) { connection.exec('ROLLBACK'); throw error; }
+    applyStudioMigrations(connection, undefined, studioId);
   } catch (error) {
     try { connection?.close(); } finally { release(); }
     throw error;

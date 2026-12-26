@@ -18,7 +18,7 @@ describe('plain-language messages', () => {
     // manifest problems, and request errors the wizard's own steps can meet.
     const OPERATOR = ['invalid_zip_structure', 'unsafe_archive_path', 'archive_path_collision', 'archive_special_entry', 'archive_encrypted', 'nested_archive', 'archive_expansion_limit',
       'archive_entry_limit', 'archive_multipart', 'archive_compression_unsupported', 'archive_name_limit', 'ambiguous_archive_name', 'archive_source_changed',
-      'worker_interrupted', 'worker_exit', 'archive_storage_unavailable', 'image_storage_unavailable', 'media_in_use', 'import_budget_exhausted', 'import_not_retryable', 'import_busy',
+      'worker_interrupted', 'worker_exit', 'archive_storage_unavailable', 'image_storage_unavailable', 'media_in_use', 'import_time_limit', 'importer_version_mismatch', 'import_budget_exhausted', 'import_not_retryable', 'import_busy',
       'image_pixel_limit', 'image_byte_limit', 'image_worker_failed', 'image_container_invalid', 'image_dimensions_invalid', 'image_validation_failed', 'entry_crc_mismatch', 'entry_size_mismatch',
       'manifest_byte_limit', 'manifest_csv_invalid', 'manifest_utf8_invalid', 'manifest_schema_invalid', 'manifest_row_invalid', 'manifest_row_limit', 'manifest_record_limit', 'manifest_role_invalid',
       'manifest_sha256_invalid', 'manifest_sha256_mismatch', 'manifest_target_missing', 'manifest_target_unavailable', 'manifest_folder_conflict', 'manifest_unavailable',
