@@ -13,7 +13,7 @@ This updates the [studio proposal](2026-10-30-studio-image-processing-proposal.m
 | Preparation and rendering | Sharp 0.35.5 / libvips | Upright, metadata-free RGB/preview output; crop previews at most 512 pixels, without upscaling |
 | Review page | React 18.3.1 / Vite 8.3.5 | Private correction tools, explicit profile assignments, independent crop/exclusion revisions and render status |
 
-Exact model URLs, sizes, hashes and license markers are in [models.lock.json](../../studio-media-server/runtime/models.lock.json). Python, wheels, native libraries and worker programs are inventoried separately. A changed runtime fingerprint cannot silently replace an interrupted job's recorded version. Models are staged explicitly; processing workers have no network or GPU access.
+Exact model URLs, sizes, hashes and license markers are in [models.lock.json](../../runtime/models.lock.json). Python, wheels, native libraries and worker programs are inventoried separately. A changed runtime fingerprint cannot silently replace an interrupted job's recorded version. Models are staged explicitly; processing workers have no network or GPU access.
 
 Face proposal counts are not counts of unique individuals. Profile tags are explicit reviewer decisions; source-level profile declarations do not automatically label detected faces. This milestone adds no identity matching or embeddings.
 

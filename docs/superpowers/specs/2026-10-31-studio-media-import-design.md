@@ -1,6 +1,6 @@
 # Studio media import and review metadata
 
-**Owner-approved milestone 3 design — 31 October 2026.** This builds on the merged [intake service](../../../studio-media-server/README.md), the approved [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md), and the [delivery roadmap](../plans/2026-10-30-studio-media-roadmap.md). The [detailed implementation plan](../plans/2026-10-31-studio-media-import.md) was merged locally into `main` on 1 November 2026; [synthetic acceptance evidence](../../manual-testing/2026-10-31-studio-media-import.md) records the checks. Final independent branch review found two Important issues; both are fixed with regressions in the acceptance record. The owner selected local integration; merged verification is recorded in the acceptance evidence.
+**Owner-approved milestone 3 design — 31 October 2026.** This builds on the merged [intake service](../../../README.md), the approved [studio proposal](../../proposals/2026-10-30-studio-image-processing-proposal.md), and the [delivery roadmap](../plans/2026-10-30-studio-media-roadmap.md). The [detailed implementation plan](../plans/2026-10-31-studio-media-import.md) was merged locally into `main` on 1 November 2026; [synthetic acceptance evidence](../../manual-testing/2026-10-31-studio-media-import.md) records the checks. Final independent branch review found two Important issues; both are fixed with regressions in the acceptance record. The owner selected local integration; merged verification is recorded in the acceptance evidence.
 
 ## Intent
 

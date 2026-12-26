@@ -29,3 +29,12 @@ resources/evaluation/astronaut.png
 *.heic
 *.mp4
 *.mov
+/docs
+/data
+/backups
+*.tar.gz
+*.db-*
+*.har
+.venv
+.worktrees
+.claude

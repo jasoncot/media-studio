@@ -1,4 +1,33 @@
+# Private configuration, studio data and backups
+.env
+.env.*
+!/.env.example
+*.local
+/data/
+/backups/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.zip
+*.tar.gz
+*.har
+
+# Dependency trees, build output and tests
+node_modules/
+/dist/
+/coverage/
+/test-results/
+/playwright-report/
 .analysis-runtime/
 .analysis-build/
 .analysis-wheelhouse/
 __pycache__/
+.pytest_cache/
+.venv/
+*.pyc
+
+# Local checkout tools
+.DS_Store
+.worktrees/
+.claude/worktrees/

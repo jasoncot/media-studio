@@ -55,4 +55,4 @@ The review's explicit boundaries were retained: image/model/grouping/UI features
 - Deployment/storage encryption, backup/restore, retention of imported ZIPs, and production workload measurements.
 - Hardware power-loss/filesystem fault testing: process-kill tests exercise process crashes, not a real power cut. Fsync ordering assumes an operator-controlled local filesystem that honors directory/file sync; concurrently hostile local path replacement remains outside this pilot's boundary.
 
-See the [operator guide](../../studio-media-server/README.md), [implementation plan](../superpowers/plans/2026-10-30-studio-media-intake.md), and [roadmap](../superpowers/plans/2026-10-30-studio-media-roadmap.md).
+See the [operator guide](../../README.md), [implementation plan](../superpowers/plans/2026-10-30-studio-media-intake.md), and [roadmap](../superpowers/plans/2026-10-30-studio-media-roadmap.md).

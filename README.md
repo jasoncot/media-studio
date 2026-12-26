@@ -1,12 +1,14 @@
-# Studio media intake and private review
+# Media Studio
 
 A separate operator service for registering projects, photographer credits, and studio submissions, then receiving their bytes through resumable uploads. Each deployment owns one studio UUID and its own SQLite data directory. It does not read Chat Bridge captures or the profile catalog.
 
-This implements milestones 1–3 and the technical detection/review workflow of milestone 4 of the [studio media roadmap](../docs/superpowers/plans/2026-10-30-studio-media-roadmap.md). Registration starts at `awaiting_upload`. A completed transfer reaches `bytes_verified` after stored length and SHA-256 checks; this says nothing about ZIP contents, image safety, or permissions. A separate import validates ZIP contents and retains supported originals with explicit reports and review metadata. Analysis runs only with separate purpose grants. This service remains an internal loopback pilot; representative studio quality and operating acceptance remain pending.
+This implements milestones 1–3 and the technical detection/review workflow of milestone 4 of the [studio media roadmap](docs/superpowers/plans/2026-10-30-studio-media-roadmap.md). Registration starts at `awaiting_upload`. A completed transfer reaches `bytes_verified` after stored length and SHA-256 checks; this says nothing about ZIP contents, image safety, or permissions. A separate import validates ZIP contents and retains supported originals with explicit reports and review metadata. Analysis runs only with separate purpose grants. This service remains an internal loopback pilot; representative studio quality and operating acceptance remain pending.
+
+[Existing deployment and migration notes](docs/migration.md) · [Studio setup story](docs/specifications/USER_STORIES.md) · [Docker setup](#docker-development-deployment)
 
 ## Requirements and setup
 
-Use Node `>=24.18.0 <25`. From `studio-media-server/`:
+Use Node `>=24.18.0 <25`. Run these commands from the repository root for a new studio.
 
 ```sh
 npm ci
@@ -37,7 +39,7 @@ Use a private directory controlled exclusively by the operator. This pilot does 
 
 ## Register synthetic metadata
 
-With the service running on its default port, run this from another terminal in `studio-media-server/`. It reads the secret from `.env` without putting the secret in the command text:
+With the service running on its default port, run this from another terminal in the repository root. It reads the secret from `.env` without putting the secret in the command text:
 
 ```sh
 node --env-file=.env --input-type=module <<'JS'
@@ -179,7 +181,7 @@ Milestone 4 uses a dedicated CPython 3.12.16 CPU environment with MediaPipe 0.10
 
 Explicit provisioning uses `npm run runtime:analysis:provision -- --directory /absolute/private/runtime`; verification after building uses `npm run runtime:analysis:verify -- --directory /absolute/private/runtime`. Initial maintainer setup may use `--resolve-lock` to generate a complete transitive wheel hash lock with the exact Python before installation; copy the resulting `requirements.lock` to `runtime/requirements.lock` before completing the runtime task. Subsequent installations use that committed lock. A ready runtime is immutable; incomplete setup has no published manifest and cannot enable model processing.
 
-Building Python requires a C toolchain and development headers for zlib, OpenSSL, libffi, bzip2 and xz. Provisioning reports missing headers and does not install system packages. An explicitly selected `--private-build-deps` fallback uses the thirteen hash-pinned Ubuntu 26.04 dev/runtime archives in `runtime/build-deps.lock.json` inside the private runtime, including the OpenCV loader libraries; it is specific to that packaging host. The native prefix must be mounted at its configured absolute path, with the manifest's verified `nativeLibraryPaths` as its loader search path. The private-build prefix must use letters, numbers, `/`, `.`, `_` and `-`. `--log` retains setup diagnostics privately and prints short stage progress. Actual contained inference and fixture resource measurements passed; representative studio quality remains pending. The default host Python 3.14 is not a substitute. See the [packaging inventory and setup](runtime/README.md), [evaluation addendum](../docs/proposals/2026-11-06-studio-detection-evaluation-addendum.md) and [acceptance record](../docs/manual-testing/2026-11-01-studio-detection-review.md).
+Building Python requires a C toolchain and development headers for zlib, OpenSSL, libffi, bzip2 and xz. Provisioning reports missing headers and does not install system packages. An explicitly selected `--private-build-deps` fallback uses the thirteen hash-pinned Ubuntu 26.04 dev/runtime archives in `runtime/build-deps.lock.json` inside the private runtime, including the OpenCV loader libraries; it is specific to that packaging host. The native prefix must be mounted at its configured absolute path, with the manifest's verified `nativeLibraryPaths` as its loader search path. The private-build prefix must use letters, numbers, `/`, `.`, `_` and `-`. `--log` retains setup diagnostics privately and prints short stage progress. Actual contained inference and fixture resource measurements passed; representative studio quality remains pending. The default host Python 3.14 is not a substitute. See the [packaging inventory and setup](runtime/README.md), [evaluation addendum](docs/proposals/2026-11-06-studio-detection-evaluation-addendum.md) and [acceptance record](docs/manual-testing/2026-11-01-studio-detection-review.md).
 
 After provisioning, run `npm run build`, `npm run runtime:analysis:stage`, then `npm run runtime:analysis:verify`. The stager adds an immutable worker source version to the inventory. Keep the configured absolute runtime prefix, Node binary, dependency directory and built worker bundles together. Processing checks hashes, native versions and actual Linux controls; it has no download or unconfined fallback. `GET /api/v1/analysis/capacity` reports separate prepare/face/person/segment/render capabilities. Startup and simultaneous admissions share one containment probe. A missing runtime leaves metadata/intake available and explicitly denies unavailable analysis stages.
 
@@ -271,6 +273,8 @@ npm run test:ui
 npm run typecheck
 npm run typecheck:ui
 npm run typecheck:browser
+python3 -m unittest discover -s python/tests
+node scripts/check-compose-config.mjs
 npm run lint
 npm run build
 npm run test:worker
@@ -287,11 +291,13 @@ The explicit acceptance command streams a synthetic **1,000,000,000-byte ZIP**, 
 
 For browser tests install the pinned Playwright Chromium with `npx playwright install chromium` during explicit setup; never at service startup. The browser fixture runs the service natively, so its workers need the same cgroup v2, user systemd manager and bubblewrap as import. On a Linux Docker host, `scripts/check-browser-in-docker.sh` provides them: it builds `docker/browser-test/Dockerfile` (the studio image plus Chromium), runs a copy of this checkout in a privileged container like Compose's, adds the checkout's analysis workers to the image's runtime (`STUDIO_BROWSER_ANALYSIS_RUNTIME_DIRECTORY` points the fixture at it), and removes the container afterwards. Tests use the licensed NASA fixture and synthetic images, isolated operator imports/grants and disposable deployments. Automatic traces/video are disabled to avoid retaining credentials or private media. The accepted fixture screenshot is explicit. The process harness parks the unchanged built API with an external preload at derivative staging, physical promotion, final references and review/render handoff, then kills/restarts it. It also checks a full queue, a real vision-worker failure, ZIP retirement and zero final charges/files/live units.
 
-The [intake acceptance record](../docs/manual-testing/2026-10-30-studio-media-intake.md), [import record](../docs/manual-testing/2026-10-31-studio-media-import.md) and [detection record](../docs/manual-testing/2026-11-01-studio-detection-review.md) distinguish actual evidence from pending work. Representative studio evaluation, participant-purpose operating processes, user roles, background comparisons, mosaic output, scheduled original expiry and backup/restore acceptance remain pending. The optional collection-grouping branch remains a documented architectural boundary with no matching implementation. General studio intake remains gated by the roadmap's operating acceptance.
+The [intake acceptance record](docs/manual-testing/2026-10-30-studio-media-intake.md), [import record](docs/manual-testing/2026-10-31-studio-media-import.md) and [detection record](docs/manual-testing/2026-11-01-studio-detection-review.md) distinguish actual evidence from pending work. Representative studio evaluation, participant-purpose operating processes, user roles, background comparisons, mosaic output, scheduled original expiry and backup/restore acceptance remain pending. The optional collection-grouping branch remains a documented architectural boundary with no matching implementation. General studio intake remains gated by the roadmap's operating acceptance.
 
 
-The final independent review's two deferred Minor items are documented in the [acceptance record](../docs/manual-testing/2026-11-01-studio-detection-review.md): the API `profileRef` filter currently means accepted crop labels rather than image-level declared profiles, and independent overlay toggles/immediate crop-draft preview/crop undo are not yet present. The optional identity-grouping boundary remains separate.
+The final independent review's two deferred Minor items are documented in the [acceptance record](docs/manual-testing/2026-11-01-studio-detection-review.md): the API `profileRef` filter currently means accepted crop labels rather than image-level declared profiles, and independent overlay toggles/immediate crop-draft preview/crop undo are not yet present. The optional identity-grouping boundary remains separate.
 # Docker development deployment
+
+If your studio was originally deployed from Chat Bridge, [check the existing Compose project and volume](docs/migration.md) before starting a container. The instructions below set up a new studio.
 
 The Docker route packages the Node service, locked CPython/model runtime, systemd user manager and bubblewrap into a `linux/amd64` image. It runs on Linux amd64 and on Apple Silicon through Docker Desktop's amd64 emulation. The Mac route needs no host-installed Node or Python. Emulation can make the initial build slow, especially while CPython and native components compile.
 
@@ -361,11 +367,11 @@ To back up a stopped or running studio volume to the current directory, substitu
 
 ```sh
 docker run --rm --entrypoint /bin/tar \
-  --mount source=studio-media-server_studio-data,target=/data,readonly \
+  --mount source=media-studio_studio-data,target=/data,readonly \
   --mount type=bind,source="$PWD",target=/backup \
   studio-media:local -czf /backup/studio-media-backup.tar.gz -C /data .
 ```
 
 To intentionally delete all data for this Compose project, run `docker compose down --volumes`. This permanently removes its named volume. Do not use that command for an ordinary stop or restart.
 
-The Linux amd64 runtime probe is part of the setup checks. The required Docker Desktop Apple Silicon run remains pending; until that passes, Mac support is a target rather than a verified claim. See the [Docker acceptance record](../../docs/manual-testing/2026-11-07-studio-media-docker.md) for exact results and remaining checks.
+The Linux amd64 runtime probe is part of the setup checks. The required Docker Desktop Apple Silicon run remains pending; until that passes, Mac support is a target rather than a verified claim. See the [Docker acceptance record](docs/manual-testing/2026-11-07-studio-media-docker.md) for exact results and remaining checks.

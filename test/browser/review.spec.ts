@@ -54,7 +54,7 @@ test('cropAndExclusionReviewSurviveRestart',async({page})=>{
   const sha=primary.entries.find(entry=>entry.id===entryId)!.sha256!;expect(createHash('sha256').update(await readFile(join(fixture.root,'data/media/objects',sha.slice(0,2),sha+'.bin'))).digest('hex')).toBe(sha);expect(fixture.inspect('SELECT COUNT(*) AS n FROM media_refs WHERE sha256=?',sha)[0].n).toBe(2);
   if(!oldCropRequest)throw new Error('missing_review_receipt');const replay=await fixture.call<ReviewReceipt>(`analysis/entries/${entryId}/crop-review`,'PUT',oldCropRequest.body,oldCropRequest.key);expect(replay.revision).toBe(1);expect(cropReview(await fixture.report(entryId,'crop_review')).revision).toBe(3);
   expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0);expect((await page.context().cookies()).length).toBe(0);expect(credentialInUrl).toBe(false);expect(external.length).toBe(0);expect(violations.length).toBe(0);
-  await mkdir(fileURLToPath(new URL('../../../docs/manual-testing/assets',import.meta.url)),{recursive:true});await page.screenshot({path:fileURLToPath(new URL('../../../docs/manual-testing/assets/studio-detection-review.png',import.meta.url)),fullPage:true});
+  await mkdir(fileURLToPath(new URL('../../docs/manual-testing/assets',import.meta.url)),{recursive:true});await page.screenshot({path:fileURLToPath(new URL('../../docs/manual-testing/assets/studio-detection-review.png',import.meta.url)),fullPage:true});
   await page.getByRole('button',{name:'Log out'}).click();await expect(page.locator('img[src^="blob:"]')).toHaveCount(0);await page.reload();await expect(page.getByLabel('Operator credential')).toHaveValue('');
 });
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs the Playwright browser tests (test/browser) inside the studio image, where systemd, bubblewrap
-# and cgroup v2 exist. Run from studio-media-server/ on a Linux Docker host that already has
+# and cgroup v2 exist. Run from the repository root on a Linux Docker host that already has
 # studio-media:local built. Hosts that restrict user namespaces need the studio-media-container
 # AppArmor profile loaded (README, "Linux hosts that restrict user namespaces").
 set -eu
@@ -19,7 +19,8 @@ trap cleanup EXIT INT TERM
 docker build -t "$image" - < docker/browser-test/Dockerfile
 
 # A writable copy of the sources; node_modules comes from the image.
-tar --exclude=./node_modules --exclude=./dist --exclude=./.env --exclude=./test-results --exclude=./.analysis-runtime \
+tar --exclude=./.git --exclude=./data --exclude=./backups --exclude='./.env*' --exclude='./*.tar.gz' \
+    --exclude=./node_modules --exclude=./dist --exclude=./test-results --exclude=./.analysis-runtime \
     --exclude=./.analysis-build --exclude=./.analysis-wheelhouse -cf - . | tar -C "$work" -xf -
 
 apparmor=""
@@ -43,11 +44,10 @@ done
 case "$state" in running|degraded) ;; *) echo "systemd did not start: ${state:-no answer}" >&2; exit 1 ;; esac
 docker exec "$name" systemctl stop studio-media.service
 
-# review.spec.ts saves its accepted screenshot under the repository's docs/ folder, one level above this
-# checkout: in the container that is /docs, discarded with it, so the tracked screenshot is left alone.
-docker exec "$name" sh -c 'mkdir -p /w/node_modules /w/.tmp /docs \
+# review.spec.ts writes the screenshot to the disposable copy under /w/docs.
+docker exec "$name" sh -c 'mkdir -p /w/node_modules /w/.tmp \
   && for p in /app/node_modules/* /app/node_modules/.bin; do ln -s "$p" /w/node_modules/; done \
-  && chown -R 10001:10001 /w /docs'
+  && chown -R 10001:10001 /w'
 
 # The image's STUDIO_MEDIA_* defaults point at its own build; the fixture must use this checkout's.
 as_studio() {
