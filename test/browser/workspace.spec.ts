@@ -25,6 +25,18 @@ test('long filenames and independent scrolling keep the viewer stationary',async
   expect(await rail.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   await page.getByText('Next',{exact:true}).click();
   await expect(rail.locator('.selected')).toBeInViewport();
+  await page.getByLabel('Preview zoom').selectOption('150');
+  const overlay=page.locator('svg.crop-drawing');
+  await expect(overlay).toBeVisible();
+  const bounds=(await overlay.boundingBox())!;
+  await page.mouse.move(bounds.x+bounds.width*.1,bounds.y+bounds.height*.1);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x+bounds.width*.3,bounds.y+bounds.height*.3);
+  await page.mouse.up();
+  expect(Number(await page.getByLabel('x for crop 1').inputValue())).toBeCloseTo(10,0);
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.getByText('Next',{exact:true}).click();
+  await expect(page.getByRole('heading',{level:1})).toHaveText(items[1].displayName);
   await page.setViewportSize({width:390,height:760});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

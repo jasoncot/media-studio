@@ -21,3 +21,27 @@ describe('private preview ownership', () => {
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1); expect(view.result.current.url).toBe('blob:new');
   });
 });
+
+import { render, screen, fireEvent } from '@testing-library/react';
+import { report } from './fixtures';
+import ImageWorkspace from '../ImageWorkspace';
+import type { ReviewApi } from '../types';
+const selected={entryId:'entry',status:'available' as const,purpose:'crop_review' as const,seq:1,submissionId:'s',projectId:'p',photographerId:'a',displayName:'Image',thumbnail:null,reviewState:'pending' as const,renderState:'none' as const,hasNewProposals:false};
+const props={api:{} as ReviewApi,session,selected,purpose:selected.purpose,onRefresh:vi.fn()};
+it('explains missing, failed and denied previews',()=>{
+  const value={...report(),prepared:null,machine:null};
+  const view=render(<ImageWorkspace {...props} report={value}/>);
+  expect(screen.getByText(/Awaiting analysis/)).toBeTruthy();
+  view.rerender(<ImageWorkspace {...props} selected={{...selected,attention:true}} report={value}/>);
+  expect(screen.getByText(/Preparation failed/)).toBeTruthy();
+  view.rerender(<ImageWorkspace {...props} report={{status:'denied',entryId:'entry',reasonCode:'purpose_not_authorized'}}/>);
+  expect(screen.getByText(/not available for this review purpose/)).toBeTruthy();
+});
+it('reports a decode failure and disables advance at the last image',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(new Blob(['invalid']))));
+  URL.createObjectURL=vi.fn(()=>'blob:invalid');URL.revokeObjectURL=vi.fn();
+  render(<ImageWorkspace {...props} report={{...report(),media:[ref]}}/>);
+  fireEvent.error(await screen.findByAltText('Normalized image preview'));
+  expect(screen.getByText(/could not be decoded/)).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Save and next'}).disabled).toBe(true);
+});

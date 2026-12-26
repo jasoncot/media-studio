@@ -57,3 +57,11 @@
   .preview-controls label { font-size:.75rem; }
   .preview-controls button { padding:.35rem; }
 }
+.image-stage { display:flex; flex-direction:column; overflow:hidden; }
+.pan-area { flex:1; min-height:0; overflow:auto; container-type:size; }
+.pan-area p { padding:1rem; }
+.zoom-fit { width:fit-content; margin:auto; top:50%; transform:translateY(-50%); }
+.image-stage .zoom-fit img { width:auto; max-width:100cqw; max-height:100cqh; }
+.save-actions { position:sticky; bottom:0; padding:.65rem 0; background:#111821; display:flex; gap:.4rem; z-index:2; }
+.save-actions button { flex:1; }
+.review-column fieldset { min-width:0; }

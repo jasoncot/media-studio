@@ -52,3 +52,13 @@ it('advances across pages and cancels thumbnail reads on a purpose change',async
   await waitFor(()=>expect(signals.at(-1)?.aborted).toBe(true));
   expect(screen.queryByText('Fixture')).toBeNull();
 });
+it('keeps the next entry reachable after saving the current ready image', async()=>{
+  vi.stubGlobal('fetch',vi.fn((path:string)=>Promise.resolve(json(path.includes('entries?')?
+    {items:[selected,{...selected,entryId:'second',displayName:'Second',seq:2}],nextAfter:null}
+    :path.includes('crop-review')?{revision:1}:path.includes('entries/')?report():{items:[],nextAfter:null}))));
+  await open();
+  fireEvent.change(screen.getByLabelText('Disposition'),{target:{value:'accepted'}});
+  fireEvent.click(screen.getByText('Save crop review'));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:/Fixture/})).toBeNull());
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Next'}).disabled).toBe(false);
+});

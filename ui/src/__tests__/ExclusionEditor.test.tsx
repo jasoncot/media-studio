@@ -64,3 +64,11 @@ describe('exclusion draft saving', () => {
     expect(saveExclusions.mock.calls[0][1]).toMatchObject({expectedRevision:1,decision:'reviewed',acknowledgeFullImage:true});
   });
 });
+it('requires full image acknowledgement before saving and advancing a reviewed mask',()=>{
+  render(<ExclusionEditor api={{} as ReviewApi} entryId="entry" report={{...report(),purpose:'exclusion_review'}} onSaved={vi.fn()} onSavedNext={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText('Decision'),{target:{value:'reviewed'}});
+  const next=screen.getByRole<HTMLButtonElement>('button',{name:'Save and next'});
+  expect(next.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/I reviewed the full image/));
+  expect(next.disabled).toBe(false);
+});

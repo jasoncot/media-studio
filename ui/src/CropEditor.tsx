@@ -7,7 +7,7 @@ import { ReviewApiError } from './api';
 
 interface DraftCrop { regionId: string | null; proposalId: string | null; box: Rect | null; disposition: 'accepted' | 'excluded'; profileRef: string }
 interface PendingSave { chunks: CropChange[][]; next: number; revision: number; request: { input: CropReviewInput; key: string } | null }
-interface Props { api: ReviewApi; entryId: string; report: Exclude<EntryAnalysisReport, { status: 'denied' }>; expectedRevision?: number; onActiveRegionChange?: (selection: CropWorkspaceSelection | null) => void; onDirtyChange?: (dirty:boolean)=>void; onSaved: () => void }
+interface Props { api: ReviewApi; entryId: string; report: Exclude<EntryAnalysisReport, { status: 'denied' }>; expectedRevision?: number; onActiveRegionChange?: (selection: CropWorkspaceSelection | null) => void; onDirtyChange?: (dirty:boolean)=>void; onSavedNext?: () => void; onSaved: () => void }
 function cropData(report: Props['report']): CropMachineDTO | null { return report.machine && 'faceRegions' in report.machine && report.purpose === 'crop_review' ? report.machine as CropMachineDTO : null; }
 function reviewData(report: Props['report']): CropReviewDTO | null { return report.review && 'crops' in report.review ? report.review : null; }
 function initialDrafts(report: Props['report']): DraftCrop[] {
@@ -19,7 +19,7 @@ function initialDrafts(report: Props['report']): DraftCrop[] {
   const existing = saved.filter(crop => !crop.proposalId).map(crop => ({ regionId: crop.id, proposalId: null, box: crop.box, disposition: crop.disposition, profileRef: crop.profileRef ?? '' } satisfies DraftCrop));
   return [...existing, ...proposals];
 }
-export default function CropEditor({ api, entryId, report, expectedRevision, onActiveRegionChange, onDirtyChange, onSaved }: Props): React.JSX.Element {
+export default function CropEditor({ api, entryId, report, expectedRevision, onActiveRegionChange, onDirtyChange, onSavedNext, onSaved }: Props): React.JSX.Element {
   const [activeIndex,setActiveIndex] = useState(0);
   const [pendingSave,setPendingSave] = useState<PendingSave|null>(null);
   const revision = expectedRevision ?? reviewData(report)?.revision ?? 0;
@@ -33,7 +33,7 @@ export default function CropEditor({ api, entryId, report, expectedRevision, onA
   const accepted = useMemo(() => crops.filter(crop => crop.disposition === 'accepted').length, [crops]);
   function update(index: number, patch: Partial<DraftCrop>): void { if (pendingSave) { setMessage('Retry this save or discard local edits before changing its draft.'); return; } setCrops(values => values.map((crop, position) => position === index ? { ...crop, ...patch } : crop)); setChanged(values => new Set([...values,index])); setDirty(true); setMessage('Unsaved crop edits.'); }
   function addManual(): void { if (!report.prepared) return; const index = crops.length; setCrops(values => [...values,{regionId:null,proposalId:null,box:{x:0,y:0,width:Math.min(100,report.prepared!.uprightWidth),height:Math.min(100,report.prepared!.uprightHeight)},disposition:'accepted',profileRef:''}]); setActiveIndex(index);setChanged(values => new Set([...values,index])); setDirty(true); }
-  async function save(): Promise<void> {
+  async function save(advance=false): Promise<void> {
     if (!report.prepared || saving) return; setSaving(true); setMessage('Saving review…');
     try {
       const changes: CropChange[] = crops.filter((_,index) => changed.has(index)).map(crop => ({ regionId: crop.regionId, proposalId: crop.proposalId, box: crop.box, disposition: crop.disposition, profileRef: crop.profileRef.trim() || null }));
@@ -45,7 +45,7 @@ export default function CropEditor({ api, entryId, report, expectedRevision, onA
         plan.revision = receipt.revision; plan.next++; plan.request = null;
       }
       setPendingSave(null);
-      setDirty(false); setMessage('Crop review saved. Rendering is pending.'); onSaved();
+      setDirty(false); setMessage('Crop review saved. Rendering is pending.'); if(advance && onSavedNext)onSavedNext();else onSaved();
     } catch (error) { setMessage(error instanceof ReviewApiError && error.status === 409 ? 'This review changed elsewhere. Your unsaved edits are preserved; refresh before saving.' : 'Could not save crop review. Unsaved edits are preserved.'); }
     finally { setSaving(false); }
   }
@@ -60,6 +60,8 @@ export default function CropEditor({ api, entryId, report, expectedRevision, onA
     </fieldset>)}
     {dirty && <p role="status">Unsaved edits</p>}{message && <p role="status">{message}</p>}
     <button disabled={!dirty||saving} onClick={()=>{setPendingSave(null);setDirty(false);setMessage('Latest saved review loaded; local edits discarded.');}}>Discard local edits</button>
-    <button disabled={!ready || !report.prepared || saving || !dirty || accepted > 64} onClick={() => void save()}>{saving ? 'Saving…' : 'Save crop review'}</button>
+    <div className="save-actions"><button disabled={!ready || !report.prepared || saving || !dirty || accepted > 64} onClick={() => void save()}>{saving ? 'Saving…' : 'Save crop review'}</button>
+      <button className="primary" disabled={!onSavedNext || !ready || !report.prepared || saving || !dirty || accepted > 64} onClick={()=>void save(true)}>Save and next</button>
+    </div>
   </section>;
 }

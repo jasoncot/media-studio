@@ -5,7 +5,7 @@ import { useSession } from './useSession';
 import { usePrivateMedia } from './usePrivateMedia';
 
 export function useCollection(api: ReviewApi, initialSubmissionId: string, purpose: Purpose,
-  selected: EntryListItem|null, select: (item: EntryListItem|null)=>void) {
+  selected: EntryListItem|null, select: (item: EntryListItem|null)=>boolean) {
   const session = useSession();
   const [filter,setFilter] = useState<EntryFilter>({queue:'ready',...(initialSubmissionId ? {submissionId:initialSubmissionId}:{})});
   const [items,setItems] = useState<EntryListItem[]>([]);
@@ -46,14 +46,25 @@ export function useCollection(api: ReviewApi, initialSubmissionId: string, purpo
   },[filter,purpose,api,revision,session.credential]);
 
   function update(change:EntryFilter) {
-    select(null);
+    if(!select(null))return;
     setFilter(previous=>({...previous,...change}));
   }
-  const previous=index>0?()=>select(items[index-1]):undefined;
-  const next=index<0?undefined:items[index+1]?()=>select(items[index+1]):
+  // A normal save removes a reviewed row from Ready, but leaves its viewer open.
+  const before=index<0?items.filter(row=>row.seq<(selected?.seq??0)).at(-1):items[index-1];
+  const after=index<0?items.find(row=>row.seq>(selected?.seq??0)):items[index+1];
+  const previous=before?()=>select(before):undefined;
+  const next=!selected?undefined:after?()=>select(after):
     cursor!==null&&!busy?()=>void load(cursor,true):undefined;
-  return {filter,items,progress,busy,error,selected,select,update,previous,next,
-    refresh:()=>{select(null);reload(value=>value+1);},
+  function saved(advance:boolean, reviewed:boolean){
+    if(!selected)return;
+    if(advance)next?.();
+    if(!reviewed)return;
+    setItems(rows=>filter.queue==='ready'
+      ?rows.filter(row=>row.entryId!==selected.entryId)
+      :rows.map(row=>row.entryId===selected.entryId?{...row,reviewState:'reviewed'}:row));
+  }
+  return {filter,items,progress,busy,error,selected,select,update,previous,next,saved,
+    refresh:()=>{if(select(null))reload(value=>value+1);},
     more:cursor===null?undefined:()=>void load(cursor)};
 }
 

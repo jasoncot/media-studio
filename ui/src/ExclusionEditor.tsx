@@ -7,9 +7,9 @@ import { ReviewApiError } from './api';
 import { screenToUpright } from './geometry';
 import { validateRect } from '../../shared/geometry';
 
-interface Props { api: ReviewApi; entryId: string; report: Exclude<EntryAnalysisReport, { status: 'denied' }>; expectedRevision?: number; previewUrl?: string | null; maskUrl?: string | null; onDirtyChange?: (dirty:boolean)=>void; onSaved: () => void }
+interface Props { api: ReviewApi; entryId: string; report: Exclude<EntryAnalysisReport, { status: 'denied' }>; expectedRevision?: number; previewUrl?: string | null; maskUrl?: string | null; onDirtyChange?: (dirty:boolean)=>void; onSavedNext?: (reviewed:boolean) => void; onSaved: (reviewed:boolean) => void }
 type Tool = 'rectangle' | 'polygon' | 'brush';
-export default function ExclusionEditor({ api, entryId, report, expectedRevision, previewUrl, maskUrl, onDirtyChange, onSaved }: Props): React.JSX.Element {
+export default function ExclusionEditor({ api, entryId, report, expectedRevision, previewUrl, maskUrl, onDirtyChange, onSavedNext, onSaved }: Props): React.JSX.Element {
   const maskId=useId();
   const saved = report.review && 'operations' in report.review ? report.review : null;
   const revision = expectedRevision ?? saved?.revision ?? 0;
@@ -28,7 +28,7 @@ export default function ExclusionEditor({ api, entryId, report, expectedRevision
     if (tool === 'brush' && brushPoints.length) { const points = brushPoints.length > 1 ? brushPoints : [brushPoints[0], brushPoints[0]]; setOperations(values => [...values, { kind: 'brush', mode, points, radius: 12 }]); setBrushPoints([]); }
   }
   function finishPolygon(): void { if (polygon.length >= 3) setOperations(values => [...values, { kind: 'polygon', mode, points: polygon }]); setPolygon([]); }
-  async function save(): Promise<void> {
+  async function save(advance=false): Promise<void> {
     if (!prepared || busy) return; setBusy(true); setMessage('Saving exclusion edits…');
     try {
       const draft = await api.createDraft(entryId, { preparedId: basis.preparedId, basisRunId: basis.runId, baseReviewRevision: basis.revision });
@@ -40,7 +40,7 @@ export default function ExclusionEditor({ api, entryId, report, expectedRevision
         catch { await api.appendDraft(draft.id, chunkIndex, chunk, key); }
       }
       await api.saveExclusions(entryId, { expectedRevision: basis.revision, preparedId: basis.preparedId, basisRunId: basis.runId, draftId: draft.id, decision, acknowledgeFullImage: ack });
-      setDirty(false); setMessage('Exclusion review saved. Rendering is pending.'); onSaved();
+      setDirty(false); setMessage('Exclusion review saved. Rendering is pending.'); if(advance && onSavedNext)onSavedNext(decision==='reviewed');else onSaved(decision==='reviewed');
     } catch (error) { setMessage(error instanceof ReviewApiError && error.status === 409 ? 'This review changed elsewhere. Refresh before saving; your local edits remain visible.' : 'Could not save exclusion review. Your local edits remain visible.'); }
     finally { setBusy(false); }
   }
@@ -61,6 +61,8 @@ export default function ExclusionEditor({ api, entryId, report, expectedRevision
     {decision === 'reviewed' && <label><input type="checkbox" checked={ack} onChange={event => { setAck(event.target.checked); setDirty(true); }} />I reviewed the full image, including visible people outside detected regions.</label>}
     <p>Edits: {operations.length} · {report.reviewedMaskReady ? 'Effective mask ready' : 'Mask not ready for use'}</p>{message && <p role="status">{message}</p>}
     <button disabled={!dirty||busy} onClick={()=>{setDirty(false);setMessage('Latest saved review loaded; local edits discarded.');}}>Discard local edits</button>
-    <button disabled={!prepared || busy || (decision === 'reviewed' && !ack)} onClick={() => void save()}>{busy ? 'Saving…' : 'Save exclusion review'}</button>
+    <div className="save-actions"><button disabled={!prepared || busy || (decision === 'reviewed' && !ack)} onClick={() => void save()}>{busy ? 'Saving…' : 'Save exclusion review'}</button>
+      <button className="primary" disabled={!onSavedNext || !prepared || busy || (decision === 'reviewed' && !ack)} onClick={()=>void save(true)}>Save and next</button>
+    </div>
   </section>;
 }

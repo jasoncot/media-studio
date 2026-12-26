@@ -35,13 +35,14 @@ describe('crop review corrections', () => {
   });
 
   it.each(['later_failure','lost_first_response'] as const)('resumes a multi-request save with its original request keys: %s',async mode=>{
-    const saveCrops=vi.fn();
+    const saveCrops=vi.fn(),onSavedNext=vi.fn();
     if(mode==='later_failure')saveCrops.mockResolvedValueOnce({revision:1}).mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({revision:2});
     else saveCrops.mockRejectedValueOnce(new Error('lost response')).mockResolvedValueOnce({revision:1}).mockResolvedValueOnce({revision:2});
-    render(<CropEditor api={{saveCrops} as unknown as ReviewApi} entryId="entry" report={report()} onSaved={()=>{}}/>);
+    render(<CropEditor api={{saveCrops} as unknown as ReviewApi} entryId="entry" report={report()} onSavedNext={onSavedNext} onSaved={()=>{}}/>);
     for(let index=0;index<33;index++)fireEvent.click(screen.getByRole('button',{name:'Add manual crop'}));
-    fireEvent.click(screen.getByRole('button',{name:'Save crop review'}));await screen.findByText(/Could not save crop review/);
-    fireEvent.click(screen.getByRole('button',{name:'Save crop review'}));await waitFor(()=>expect(saveCrops).toHaveBeenCalledTimes(3));
+    fireEvent.click(screen.getByRole('button',{name:'Save and next'}));await screen.findByText(/Could not save crop review/);expect(onSavedNext).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'Save and next'}));await waitFor(()=>expect(saveCrops).toHaveBeenCalledTimes(3));
+    await waitFor(()=>expect(onSavedNext).toHaveBeenCalledTimes(1));
     const expected=mode==='later_failure'?[0,1,1]:[0,0,1];expect(saveCrops.mock.calls.map(call=>(call[1] as CropReviewInput).expectedRevision)).toEqual(expected);
     const pair=mode==='later_failure'?[1,2]:[0,1];expect(saveCrops.mock.calls[pair[0]][1]).toEqual(saveCrops.mock.calls[pair[1]][1]);
     expect(saveCrops.mock.calls[pair[0]][3]).toEqual(saveCrops.mock.calls[pair[1]][3]);expect(saveCrops.mock.calls[pair[0]][3]).toEqual(expect.any(String));
