@@ -24,6 +24,10 @@ function analysisRequest(value: unknown): AnalysisRequest {
 }
 function filterFrom(url: URL): EntryFilter {
   const filter: EntryFilter = {};
+  const queue = url.searchParams.get("queue");
+  if (queue !== null) filter.queue = queue as EntryFilter["queue"];
+  const search = url.searchParams.get("search");
+  if (search !== null) filter.search = search;
   for (const key of ['submissionId', 'projectId', 'photographerId', 'profileRef'] as const) {
     const value = url.searchParams.get(key); if (value !== null) filter[key] = value;
   }

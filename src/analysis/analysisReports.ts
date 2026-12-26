@@ -1,5 +1,6 @@
 import type { SQLOutputValue } from 'node:sqlite';
 import type { AnalysisWorkspaceDTO, ArtifactKind, CropMachineDTO, CropReviewDTO, DerivedReferenceDTO, EntryAnalysisReport, EntryFilter, EntryListItem, EntryPage, ExclusionMachineDTO, ExclusionReviewDTO, RegionProposal, RenderStatusDTO } from '../../shared/analysisDtos';
+import { reviewQueue } from './reviewQueue';
 import { defaultCrop } from '../../shared/geometry';
 import { StudioError } from '../errors';
 import type { StudioDatabase } from '../storage/storageTypes';
@@ -11,7 +12,7 @@ import type { AnalysisReports, ArtifactSpec, Permit, PilotAuthorizations } from 
 import type { CropReviewSnapshot, ExclusionReviewSnapshot } from './renderExecution';
 type Row = Record<string, SQLOutputValue>;
 
-export function createAnalysisReports({ db, authorizations }: { db: StudioDatabase; authorizations: PilotAuthorizations }): AnalysisReports {
+export function createAnalysisReports({ db, authorizations, now }: { now: () => number; db: StudioDatabase; authorizations: PilotAuthorizations }): AnalysisReports {
   const c = db.connection;
   function refRow(row: Row): DerivedReferenceDTO {
     const spec = JSON.parse(String(row.metadata_json)) as ArtifactSpec;
@@ -82,7 +83,7 @@ export function createAnalysisReports({ db, authorizations }: { db: StudioDataba
     },
     entries(filter: EntryFilter, after, limit): EntryPage {
       if (!Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new StudioError(400, 'invalid_page');
-      if (Object.keys(filter).some(key => !['submissionId', 'projectId', 'photographerId', 'profileRef', 'reviewState', 'purpose'].includes(key))) throw new StudioError(400, 'invalid_entry_filter');
+      if (Object.keys(filter).some(key => !['submissionId', 'projectId', 'photographerId', 'profileRef', 'reviewState', 'purpose', 'queue', 'search'].includes(key))) throw new StudioError(400, 'invalid_entry_filter');
       const purpose = filter.purpose ?? 'crop_review'; reviewTable(purpose);
       if (filter.profileRef && purpose !== 'crop_review' || filter.reviewState !== undefined && !['pending', 'reviewed'].includes(filter.reviewState)) throw new StudioError(400, 'invalid_entry_filter');
       const clauses = ['e.rowid>?', "m.kind='image'"], params: Array<string | number> = [];
@@ -92,6 +93,20 @@ export function createAnalysisReports({ db, authorizations }: { db: StudioDataba
       if (filter.profileRef !== undefined) {
         const ref = stableReference(filter.profileRef); if (!c.prepare("SELECT 1 FROM media_references WHERE kind='profile' AND ref=?").get(ref)) throw new StudioError(400, 'invalid_entry_filter');
         clauses.push("EXISTS(SELECT 1 FROM crop_reviews cr JOIN pilot_purposes pp ON pp.entry_id=cr.entry_id AND pp.purpose='crop_review' AND pp.generation=cr.generation AND pp.grant_id=cr.grant_id, json_each(cr.data_json,'$.crops') x WHERE cr.entry_id=e.id AND pp.state='active' AND cr.revision=(SELECT MAX(v.revision) FROM crop_reviews v WHERE v.entry_id=cr.entry_id AND v.generation=cr.generation AND v.grant_id=cr.grant_id) AND json_extract(x.value,'$.profileRef')=? AND json_extract(x.value,'$.disposition')='accepted')"); params.push(ref);
+      }
+      if (filter.queue !== undefined || filter.search !== undefined) {
+        const { progress, matches } = reviewQueue(db,filter,purpose,now(),clauses.slice(1),params,after,limit);
+        const items: EntryListItem[] = [];
+        for (const row of matches.slice(0,limit)) {
+          const report = entry(String(row.id),purpose);
+          if (report.status === 'denied') continue;
+          items.push({ entryId:report.entryId,status:'available',purpose,seq:Number(row.seq),
+            submissionId:String(row.submission_id),projectId:String(row.project_id),photographerId:String(row.photographer_id),
+            displayName:String(row.name),thumbnail:report.media.find(ref=>ref.kind==='thumbnail') ?? null,
+            reviewState:row.reviewed?'reviewed':'pending',renderState:report.render.state,hasNewProposals:!!report.newest,
+            hasPreview:!!row.prepared,attention:!!row.attention });
+        }
+        return {items,progress,nextAfter:matches.length>limit?Number(matches[limit-1].seq):null};
       }
       const items: Array<{ cursor: number; item: EntryPage['items'][number] }> = []; let cursor = after, ended = false;
       while (items.length <= limit && !ended) {

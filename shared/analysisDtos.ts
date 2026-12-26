@@ -60,7 +60,7 @@ export interface DerivedReferenceDTO {
   kind: Exclude<ArtifactKind, 'rgb' | 'mask_work'>; bytes: number; mime: 'image/webp' | 'image/png';
   width: number; height: number; reviewRevision: number | null;
 }
-export interface EntryFilter { submissionId?: string; projectId?: string; photographerId?: string; profileRef?: string; reviewState?: 'pending' | 'reviewed'; purpose?: Purpose }
+export interface EntryFilter { queue?: 'ready' | 'all' | 'awaiting' | 'reviewed' | 'attention'; search?: string; submissionId?: string; projectId?: string; photographerId?: string; profileRef?: string; reviewState?: 'pending' | 'reviewed'; purpose?: Purpose }
 export interface Capability { available: boolean; reasonCode: string | null }
 export interface AnalysisCapabilities { fingerprint: string; stages: Record<'prepare' | 'face' | 'person' | 'segment' | 'render', Capability> }
 export interface AnalysisAvailability { ready: boolean; reasonCode: string | null }
@@ -81,7 +81,7 @@ export interface AvailableEntryAnalysis extends AnalysisWorkspaceDTO {
 }
 export interface DeniedEntryAnalysis { entryId: string; status: 'denied'; reasonCode: string }
 export type EntryAnalysisReport = AvailableEntryAnalysis | DeniedEntryAnalysis;
-export interface EntryListItem { entryId: string; status: 'available'; purpose: Purpose; seq: number; submissionId: string; projectId: string; photographerId: string; displayName: string; thumbnail: DerivedReferenceDTO | null; reviewState: 'pending' | 'reviewed'; renderState: RenderStatusDTO['state']; hasNewProposals: boolean }
-export interface EntryPage { items: Array<EntryListItem | DeniedEntryAnalysis>; nextAfter: number | null }
+export interface EntryListItem { attention?: boolean; hasPreview?: boolean; entryId: string; status: 'available'; purpose: Purpose; seq: number; submissionId: string; projectId: string; photographerId: string; displayName: string; thumbnail: DerivedReferenceDTO | null; reviewState: 'pending' | 'reviewed'; renderState: RenderStatusDTO['state']; hasNewProposals: boolean }
+export interface EntryPage { progress?: {prepared:number;total:number}; items: Array<EntryListItem | DeniedEntryAnalysis>; nextAfter: number | null }
 
 export interface AnalysisEntryOutcome { entryId:string; ordinal:number; state:string; prepared:boolean; completeness:'proposed'|'incomplete'|null; reasonCodes:string[] }

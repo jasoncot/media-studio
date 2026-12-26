@@ -18,7 +18,7 @@ export async function reviewFixture(purposes: Purpose[] = ['crop_review'], count
   const job = await f.analysis.start({ ...f.request, purposes }, randomUUID()); await f.waitForJob(job.id);
   const drafts = createMaskDrafts({ db: f.db, authorizations: f.authorizations, now: f.now });
   const reviews = createRegionReview({ db: f.db, authorizations: f.authorizations, drafts, references, analysis: f.analysis, now: f.now });
-  const reports = createAnalysisReports({ db: f.db, authorizations: f.authorizations });
+  const reports = createAnalysisReports({ now:f.now, db: f.db, authorizations: f.authorizations });
   const entryId = f.original.entry.id;
   const report = (purpose: Purpose = 'crop_review') => { const value = reports.entry(entryId, purpose); if (value.status !== 'available') throw new Error('unexpected denied fixture'); return value; };
   const initial = report(purposes[0]);

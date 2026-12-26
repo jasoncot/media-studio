@@ -3,6 +3,37 @@ import { describe, expect, it } from 'vitest';
 import { reviewFixture } from './reviewFixtures';
 
 describe('purpose-filtered analysis projections', () => {
+  it('sparseQueue searches authorized names literally before paging and excludes expired grants', async () => {
+    const f = await reviewFixture(), c = f.db.connection;
+    const permit = f.authorizations.requirePermit(f.entryId, 'crop_review');
+    c.prepare("UPDATE import_entries SET rowid=200,data_json=json_set(data_json,'$.displayPath','Photo%_Final.jpg') WHERE id=?").run(f.entryId);
+    for (let i=1; i<=101; i++) {
+      const id=randomUUID();
+      c.prepare('INSERT INTO import_entries(rowid,id,job_id,ordinal,data_json) VALUES(?,?,?,?,?)').run(i,id,f.original.job.id,i+1,'{}');
+      c.prepare('INSERT INTO media_refs SELECT ?,?,job_id,sha256,kind,metadata_json,created_at FROM media_refs WHERE entry_id=?').run(randomUUID(),id,f.entryId);
+      c.prepare('INSERT INTO pilot_purposes SELECT ?,purpose,grant_id,generation,state FROM pilot_purposes WHERE entry_id=?').run(id,f.entryId);
+    }
+    const page=f.reports.entries({queue:'ready',search:'%_final'},0,1);
+    expect(page.progress).toEqual({prepared:1,total:102});
+    expect(page.items.map(item=>item.entryId)).toEqual([f.entryId]);
+    expect(f.reports.entries({queue:'awaiting'},0,100).nextAfter).toBe(100);
+    expect(f.reports.entries({queue:'all',search:'%_'},0,10).items).toHaveLength(1);
+    c.prepare('UPDATE pilot_grants SET expires_at=? WHERE id=?').run(f.now()-1,permit.grantId);
+    expect(f.reports.entries({queue:'all'},0,10).progress).toEqual({prepared:0,total:0});
+  });
+  it('surfaces incomplete and failed work and distinguishes reviewed exclusions', async () => {
+    const f=await reviewFixture(['crop_review','exclusion_review']), c=f.db.connection;
+    const attention=()=>f.reports.entries({queue:'attention'},0,10).items;
+    expect(attention()).toHaveLength(0);
+    c.exec("UPDATE analysis_work_items SET state='failed'");
+    expect(attention()).toHaveLength(1);
+    c.exec("UPDATE analysis_work_items SET state='complete'; UPDATE analysis_machine_runs SET data_json=json_set(data_json,'$.completeness','incomplete')");
+    expect(attention()).toHaveLength(1);
+    const permit=f.authorizations.requirePermit(f.entryId,'exclusion_review');
+    c.prepare('INSERT INTO exclusion_reviews VALUES(?,?,?,?,?,?,?,?,?)').run(randomUUID(),f.entryId,1,f.preparedId,f.basisRunId,permit.generation,permit.grantId,JSON.stringify({decision:'reviewed',operations:[]}),f.now());
+    expect(f.reports.entries({queue:'reviewed',purpose:'exclusion_review'},0,10).items).toHaveLength(1);
+    expect(f.reports.entries({queue:'ready',purpose:'exclusion_review'},0,10).items).toHaveLength(0);
+  });
   it('exposes bounded job outcomes and persisted failure reasons',async()=>{
     const f=await reviewFixture(),job=String(f.db.connection.prepare('SELECT id FROM analysis_jobs LIMIT 1').get()!.id);
     f.db.connection.prepare("UPDATE analysis_jobs SET reason_code='model_unavailable' WHERE id=?").run(job);

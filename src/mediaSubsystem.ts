@@ -46,7 +46,7 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
     const workers = createAnalysisWorkers({ derivatives, runner, journal, derived, authorizations });
     coordinator = createAnalysisCoordinator({ config, db, journal, authorizations, originals: core.originals, derived, workers, runner, now });
     const analysis = createAnalysisService({ db, journal, coordinator, authorizations, runner, derived, now });
-    const reports = createAnalysisReports({ db, authorizations }), drafts = createMaskDrafts({ db, authorizations, now });
+    const reports = createAnalysisReports({ db, authorizations, now }), drafts = createMaskDrafts({ db, authorizations, now });
     const reviews = createRegionReview({ db, authorizations, drafts, references: core.references, analysis, now });
     const media = createDerivedRoutes({ derived, authorizations, reports }); streams = media.streams;
     lifecycle = createAnalysisLifecycle({ db, authorizations, coordinator, runner, derived, originals: core.originals, streams, drafts, now });
