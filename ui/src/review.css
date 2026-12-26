@@ -24,7 +24,6 @@
 .collection-title h2,.image-workspace h1,.image-workspace header p { margin:0; }
 .collection-controls { max-height:60%; overflow:auto; flex-shrink:0; }
 .collection-controls summary { padding:.6rem 0; cursor:pointer; color:#b9cede; }
-.management { overflow:auto; max-height:14%; }
 .collection-list ul { flex:1; min-height:0; margin:0; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
 .collection-list li button { display:flex; align-items:center; gap:.6rem; background:#192a3b; border-color:transparent; }
 .collection-list li button:hover { background:#243b53; }
@@ -65,3 +64,13 @@
 .save-actions { position:sticky; bottom:0; padding:.65rem 0; background:#111821; display:flex; gap:.4rem; z-index:2; }
 .save-actions button { flex:1; }
 .review-column fieldset { min-width:0; }
+.review-progress { display:flex; align-items:center; flex-wrap:wrap; gap:.7rem; padding:.6rem 1rem; background:#172230; border-bottom:1px solid #33465e; font-size:.9rem; }
+.review-progress progress { width:9rem; accent-color:#7ee1d5; }
+.review-progress a { margin-left:auto; color:#7ee1d5; }
+.batch-management { max-width:38rem; overflow-wrap:anywhere; }
+/* Scale portrait previews from the viewport height to keep the same zoom
+   proportions when the upright orientation is different from the source. */
+.preview-canvas.portrait:not(.zoom-fit) { width:fit-content; margin-inline:auto; }
+.portrait.zoom-100 img { width:auto; height:100cqh; }
+.portrait.zoom-150 img { width:auto; height:150cqh; }
+.portrait.zoom-200 img { width:auto; height:200cqh; }

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from '../App';
+import BatchManagement from '../batches/BatchManagement';
+import {useSession} from '../useSession';
 import { SessionProvider } from '../useSession';
 import { report } from './fixtures';
 afterEach(()=>{vi.useRealTimers();cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();});
@@ -12,7 +14,15 @@ describe('live review status',()=>{
     let jobReads=0;const makeJob=(state:string)=>({id:'job',state,counts:{entries:1,failed:state==='completed_with_issues'?1:0},reasonCode:null,outcomes:[{entryId:'entry',ordinal:1,state:state==='completed_with_issues'?'failed':'queued',prepared:true,completeness:null,reasonCodes:state==='completed_with_issues'?['face_failed']:[]}],nextOutcomeAfter:null});
     vi.spyOn(document,'visibilityState','get').mockReturnValue('visible');
     vi.stubGlobal('fetch',vi.fn((path:string)=>Promise.resolve().then(()=>{if(path.includes('analysis/entries?'))return json({items:[selected],nextAfter:null});if(path.includes('analysis/entries/entry'))return json(report());if(path.includes('submissions/submission/analysis'))return json({job:makeJob('queued')});if(path.includes('analysis/jobs/job'))return json({job:makeJob(++jobReads===1?'queued':'completed_with_issues')});return json({items:[],nextAfter:null});})));
-    await open();vi.useFakeTimers();await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Start analysis'}));await Promise.resolve();});
+    function Management(){
+      const session=useSession();
+      return session.credential?<BatchManagement submissionId="submission"/>:<button onClick={()=>session.login('test')}>Login</button>;
+    }
+    render(<SessionProvider><Management/></SessionProvider>);
+    fireEvent.click(screen.getByText('Login'));
+    await screen.findByRole('option',{name:'Fixture'});
+    fireEvent.change(screen.getByLabelText('Individual image'),{target:{value:'entry'}});
+    vi.useFakeTimers();await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Start analysis'}));await Promise.resolve();});
     await act(()=>vi.advanceTimersByTimeAsync(3000));expect(screen.getByText(/completed_with_issues/)).toBeTruthy();expect(screen.getByText(/face_failed/)).toBeTruthy();
   });
 
@@ -61,4 +71,25 @@ it('keeps the next entry reachable after saving the current ready image', async(
   fireEvent.click(screen.getByText('Save crop review'));
   await waitFor(()=>expect(screen.queryByRole('button',{name:/Fixture/})).toBeNull());
   expect(screen.getByRole<HTMLButtonElement>('button',{name:'Next'}).disabled).toBe(false);
+});
+it('drops stale private rows on authorization denial',async()=>{
+  let revoked=false;
+  vi.stubGlobal('fetch',vi.fn((path:string)=>Promise.resolve(json(path.includes('entries?')?
+    {items:revoked?[]:[selected],nextAfter:null}:path.includes('entries/')?
+      revoked?{entryId:'entry',status:'denied',reasonCode:'purpose_not_authorized'}:report():{items:[],nextAfter:null}))));
+  await open();
+  revoked=true;
+  fireEvent.click(screen.getByText('Refresh proposals'));
+  await screen.findByText(/not available for this review purpose/);
+  await waitFor(()=>expect(screen.queryByText('Fixture')).toBeNull());
+});
+it('shows the basename for nested files and preserves the full accessible path',async()=>{
+  const displayName='folder/subfolder/portrait.jpg';
+  vi.stubGlobal('fetch',vi.fn(()=>Promise.resolve(json({items:[{...selected,displayName}],nextAfter:null}))));
+  render(<SessionProvider><App/></SessionProvider>);
+  fireEvent.change(screen.getByLabelText('Operator credential'),{target:{value:'test'}});
+  fireEvent.click(screen.getByText('Open review workspace'));
+  const row=await screen.findByRole('button',{name:/folder\/subfolder\/portrait.jpg/});
+  expect(row.title).toBe(displayName);
+  expect(row.querySelector('.filename')?.textContent).toBe('portrait.jpg');
 });

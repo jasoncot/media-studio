@@ -135,6 +135,7 @@ export default function AnalyseStep({ api, batch, stage, flow, onChanged, onUnau
     </div>}
     {stage === 'retry' && <Problem message={describeReason(batch.analysis?.reasonCode ?? null)}><button disabled={busy || !jobId} onClick={() => void act(() => api.retryJob(jobId!, retryKey.key), retryKey.renew)}>Retry</button></Problem>}
     {stage === 'analysing' && jobId && <button disabled={busy} onClick={() => { if (window.confirm('Cancel this analysis run? Images it already finished keep their results.')) void act(() => api.cancelJob(jobId, cancelKey.key), cancelKey.renew); }}>Cancel analysis</button>}
+    {stage !== 'ready' && batch.analysis && <a className="button-link" href={routeHash({page:'review',submissionId:batch.submissionId})}>Review available images</a>}
     {stage === 'ready' && <a className="button-link" href={routeHash({ page: 'review', submissionId: batch.submissionId })}>Open in review</a>}
     {problem && <Problem message={problem} />}
     {!problem && pollProblem && <Problem message={pollProblem} />}

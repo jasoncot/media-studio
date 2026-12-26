@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Shell from '../Shell';
 import { SessionProvider } from '../useSession';
 import { batch, BATCH_ID, json, OTHER_ID, PHOTOGRAPHER_ID, posts, PROJECT_ID, serve, verified } from './batchFixtures';
@@ -224,4 +224,48 @@ it.each(['register', 'allocate'])('leaving during %s prevents any later upload',
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(window.location.hash).toBe(previousHash);
   expect(calls.filter(call => ['HEAD', 'PATCH'].includes(call.method))).toEqual([]);
+});
+
+it('keeps authorization and single-image analysis in batch controls',async()=>{
+  const value=batch({upload:verified,import:{},analysis:{state:'completed'}});
+  serve([['GET','/api/v1/batches/'+BATCH_ID,()=>json({batch:value})]]);
+  login('#/batches/'+BATCH_ID);
+  fireEvent.click(await screen.findByText('Manage access and individual images'));
+  expect(await screen.findByText('Existing authorizations')).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Start analysis'}).disabled).toBe(true);
+});
+
+it.each(['paused','interrupted','cancelled','mixed'])('shows scoped progress and only resumes an eligible batch (%s)',async mode=>{
+  const value=batch({upload:verified,import:{},analysis:{state:mode==='cancelled'?'cancelled':'interrupted',reasonCode:mode==='paused'?'analysis_budget_exhausted':null}});
+  const calls=serve([
+    ['GET','/api/v1/batches/'+BATCH_ID,()=>json({batch:value})],
+    ['GET',/analysis\/entries\?/,()=>json({items:[],nextAfter:null,progress:{prepared:478,total:15369}})],
+    ['POST','/api/v1/analysis/jobs/job/continue',()=>json({job:{id:'new'}})]
+  ]);
+  login('#/review'+(mode==='mixed'?'':'?submission='+BATCH_ID));
+  await screen.findByText(/478 of 15,369 prepared/);
+  expect(screen.queryByText('Start analysis')).toBeNull();
+  expect(posts(calls,'/api/v1/analysis/jobs/job/continue')).toHaveLength(0);
+  if(mode==='paused'){
+    fireEvent.click(await screen.findByRole('button',{name:'Resume'}));
+    await waitFor(()=>expect(posts(calls,'/api/v1/analysis/jobs/job/continue')).toHaveLength(1));
+  }else expect(screen.queryByRole('button',{name:'Resume'})).toBeNull();
+});
+it('refreshes ready rows while preserving the selected viewer during active processing',async()=>{
+  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible');
+  const value=batch({upload:verified,import:{},analysis:{state:'processing'}});
+  const row={entryId:'first',displayName:'First',seq:1,status:'available',purpose:'crop_review',reviewState:'pending',renderState:'none',thumbnail:null};
+  const {report}=await import('./fixtures');
+  serve([['GET','/api/v1/batches/'+BATCH_ID,()=>json({batch:value})],
+    ['GET',/analysis\/entries\?/,(_,i)=>json({items:i?[row,{...row,entryId:'second',seq:2,displayName:'Second'}]:[row],progress:{prepared:i+1,total:2},nextAfter:null})],
+    ['GET',/entries\/first/,()=>json({...report(),entryId:'first'})]]);
+  vi.useFakeTimers();
+  try {
+    login('#/review?submission='+BATCH_ID);
+    await act(()=>vi.advanceTimersByTimeAsync(50));
+    fireEvent.click(screen.getByText('First'));
+    await act(()=>vi.advanceTimersByTimeAsync(6500));
+    expect(screen.getByRole('heading',{name:'First'})).toBeTruthy();
+    expect(screen.getByText('Second')).toBeTruthy();
+  }finally{vi.useRealTimers();}
 });

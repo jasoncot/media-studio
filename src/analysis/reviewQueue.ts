@@ -5,14 +5,29 @@ import { reviewTable } from './reviewScope';
 
 // Compute the authorized scope once. Only page members need a full report with
 // history and geometry. The saved basis takes precedence over newer proposals.
-export function reviewQueue(db: StudioDatabase, filter: EntryFilter, purpose: Purpose, now: number,
-  clauses: string[], params: (number|string)[], after: number, limit: number) {
-  const queue = filter.queue ?? 'all', search = filter.search ?? '';
-  if (!['ready','all','awaiting','reviewed','attention'].includes(queue) || typeof search !== 'string' || search.length > 1024)
+export function reviewQueue(
+  db: StudioDatabase,
+  filter: EntryFilter,
+  purpose: Purpose,
+  now: number,
+  clauses: string[],
+  params: (number | string)[],
+  after: number,
+  limit: number
+) {
+  const queue = filter.queue ?? 'all',
+    search = filter.search ?? '';
+  if (
+    !['ready', 'all', 'awaiting', 'reviewed', 'attention'].includes(queue) ||
+    typeof search !== 'string' ||
+    search.length > 1024
+  )
     throw new StudioError(400, 'invalid_entry_filter');
   const table = reviewTable(purpose);
   const c = db.connection;
-  const rows = c.prepare(`
+  const rows = c
+    .prepare(
+      `
     WITH scope AS MATERIALIZED (
       SELECT e.rowid seq, e.id, j.submission_id, s.project_id, s.photographer_id,
         coalesce(json_extract(e.data_json,'$.displayPath'),json_extract(e.data_json,'$.header.name'),'Image') name,
@@ -22,7 +37,7 @@ export function reviewQueue(db: StudioDatabase, filter: EntryFilter, purpose: Pu
           WHERE p.entry_id=e.id AND u.purpose=pp.purpose AND u.generation=pp.generation AND u.grant_id=pp.grant_id
           ORDER BY p.created_at DESC,p.rowid DESC LIMIT 1
         )) basis,
-        (v.id IS NOT NULL AND ${purpose==='crop_review' ? '1' : "json_extract(v.data_json,'$.decision')='reviewed'"}) reviewed
+        (v.id IS NOT NULL AND ${purpose === 'crop_review' ? '1' : "json_extract(v.data_json,'$.decision')='reviewed'"}) reviewed
       FROM import_entries e JOIN media_refs m ON m.entry_id=e.id JOIN media_blobs b ON b.sha256=m.sha256
       JOIN import_jobs j ON j.id=m.job_id JOIN submissions s ON s.id=j.submission_id
       JOIN pilot_purposes pp ON pp.entry_id=e.id JOIN pilot_grants g ON g.id=pp.grant_id
@@ -55,17 +70,25 @@ export function reviewQueue(db: StudioDatabase, filter: EntryFilter, purpose: Pu
       AND m.generation=s.generation AND m.grant_id=s.grant_id AND m.purpose=s.purpose
     LEFT JOIN outcomes o ON o.entry_id=s.id AND o.grant_id=s.grant_id AND o.generation=s.generation AND o.rn=1
     ORDER BY s.seq
-  `).iterate(purpose, now, ...params, purpose, purpose);
-  const progress = { total:0, prepared:0 };
+  `
+    )
+    .iterate(purpose, now, ...params, purpose, purpose);
+  const progress = { total: 0, prepared: 0 };
   const matches = [];
   const needle = search.toLowerCase();
   for (const row of rows) {
     progress.total++;
     if (row.prepared) progress.prepared++;
-    if (matches.length > limit || Number(row.seq)<=after || !String(row.name).toLowerCase().includes(needle)) continue;
-    if (filter.reviewState && filter.reviewState !== (row.reviewed ? 'reviewed':'pending')) continue;
-    if (queue==='ready' && (!row.prepared || row.reviewed) || queue==='awaiting' && row.prepared ||
-        queue==='attention' && !row.attention || queue==='reviewed' && !row.reviewed) continue;
+    if (matches.length > limit || Number(row.seq) <= after || !String(row.name).toLowerCase().includes(needle))
+      continue;
+    if (filter.reviewState && filter.reviewState !== (row.reviewed ? 'reviewed' : 'pending')) continue;
+    if (
+      (queue === 'ready' && (!row.prepared || row.reviewed)) ||
+      (queue === 'awaiting' && row.prepared) ||
+      (queue === 'attention' && !row.attention) ||
+      (queue === 'reviewed' && !row.reviewed)
+    )
+      continue;
     matches.push(row);
   }
   return { progress, matches };

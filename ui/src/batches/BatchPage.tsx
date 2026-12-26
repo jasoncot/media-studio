@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import BatchManagement from './BatchManagement';
 import Problem from '../Problem';
 import type { PropsWithChildren } from 'react';
 import type { BatchSummary } from '../../../shared/batchDtos';
@@ -30,6 +31,7 @@ function Step({ index, current, title, summary, children }: PropsWithChildren<{ 
 
 // One page per batch: a new batch and an existing one share it, one section per step (US-100 §3).
 export default function BatchPage({ api, submissionId: initialId, onReplaceRoute, onUnauthorized }: { api: StudioApi; submissionId: string | null; onReplaceRoute: (route: Route) => void; onUnauthorized: () => void }): React.JSX.Element {
+  const [manage,setManage]=useState(false);
   const [submissionId, setSubmissionId] = useState(initialId); const [batch, setBatch] = useState<BatchSummary | null>(null);
   const [loadError, setLoadError] = useState<Message | null>(null); const [version, setVersion] = useState(0);
   const unauthorized = useRef(onUnauthorized); unauthorized.current = onUnauthorized;
@@ -82,5 +84,10 @@ export default function BatchPage({ api, submissionId: initialId, onReplaceRoute
     <Step index={4} current={current} title="Analyse" summary={batch?.analysis ? `${batch.analysis.totals.entries} images analysed` : undefined}>
       {batch && <AnalyseStep api={api} batch={batch} stage={stage} flow={analysis} onChanged={refresh} onUnauthorized={() => unauthorized.current()} />}
     </Step>
+    {batch && !batch.withdrawn && batch.import && ['completed','completed_with_issues'].includes(batch.import.state) &&
+      <details onToggle={event=>setManage(event.currentTarget.open)}>
+        <summary>Manage access and individual images</summary>
+        {manage&&<BatchManagement submissionId={batch.submissionId}/>}
+      </details>}
   </section>;
 }

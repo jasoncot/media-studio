@@ -191,3 +191,9 @@ describe('authorize and analyse', () => {
     expect((await screen.findByRole('link', { name: 'Open in review' })).getAttribute('href')).toBe(`#/review?submission=${BATCH_ID}`);
   });
 });
+it('links to a partially prepared batch while analysis is paused',async()=>{
+  serve([['GET','/api/v1/batches/'+BATCH_ID,()=>json({batch:stopped(120)})],
+    ['GET',/analysis\/jobs\/job/,()=>json({job:analysisJob('interrupted','analysis_budget_exhausted',120)})]]);
+  open();
+  expect((await screen.findByRole('link',{name:'Review available images'})).getAttribute('href')).toBe('#/review?submission='+BATCH_ID);
+});
