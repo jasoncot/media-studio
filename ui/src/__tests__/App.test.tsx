@@ -22,3 +22,33 @@ describe('live review status',()=>{
     expect(screen.getByLabelText<HTMLInputElement>('x for crop 1').value).toBe('17');expect(screen.getByText(/Could not refresh/)).toBeTruthy();
   });
 });
+
+it('defaults to ready, explains empty results and lets the operator browse all',async()=>{
+  vi.stubGlobal('fetch',vi.fn((path:string)=>Promise.resolve(json({items:path.includes('queue=all')?[selected]:[],nextAfter:null}))));
+  render(<SessionProvider><App/></SessionProvider>);
+  fireEvent.change(screen.getByLabelText('Operator credential'),{target:{value:'test'}});
+  fireEvent.click(screen.getByText('Open review workspace'));
+  expect(screen.getByLabelText<HTMLSelectElement>('Image status').value).toBe('ready');
+  fireEvent.click(await screen.findByText('Show all images'));
+  await screen.findByText('Fixture');
+});
+it('advances across pages and cancels thumbnail reads on a purpose change',async()=>{
+  const signals:AbortSignal[]=[];
+  vi.stubGlobal('fetch',vi.fn((path:string,options:RequestInit)=>{
+    if(path.includes('/media/')){signals.push(options.signal!);return new Promise(()=>{});}
+    if(path.includes('entries?')){
+      const second=path.includes('after=1');
+      const item=second?{...selected,entryId:'other',displayName:'Other'}:{...selected,thumbnail:{entryId:'entry',purpose:'crop_review',id:'thumb'}};
+      return Promise.resolve(json({items:path.includes('exclusion_review')?[]:[item],nextAfter:second?null:1}));
+    }
+    return Promise.resolve(json(path.includes('entries/')?report():{items:[],nextAfter:null}));
+  }));
+  await open();
+  fireEvent.click(screen.getByText('Next'));
+  await screen.findByRole('heading',{name:'Other'});
+  fireEvent.click(screen.getByText('Previous'));
+  await screen.findByRole('heading',{name:'Fixture'});
+  fireEvent.change(screen.getByLabelText('Purpose'),{target:{value:'exclusion_review'}});
+  await waitFor(()=>expect(signals.at(-1)?.aborted).toBe(true));
+  expect(screen.queryByText('Fixture')).toBeNull();
+});

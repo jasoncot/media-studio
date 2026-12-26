@@ -14,3 +14,46 @@
 .import-counts p,.import-counts ul{margin:.6rem 0;line-height:1.45}
 .import-counts ul{padding-left:1.25rem}
 .import-counts li+li{margin-top:.4rem}
+
+/* A bounded desktop workspace keeps navigation independent of the image. */
+.app-shell:has(.app-layout) { display:flex; flex-direction:column; height:100dvh; min-height:0; }
+.app-layout { flex:1; min-height:0; grid-template-columns:clamp(240px,21vw,330px) minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+.left-rail,.collection-list,.viewer,.image-workspace { display:flex; flex-direction:column; min-width:0; min-height:0; }
+.collection-list,.image-workspace { flex:1; }
+.collection-title,.preview-controls { display:flex; align-items:center; justify-content:space-between; gap:.5rem; }
+.collection-title h2,.image-workspace h1,.image-workspace header p { margin:0; }
+.collection-controls { max-height:60%; overflow:auto; flex-shrink:0; }
+.collection-controls summary { padding:.6rem 0; cursor:pointer; color:#b9cede; }
+.management { overflow:auto; max-height:14%; }
+.collection-list ul { flex:1; min-height:0; margin:0; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+.collection-list li button { display:flex; align-items:center; gap:.6rem; background:#192a3b; border-color:transparent; }
+.collection-list li button:hover { background:#243b53; }
+.collection-list li button.selected { background:#1c4249; border-color:#7ee1d5; }
+.thumb { flex:none; width:42px; height:48px; border-radius:4px; background:#0f1924; }
+.thumb img { width:100%; height:100%; object-fit:contain; }
+.row-copy,.image-workspace header>div { min-width:0; }
+.filename,.image-workspace header h1,.image-workspace header p { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.row-copy small { font-size:.75rem; }
+.image-workspace header { margin-bottom:1rem; align-items:center; }
+.image-workspace header button { flex:none; }
+.image-workspace { padding:1rem; overflow:auto; }
+.workspace-grid { flex:1; min-height:0; grid-template-columns:minmax(0,1fr) clamp(280px,25vw,410px); grid-template-rows:minmax(0,1fr); gap:1rem; }
+.review-column { max-height:none; min-width:0; min-height:0; overflow:auto; overflow-wrap:anywhere; padding-right:.4rem; }
+.image-stage { align-self:stretch; min-width:0; min-height:0; }
+.preview-controls { position:sticky; top:0; z-index:2; background:#172230; padding:0 .6rem; }
+.preview-controls label { display:flex; gap:.4rem; align-items:center; }
+.preview-controls select { width:auto; }
+@media(max-width:1000px) {
+  .workspace-grid { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,3fr) minmax(0,2fr); }
+}
+@media(max-width:700px), (max-height:520px) {
+  .app-shell:has(.app-layout) { height:auto; }
+  .app-layout { display:block; }
+  .left-rail { height: min(65dvh,540px); min-height:390px; }
+  .workspace-grid { display:block; }
+  .image-stage { height:65dvh; margin-bottom:1rem; }
+  .topbar,.preview-controls { flex-wrap:wrap; }
+  .topbar { gap:.6rem; padding:.75rem; }
+  .preview-controls label { font-size:.75rem; }
+  .preview-controls button { padding:.35rem; }
+}

@@ -17,8 +17,8 @@ function SavedMask({reference,session}:{reference:DerivedReferenceDTO;session:Se
   return <figure>{media.url&&<img className="saved-mask" src={media.url} alt="Saved effective exclusion mask"/>}<figcaption>Saved mask revision {reference.reviewRevision}; draft changes appear in the editor.</figcaption></figure>;
 }
 
-interface Props { api: ReviewApi; session: Session; selected: EntryListItem | null; purpose: Purpose; report: EntryAnalysisReport | null; onRefresh: () => void }
-export default function ImageWorkspace({ api, session, selected, purpose, report, onRefresh }: Props): React.JSX.Element {
+interface Props { onPrevious?:()=>void; onNext?:()=>void; api: ReviewApi; session: Session; selected: EntryListItem | null; purpose: Purpose; report: EntryAnalysisReport | null; onRefresh: () => void }
+export default function ImageWorkspace({ api, session, selected, purpose, report, onRefresh, onPrevious, onNext }: Props): React.JSX.Element {
   const [adopting, setAdopting] = useState(false);
   const [draftBasis,setDraftBasis] = useState<AvailableEntryAnalysis|null>(null);
   const [activeRegion,setActiveRegion] = useState<CropWorkspaceSelection|null>(null),[dragStart,setDragStart] = useState<Point|null>(null);
@@ -40,14 +40,14 @@ export default function ImageWorkspace({ api, session, selected, purpose, report
   function pointer(event:ReactPointerEvent<SVGSVGElement>):Point|null {const matrix=event.currentTarget.getScreenCTM();if(!matrix||!prepared)return null;const point=screenToUpright([matrix.a,matrix.c,matrix.e,matrix.b,matrix.d,matrix.f,0,0,1],{x:event.clientX,y:event.clientY});return {x:Math.max(0,Math.min(prepared.uprightWidth,point.x)),y:Math.max(0,Math.min(prepared.uprightHeight,point.y))};}
   function draw(event:ReactPointerEvent<SVGSVGElement>):void {if(!dragStart||!activeRegion)return;const point=pointer(event);if(!point)return;const box={x:Math.min(dragStart.x,point.x),y:Math.min(dragStart.y,point.y),width:Math.abs(dragStart.x-point.x),height:Math.abs(dragStart.y-point.y)};if(box.width>0&&box.height>0)activeRegion.updateBox(box);}
   return <main className="image-workspace">
-    <header><div><h1>{selected.displayName}</h1><p>{selected.photographerId} · {selected.projectId}</p></div><button onClick={onRefresh} disabled={!session.credential}>Refresh proposals</button></header>
+    <header><div><h1 title={selected.displayName}>{selected.displayName}</h1><p>{selected.photographerId} · {selected.projectId}</p></div><button onClick={onRefresh} disabled={!session.credential}>Refresh proposals</button></header>
     {draftBasis && <p role="status">Unsaved edits retain their original image and proposal basis until saved or discarded.</p>}
     {report.newest && <p>New proposals are available. <button onClick={() => { setDraftBasis(null);setAdopting(value => !value); }}>{adopting ? (draftBasis?"Discard draft and return to saved review":"Return to saved review") : (draftBasis?"Discard draft and review newer proposals":"Review newer proposals")}</button>{adopting && " Saving this view explicitly adopts its basis."}</p>}
     {machine?.completeness==='incomplete'&&<p role="alert">Automatic proposals incomplete. Manual review is required. {machine.reasonCodes.join(', ')}</p>}
     {!machine&&prepared&&<p role="status">Automatic proposals unavailable. The prepared image remains available for manual review.</p>}
     <div className="workspace-grid">
       <section tabIndex={0} className="image-stage" aria-label="Upright image preview">
-        <label>Preview zoom<select value={zoom} onChange={event => setZoom(event.target.value)}><option value="100">100%</option><option value="150">150%</option><option value="200">200%</option></select></label>
+        <div className="preview-controls"><button disabled={!onPrevious} onClick={onPrevious}>Previous</button><label>Preview zoom<select value={zoom} onChange={event => setZoom(event.target.value)}><option value="100">100%</option><option value="150">150%</option><option value="200">200%</option></select></label><button disabled={!onNext} onClick={onNext}>Next</button></div>
         {media.state === 'loading' && <p role="status">Loading private preview…</p>}{media.state === 'denied' && <p role="status">Preview access ended.</p>}{media.state === 'error' && <p role="alert">Preview unavailable.</p>}
         <div className={`preview-canvas zoom-${zoom}`}>
         {media.url && <img src={media.url} alt="Normalized image preview" />}

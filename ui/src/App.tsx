@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AnalysisJob, EntryAnalysisReport, EntryListItem, Purpose } from '../../shared/analysisDtos';
 import { createReviewApi, ReviewApiError } from './api';
 import { useSession } from './useSession';
-import CollectionList from './CollectionList';
+import CollectionList, { useCollection } from './CollectionList';
 import ImageWorkspace from './ImageWorkspace';
 import RunPanel from './RunPanel';
 
@@ -13,6 +13,11 @@ export default function App({ chrome = true, initialSubmissionId = '' }: { chrom
   const [currentJob,setCurrentJob]=useState<AnalysisJob|null>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const [credentialInput, setCredentialInput] = useState(''); const [purpose, setPurpose] = useState<Purpose>('crop_review'); const [selected, setSelected] = useState<EntryListItem | null>(null); const [report, setReport] = useState<EntryAnalysisReport | null>(null); const [jobId, setJobId] = useState(''); const [jobStatus, setJobStatus] = useState('');
+  function select(item:EntryListItem|null) {
+    activeRequest.current?.abort();
+    setReport(null);setRefreshError('');setSelected(item);
+  }
+  const collection=useCollection(api,initialSubmissionId,purpose,selected,select);
   const refresh = useCallback(() => {
     if (!selected || !session.credential) { setReport(null); return; }
     activeRequest.current?.abort(); const controller = new AbortController(); activeRequest.current = controller; void api.entry(selected.entryId, purpose, controller.signal).then(value => { if (!controller.signal.aborted) { setReport(value);setRefreshError(''); } }).catch(error => { if (!controller.signal.aborted) { if(error instanceof ReviewApiError && (error.status===401||error.status===403)) { logout(true); } else setRefreshError('Could not refresh the image. Your local edits remain available.'); } }); return () => controller.abort();
@@ -42,8 +47,9 @@ export default function App({ chrome = true, initialSubmissionId = '' }: { chrom
   function logout(refused = false): void { if (refused) session.refuse(); else session.logout(); setSelected(null); setReport(null); setJobId(''); setJobStatus(''); setCurrentJob(null);setRefreshError('');setCredentialInput(''); }
   if (!session.credential) return <main className="login-screen"><h1>Private studio review</h1><p>Use the studio operator credential for this private deployment.</p>{session.refused && <p role="alert">The studio didn&apos;t accept that credential. Check it and try again.</p>}<form onSubmit={event => { event.preventDefault(); session.login(credentialInput); }}><label>Operator credential<input autoComplete="off" type="password" value={credentialInput} onChange={event => setCredentialInput(event.target.value)} /></label><button disabled={!credentialInput.trim()}>Open review workspace</button></form></main>;
   return <div className="app-shell">{chrome && <header className="topbar"><a href="/review/" className="brand">Studio review</a><span className="session-label">Private session</span><button onClick={() => logout()}>Log out</button></header>}
-    <div className="app-layout"><div className="left-rail"><CollectionList api={api} initialSubmissionId={initialSubmissionId} purpose={purpose} onPurpose={value => { setReport(null); setSelected(null); setPurpose(value); }} onSelect={value => { setReport(null); setSelected(value); }} activeId={selected?.entryId ?? null} /><RunPanel api={api} selected={selected} purposes={[purpose]} onRevoked={() => { setReport(null); setSelected(null); }} onStarted={id => { setJobId(id);setCurrentJob(null);setJobStatus('queued'); }} />{jobStatus && <p role="status">Job {jobId.slice(0, 8)}: {jobStatus}</p>}{currentJob?.id===jobId&&currentJob.outcomes&&<details open><summary>Entry outcomes</summary><ul>{currentJob.outcomes.map(item=><li key={item.ordinal}>{item.entryId}: {item.state}{item.completeness?' · '+item.completeness:''}{item.reasonCodes.length?' · '+item.reasonCodes.join(', '):''}{item.prepared&&item.state==='failed'?' · Prepared preview available for manual review.':''}</li>)}</ul>{currentJob.nextOutcomeAfter!==null&&currentJob.nextOutcomeAfter!==undefined&&<button onClick={()=>{const id=jobId;void api.job(id,undefined,currentJob.nextOutcomeAfter!).then(next=>setCurrentJob(previous=>previous?.id===id?{...next,outcomes:[...(previous.outcomes??[]),...(next.outcomes??[])]}:previous)).catch(()=>setJobStatus('Could not load more entry outcomes.'));}}>Load more entry outcomes</button>}</details>}</div>
-      <div>{refreshError&&<p role="alert">{refreshError}</p>}<ImageWorkspace api={api} session={session} selected={selected} purpose={purpose} report={report} onRefresh={() => { refresh(); }} /></div>
+    <div className="app-layout"><div className="left-rail"><CollectionList collection={collection} purpose={purpose} onPurpose={value=>{select(null);setPurpose(value);}}/>
+      <div className="management"><RunPanel api={api} selected={selected} purposes={[purpose]} onRevoked={() => { setReport(null); setSelected(null); }} onStarted={id => { setJobId(id);setCurrentJob(null);setJobStatus('queued'); }} />{jobStatus && <p role="status">Job {jobId.slice(0, 8)}: {jobStatus}</p>}{currentJob?.id===jobId&&currentJob.outcomes&&<details open><summary>Entry outcomes</summary><ul>{currentJob.outcomes.map(item=><li key={item.ordinal}>{item.entryId}: {item.state}{item.completeness?' · '+item.completeness:''}{item.reasonCodes.length?' · '+item.reasonCodes.join(', '):''}{item.prepared&&item.state==='failed'?' · Prepared preview available for manual review.':''}</li>)}</ul>{currentJob.nextOutcomeAfter!==null&&currentJob.nextOutcomeAfter!==undefined&&<button onClick={()=>{const id=jobId;void api.job(id,undefined,currentJob.nextOutcomeAfter!).then(next=>setCurrentJob(previous=>previous?.id===id?{...next,outcomes:[...(previous.outcomes??[]),...(next.outcomes??[])]}:previous)).catch(()=>setJobStatus('Could not load more entry outcomes.'));}}>Load more entry outcomes</button>}</details>}</div></div>
+      <div className="viewer">{refreshError&&<p role="alert">{refreshError}</p>}<ImageWorkspace onPrevious={collection.previous} onNext={collection.next} api={api} session={session} selected={selected} purpose={purpose} report={report} onRefresh={() => { refresh(); }} /></div>
     </div>
   </div>;
 }
