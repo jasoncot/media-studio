@@ -23,9 +23,14 @@ export function useCollection(
   const [error, setError] = useState('');
   const [revision, reload] = useState(0);
   const request = useRef<AbortController>();
+  const background = useRef<AbortController>();
+  const pages = useRef(1);
+  const currentSelection = useRef(selected);
+  currentSelection.current = selected;
   const index = items.findIndex((item) => item.entryId === selected?.entryId);
 
   async function load(after: number, advance = false) {
+    background.current?.abort();
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -35,10 +40,11 @@ export function useCollection(
       const page = await api.entries({ ...filter, purpose }, controller.signal, after);
       if (controller.signal.aborted) return;
       const incoming = page.items.filter((item): item is EntryListItem => item.status === 'available');
+      pages.current = after ? pages.current + 1 : 1;
       setItems((previous) => (after ? [...previous, ...incoming] : incoming));
       setCursor(page.nextAfter);
       setProgress(page.progress);
-      if (advance && incoming.length) select(incoming[0]);
+      if (advance && incoming.length && currentSelection.current === selected) select(incoming[0]);
     } catch {
       if (!controller.signal.aborted) setError('Could not load this collection. Check the filters and try again.');
     } finally {
@@ -55,6 +61,7 @@ export function useCollection(
     const timer = window.setTimeout(() => void load(0), filter.search ? 250 : 0);
     return () => {
       window.clearTimeout(timer);
+      background.current?.abort();
       request.current?.abort();
     };
   }, [filter, purpose, api, revision, session.credential]);
@@ -75,40 +82,49 @@ export function useCollection(
         ? () => void load(cursor, true)
         : undefined;
   function saved(advance: boolean, reviewed: boolean) {
-    if (!selected) return;
+    if (!selected || currentSelection.current !== selected) return;
+    background.current?.abort();
     if (advance) next?.();
-    if (!reviewed) return;
+    const remove = (filter.queue === 'ready' && reviewed) || (filter.queue === 'reviewed' && !reviewed);
     setItems((rows) =>
-      filter.queue === 'ready'
+      remove
         ? rows.filter((row) => row.entryId !== selected.entryId)
-        : rows.map((row) => (row.entryId === selected.entryId ? { ...row, reviewState: 'reviewed' } : row))
+        : rows.map((row) =>
+            row.entryId === selected.entryId ? { ...row, reviewState: reviewed ? 'reviewed' : 'pending' } : row
+          )
     );
   }
   const invalidate = useCallback(() => reload((value) => value + 1), []);
-  // Reconcile the first page without resetting scroll, later pages or a draft.
-  const sync = useCallback(() => {
-    if (busy) return;
-    request.current?.abort();
+  // Rebuild the loaded window using fresh cursors. Inserting a newly prepared
+  // row can shift every page, so an old tail cannot be spliced onto a new head.
+  const sync = useCallback(async () => {
+    if (busy || (background.current && !background.current.signal.aborted)) return;
     const controller = new AbortController();
-    request.current = controller;
-    void api
-      .entries({ ...filter, purpose }, controller.signal)
-      .then((page) => {
+    background.current = controller;
+    try {
+      const incoming: EntryListItem[] = [];
+      let after: number | null = 0;
+      let count = 0;
+      let latest: EntryPage['progress'];
+      do {
+        const page: EntryPage = await api.entries({ ...filter, purpose }, controller.signal, after);
         if (controller.signal.aborted) return;
-        const incoming = page.items.filter((item): item is EntryListItem => item.status === 'available');
-        const boundary = page.nextAfter;
-        if (boundary !== null && items.length > 100) {
-          setItems([...incoming, ...items.filter((item) => item.seq > boundary)]);
-        } else {
-          setItems(incoming);
-          setCursor(boundary);
-        }
-        setProgress(page.progress);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError('Progress could not refresh. Try refreshing the collection.');
-      });
-  }, [api, filter, purpose, busy, items]);
+        incoming.push(...page.items.filter((item): item is EntryListItem => item.status === 'available'));
+        latest = page.progress;
+        after = page.nextAfter;
+        count++;
+      } while (after !== null && count < pages.current);
+      pages.current = count;
+      setItems(incoming);
+      setCursor(after);
+      setProgress(latest);
+      setError('');
+    } catch {
+      if (!controller.signal.aborted) setError('Progress could not refresh. Try refreshing the collection.');
+    } finally {
+      if (background.current === controller) background.current = undefined;
+    }
+  }, [api, filter, purpose, busy]);
   return {
     invalidate,
     sync,
@@ -154,7 +170,14 @@ function ImageRow({ item, active, select }: { item: EntryListItem; active: boole
         aria-current={active}
         onClick={select}
         title={item.displayName}
-        aria-label={[item.displayName, status, item.attention && 'Needs attention', item.hasNewProposals && 'New proposals available'].filter(Boolean).join(' · ')}
+        aria-label={[
+          item.displayName,
+          status,
+          item.attention && 'Needs attention',
+          item.hasNewProposals && 'New proposals available'
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       >
         <span className="thumb">{media.url ? <img src={media.url} alt="" /> : null}</span>
         <span className="row-copy">

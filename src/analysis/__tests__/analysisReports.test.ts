@@ -89,3 +89,11 @@ describe('purpose-filtered analysis projections', () => {
     expect(f.reports.entries({ profileRef: 'model-a' }, 0, 10).items).toEqual([]);
   });
 });
+
+it('finds a newer incomplete checkpoint independently of the saved crop basis',async()=>{
+  const f=await reviewFixture();
+  f.reviews.saveCrops(f.entryId,{expectedRevision:0,preparedId:f.preparedId,basisRunId:f.basisRunId,changes:[{regionId:null,proposalId:f.proposals[0].id,box:f.proposals[0].box,disposition:'accepted',profileRef:null}]},randomUUID());
+  f.db.connection.prepare("UPDATE analysis_work_items SET checkpoint_json=? WHERE entry_id=?").run(JSON.stringify({preparedId:randomUUID(),completeness:'incomplete'}),f.entryId);
+  expect(f.reports.entries({queue:'attention'},0,10).items).toHaveLength(1);
+  expect(f.report().prepared?.id).toBe(f.preparedId);
+});

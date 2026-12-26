@@ -72,3 +72,16 @@ it('requires full image acknowledgement before saving and advancing a reviewed m
   fireEvent.click(screen.getByLabelText(/I reviewed the full image/));
   expect(next.disabled).toBe(false);
 });
+
+it('locks mask controls while the submitted decision is being saved',async()=>{
+  const api={createDraft:()=>new Promise(()=>{})} as unknown as ReviewApi;
+  render(<ExclusionEditor api={api} entryId="entry" report={{...report(),purpose:'exclusion_review'}} onSaved={vi.fn()} onSavedNext={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText('Decision'),{target:{value:'reviewed'}});
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByText('Save and next'));
+  await screen.findByText('Saving…');
+  for(const control of [screen.getByLabelText('Decision'),screen.getByRole('checkbox'),screen.getByText('Add rectangle'),screen.getByLabelText('Tool')]){
+    expect(control.matches(':disabled')).toBe(true);
+  }
+  expect(screen.getByRole('application').getAttribute('aria-disabled')).toBe('true');
+});

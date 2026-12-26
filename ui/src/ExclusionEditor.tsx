@@ -1,3 +1,4 @@
+import { useEditorLifetime } from './useEditorLifetime';
 import { requestKey } from './requestKey';
 import { useEffect, useId, useState } from 'react';
 import type { EntryAnalysisReport, MaskOperation } from '../../shared/analysisDtos';
@@ -10,6 +11,7 @@ import { validateRect } from '../../shared/geometry';
 interface Props { api: ReviewApi; entryId: string; report: Exclude<EntryAnalysisReport, { status: 'denied' }>; expectedRevision?: number; previewUrl?: string | null; maskUrl?: string | null; onDirtyChange?: (dirty:boolean)=>void; onSavedNext?: (reviewed:boolean) => void; onSaved: (reviewed:boolean) => void }
 type Tool = 'rectangle' | 'polygon' | 'brush';
 export default function ExclusionEditor({ api, entryId, report, expectedRevision, previewUrl, maskUrl, onDirtyChange, onSavedNext, onSaved }: Props): React.JSX.Element {
+  const live = useEditorLifetime();
   const maskId=useId();
   const saved = report.review && 'operations' in report.review ? report.review : null;
   const revision = expectedRevision ?? saved?.revision ?? 0;
@@ -40,13 +42,15 @@ export default function ExclusionEditor({ api, entryId, report, expectedRevision
         catch { await api.appendDraft(draft.id, chunkIndex, chunk, key); }
       }
       await api.saveExclusions(entryId, { expectedRevision: basis.revision, preparedId: basis.preparedId, basisRunId: basis.runId, draftId: draft.id, decision, acknowledgeFullImage: ack });
+      if (!live.current) return;
       setDirty(false); setMessage('Exclusion review saved. Rendering is pending.'); if(advance && onSavedNext)onSavedNext(decision==='reviewed');else onSaved(decision==='reviewed');
     } catch (error) { setMessage(error instanceof ReviewApiError && error.status === 409 ? 'This review changed elsewhere. Refresh before saving; your local edits remain visible.' : 'Could not save exclusion review. Your local edits remain visible.'); }
     finally { setBusy(false); }
   }
   return <section className="exclusion-editor" aria-label="Person exclusion editor"><h2>Person exclusion mask</h2><p>Review face and person proposals separately. Restored regions remain editable.</p>
+    <fieldset className="mask-controls" disabled={busy}>
     <div className="mask-toolbar"><label>Tool<select value={tool} onChange={event => setTool(event.target.value as Tool)}><option value="rectangle">Rectangle</option><option value="polygon">Polygon</option><option value="brush">Round brush</option></select></label><label>Mode<select value={mode} onChange={event => setMode(event.target.value as 'exclude' | 'restore')}><option value="exclude">Exclude</option><option value="restore">Restore</option></select></label><button onClick={finishPolygon} disabled={polygon.length < 3}>Finish polygon</button><button onClick={() => { setOperations(values => values.slice(0, -1)); setDirty(true); setMessage('Last edit undone.'); }} disabled={!operations.length}>Undo last edit</button></div>
-    {prepared && <svg className="mask-drawing-surface" viewBox={`0 0 ${prepared.uprightWidth} ${prepared.uprightHeight}`} role="application" aria-label="Draw exclusion or restoration regions" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    {prepared && <svg className="mask-drawing-surface" viewBox={`0 0 ${prepared.uprightWidth} ${prepared.uprightHeight}`} role="application" aria-label="Draw exclusion or restoration regions" aria-disabled={busy} onPointerDown={busy?undefined:down} onPointerMove={busy?undefined:move} onPointerUp={busy?undefined:up} onPointerCancel={busy?undefined:up}>
       {previewUrl && <image href={previewUrl} width={prepared.uprightWidth} height={prepared.uprightHeight} />}
       <defs><mask id={maskId} className="draft-mask" maskUnits="userSpaceOnUse" x="0" y="0" width={prepared.uprightWidth} height={prepared.uprightHeight}>
         <rect width={prepared.uprightWidth} height={prepared.uprightHeight} fill="black" />
@@ -59,6 +63,7 @@ export default function ExclusionEditor({ api, entryId, report, expectedRevision
     <fieldset><legend>Numeric rectangle</legend><div className="geometry-fields">{(['x','y','width','height'] as const).map(key => <label key={key}>{key}<input type="number" value={numeric[key]} onChange={event => setNumeric(value => ({...value,[key]:Number(event.target.value)}))} /></label>)}</div><button disabled={!prepared || operations.length >= 1024} onClick={addNumeric}>Add rectangle</button></fieldset>
     <label>Decision<select value={decision} onChange={event => { setDecision(event.target.value as typeof decision); setDirty(true); }}><option value="draft">Draft</option><option value="needs_review">Needs review</option><option value="reviewed">Reviewed</option></select></label>
     {decision === 'reviewed' && <label><input type="checkbox" checked={ack} onChange={event => { setAck(event.target.checked); setDirty(true); }} />I reviewed the full image, including visible people outside detected regions.</label>}
+    </fieldset>
     <p>Edits: {operations.length} · {report.reviewedMaskReady ? 'Effective mask ready' : 'Mask not ready for use'}</p>{message && <p role="status">{message}</p>}
     <button disabled={!dirty||busy} onClick={()=>{setDirty(false);setMessage('Latest saved review loaded; local edits discarded.');}}>Discard local edits</button>
     <div className="save-actions"><button disabled={!prepared || busy || (decision === 'reviewed' && !ack)} onClick={() => void save()}>{busy ? 'Saving…' : 'Save exclusion review'}</button>

@@ -1,3 +1,4 @@
+import { useEditorLifetime } from './useEditorLifetime';
 import { requestKey } from './requestKey';
 import { useEffect, useMemo, useState } from 'react';
 import type { CropChange, CropMachineDTO, CropReviewDTO, CropReviewInput, EntryAnalysisReport } from '../../shared/analysisDtos';
@@ -20,6 +21,7 @@ function initialDrafts(report: Props['report']): DraftCrop[] {
   return [...existing, ...proposals];
 }
 export default function CropEditor({ api, entryId, report, expectedRevision, onActiveRegionChange, onDirtyChange, onSavedNext, onSaved }: Props): React.JSX.Element {
+  const live = useEditorLifetime();
   const [activeIndex,setActiveIndex] = useState(0);
   const [pendingSave,setPendingSave] = useState<PendingSave|null>(null);
   const revision = expectedRevision ?? reviewData(report)?.revision ?? 0;
@@ -45,6 +47,7 @@ export default function CropEditor({ api, entryId, report, expectedRevision, onA
         plan.revision = receipt.revision; plan.next++; plan.request = null;
       }
       setPendingSave(null);
+      if (!live.current) return;
       setDirty(false); setMessage('Crop review saved. Rendering is pending.'); if(advance && onSavedNext)onSavedNext();else onSaved();
     } catch (error) { setMessage(error instanceof ReviewApiError && error.status === 409 ? 'This review changed elsewhere. Your unsaved edits are preserved; refresh before saving.' : 'Could not save crop review. Unsaved edits are preserved.'); }
     finally { setSaving(false); }

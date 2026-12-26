@@ -4,7 +4,12 @@
 
 - Chromium with synthetic API responses passed the long filename, independent scrolling, selected row visibility, zoomed drawing, cancelled navigation and 390-pixel width checks.
 - The native worker browser fixture failed during import with HTTP 503 worker_isolation_unavailable. The host lacks bubblewrap and the local analysis runtime.
-- Docker browser suite pending.
+- The disposable Docker browser suite passed all six scenarios with isolated workers. These exercise review and render persistence after restart, partial revocation, withdrawal, batch upload and review, interrupted upload recovery and the synthetic layout.
+- An additional temporary SQLite fixture with 15,369 authorized rows and just one prepared match at the end returned that match on the first Ready page.
+
+## Visual inspection
+
+Viewed a 1280 × 760 Chromium screenshot with the repository astronaut fixture and synthetic metadata. The image, crop overlay, tools and scrollable thumbnails fit side by side. Shared folder prefixes made truncated rows difficult to distinguish, so the list now displays the basename with the full path in its tooltip and accessible name. A UI test verifies that behavior.
 
 ## Manual checks pending
 

@@ -36,15 +36,18 @@ export default function ReviewProgress({ collection }: { collection: ReturnType<
   }, [api, id, revision]);
 
   useEffect(() => {
-    if (stage !== 'analysing') return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        reload((value) => value + 1);
-        collection.sync();
-      }
-    }, 6000);
+    const active = stage === 'analysing';
+    const timer = window.setInterval(
+      () => {
+        if (document.visibilityState === 'visible') {
+          if (id) reload((value) => value + 1);
+          void collection.sync();
+        }
+      },
+      active ? 6000 : 30000
+    );
     return () => window.clearInterval(timer);
-  }, [stage, collection.sync]);
+  }, [id, stage, collection.sync]);
 
   async function resume() {
     if (!job || stage !== 'continue' || busy) return;

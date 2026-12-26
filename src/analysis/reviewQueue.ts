@@ -52,14 +52,14 @@ export function reviewQueue(
       FROM derived_refs r JOIN derived_artifacts a ON a.id=r.artifact_id
       WHERE a.kind IN ('preview','thumbnail') AND a.state='published' AND a.committed=1 AND r.purpose=?
     ), outcomes AS (
-      SELECT w.entry_id,w.state,json_extract(p.value,'$.grantId') grant_id,json_extract(p.value,'$.generation') generation,
+      SELECT w.entry_id,w.state,json_extract(w.checkpoint_json,'$.completeness') completeness,json_extract(p.value,'$.grantId') grant_id,json_extract(p.value,'$.generation') generation,
         row_number() OVER (PARTITION BY w.entry_id,json_extract(p.value,'$.grantId'),json_extract(p.value,'$.generation')
           ORDER BY j.created_at DESC,j.rowid DESC) rn
       FROM analysis_work_items w JOIN analysis_jobs j ON j.id=w.job_id JOIN json_each(w.permits_json) p
       WHERE j.kind='analysis' AND w.state IN ('failed','complete','skipped') AND json_extract(p.value,'$.purpose')=?
     )
     SELECT s.*, m.entry_id IS NOT NULL prepared,
-      (o.state IN ('failed','skipped') OR (
+      (o.state IN ('failed','skipped') OR o.completeness='incomplete' OR (
         SELECT json_extract(r.data_json,'$.completeness')='incomplete'
         FROM analysis_machine_runs r JOIN machine_run_uses u ON u.run_id=r.id
         WHERE r.entry_id=s.id AND r.prepared_id=s.basis AND u.purpose=s.purpose
