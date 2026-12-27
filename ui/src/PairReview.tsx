@@ -20,7 +20,7 @@ function FacePreview({ face, session, onReady }: { face: GroupingPairFace; sessi
   </div>;
 }
 
-export default function PairReview({ api, session, submissionId, onClose }: { api: ReviewApi; session: Session; submissionId?: string; onClose: () => void }) {
+export default function PairReview({ api, session, submissionId, onSubmissionChange = () => undefined, onClose }: { api: ReviewApi; session: Session; submissionId?: string; onSubmissionChange?: (id: string) => void; onClose: () => void }) {
   const [pair, setPair] = useState<GroupingPairCandidate | null>(null);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
@@ -33,6 +33,8 @@ export default function PairReview({ api, session, submissionId, onClose }: { ap
   const [granting, setGranting] = useState(false);
   const [grantKey, setGrantKey] = useState<string | null>(null);
   const [grantMessage, setGrantMessage] = useState('');
+  const [submissions, setSubmissions] = useState<Array<{id:string;label:string}>>([]);
+  useEffect(() => { const controller = new AbortController(); void api.batches(controller.signal).then(page => { if (!controller.signal.aborted) setSubmissions(page.items.map(item => ({id:item.submissionId,label:`${item.name} · ${item.project.name} · ${item.photographer.name}`}))); }).catch(() => undefined); return () => controller.abort(); }, [api]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -88,8 +90,9 @@ export default function PairReview({ api, session, submissionId, onClose }: { ap
         {pending && <button disabled={saving || !ready.every(Boolean)} onClick={() => void answer(pending.decision, pending.key, pending.pair)}>Retry answer</button>}
       </div>
     </>}
-    {submissionId && <form onSubmit={event => void grant(event)}>
-      <h2>Record grouping permission for submission {submissionId}</h2>
+    <form onSubmit={event => void grant(event)}>
+      <label>Submission<select value={submissionId ?? ''} onChange={event => onSubmissionChange(event.target.value)}><option value="">Choose submission</option>{submissions.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+      {submissionId && <><h2>Record grouping permission for selected submission</h2>
       <p>Use this only when permission covers every visible person in every image in the submission. Automatic matching remains off until the comparison results are evaluated.</p>
       <label>Grouping permission evidence
         <input maxLength={512} value={evidenceRef} onChange={event => { setEvidenceRef(event.target.value); setGrantKey(null); }}/>
@@ -97,7 +100,8 @@ export default function PairReview({ api, session, submissionId, onClose }: { ap
       <label><input type="checkbox" checked={attested} onChange={event => { setAttested(event.target.checked); setGrantKey(null); }}/> I confirm permission covers every visible person in this submission</label>
       <button disabled={!evidenceRef.trim() || !attested || granting || !!pending}>Record grouping permission</button>
       {grantMessage && <p role="status">{grantMessage}</p>}
-    </form>}
+      </>}
+    </form>
     {!submissionId && !pair && !loading && <p>Select an image or set a Submission ID in Collection, then reopen Compare faces to record grouping permission.</p>}
     {error && <p role="alert">{error}</p>}
   </main>;

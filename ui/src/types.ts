@@ -3,12 +3,14 @@ import type { GrantPage, GrantReceipt, PilotGrantInput } from '../../shared/anal
 import type { RevocationInput, InvalidationReceipt } from '../../shared/analysisDtos';
 import type { Rect } from '../../shared/geometryTypes';
 import type { GroupingPairCandidate, GroupingPairDecision } from '../../shared/analysisDtos';
+import type { BatchPage } from '../../shared/batchDtos';
 
 export type CropReviewMode = 'confirm' | 'assign';
 
 export interface CropWorkspaceSelection { box: Rect; updateBox: (box: Rect) => void }
 
 export interface ReviewApi {
+  batches(signal?: AbortSignal, after?: number): Promise<BatchPage>;
   nextGroupingPair(signal?: AbortSignal): Promise<{ pair: GroupingPairCandidate | null }>;
   recordGroupingPair(first: Pick<GroupingPairCandidate['first'],'entryId'|'regionId'|'reviewId'|'cropId'|'grantId'>, second: Pick<GroupingPairCandidate['second'],'entryId'|'regionId'|'reviewId'|'cropId'|'grantId'>, decision: GroupingPairDecision, key: string): Promise<{id:string;replayed:boolean}>;
   grantGroupingSubmission(submissionId: string, evidenceRef: string, key: string): Promise<{granted:number;replayed:boolean}>;

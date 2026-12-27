@@ -29,6 +29,9 @@ export function useCollection(
   const currentSelection = useRef(selected);
   currentSelection.current = selected;
   const index = items.findIndex((item) => item.entryId === selected?.entryId);
+  const existingSubmissions = [...new Map(items.map(item => [item.submissionId, `${item.displayName} · ${item.submissionId}`])).entries()];
+  const existingProjects = [...new Set(items.map(item => item.projectId))];
+  const existingPhotographers = [...new Set(items.map(item => item.photographerId))];
 
   async function load(after: number, advance = false) {
     background.current?.abort();
@@ -157,7 +160,10 @@ export function useCollection(
     refresh: () => {
       if (select(null)) reload((value) => value + 1);
     },
-    more: cursor === null ? undefined : () => void load(cursor)
+    more: cursor === null ? undefined : () => void load(cursor),
+    existingSubmissions,
+    existingProjects,
+    existingPhotographers
   };
 }
 
@@ -282,10 +288,13 @@ export default function CollectionList({ collection: c, purpose, onPurpose, mode
           {(['submissionId', 'projectId', 'photographerId'] as const).map((key, i) => (
             <label key={key}>
               {['Submission ID', 'Project ID', 'Photographer ID'][i]}
-              <input
+              <select
                 value={filter[key] ?? ''}
                 onChange={(event) => { onScopeChange(); c.update({ [key]: event.target.value || undefined }); }}
-              />
+              >
+                <option value="">All</option>
+                {(key === 'submissionId' ? c.existingSubmissions : key === 'projectId' ? c.existingProjects.map(id => [id,id] as [string,string]) : c.existingPhotographers.map(id => [id,id] as [string,string])).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+              </select>
             </label>
           ))}
         </details>

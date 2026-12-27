@@ -1,11 +1,13 @@
 import type { AnalysisJob, AnalysisRequest, CropReviewInput, EntryAnalysisReport, EntryFilter, EntryPage, ExclusionReviewInput, GroupingPairCandidate, GroupingPairDecision, MaskDraftInput, MaskOperation, Purpose, ReviewReceipt } from '../../shared/analysisDtos';
 import type { ReviewApi } from './types';
+import type { BatchPage } from '../../shared/batchDtos';
 import { createRequest, ReviewApiError } from './request';
 
 export { ReviewApiError };
 export function createReviewApi(getCredential: () => string | null): ReviewApi {
   const request = createRequest(getCredential);
   return {
+    batches: (signal, after = 0) => request<BatchPage>(`/api/v1/batches?after=${after}&limit=50`, signal),
     nextGroupingPair: signal => request<{pair:GroupingPairCandidate|null}>('/api/v1/analysis/grouping/pairs/next', signal),
     recordGroupingPair: (first,second,decision:GroupingPairDecision,key) => request<{id:string;replayed:boolean}>('/api/v1/analysis/grouping/pairs', undefined, 'POST', {first,second,decision},key),
     grantGroupingSubmission: (submissionId,evidenceRef,key) => request<{granted:number;replayed:boolean}>('/api/v1/analysis/grouping/submission-grants', undefined, 'POST', {submissionId,evidenceRef,scope:'all_visible_faces'},key),

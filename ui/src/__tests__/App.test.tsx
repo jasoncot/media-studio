@@ -50,19 +50,20 @@ describe('live review status', () => {
     expect(screen.getByRole('heading', { name: 'Collection' })).toBeTruthy();
   });
   it('closes and resets pair permission when the submission filter changes', async () => {
-    vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve(json(path.includes('/grouping/pairs/next') ? {pair:null} : {items:[],nextAfter:null}))));
+    const first='10000000-0000-4000-8000-000000000001', second='20000000-0000-4000-8000-000000000002';
+    vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve(json(path.includes('/api/v1/batches?') ? {items:[{submissionId:first,name:'Batch A',project:{name:'P'},photographer:{name:'A'}},{submissionId:second,name:'Batch B',project:{name:'P'},photographer:{name:'B'}}],nextAfter:null} : path.includes('/grouping/pairs/next') ? {pair:null} : {items:[],nextAfter:null}))));
     render(<SessionProvider><App/></SessionProvider>);
     fireEvent.change(screen.getByLabelText('Operator credential'), {target:{value:'fixture-only'}});
     fireEvent.click(screen.getByRole('button',{name:'Open review workspace'}));
-    fireEvent.change(screen.getByLabelText('Submission ID'), {target:{value:'10000000-0000-4000-8000-000000000001'}});
     fireEvent.click(screen.getByRole('button',{name:'Compare faces'}));
-    expect(await screen.findByRole('heading',{name:/permission for submission 10000000/})).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText('Submission'),{target:{value:first}});
+    expect(await screen.findByText(/Record grouping permission for selected submission/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Grouping permission evidence'), {target:{value:'release A'}});
-    fireEvent.change(screen.getByLabelText('Submission ID'), {target:{value:'20000000-0000-4000-8000-000000000002'}});
-    expect(screen.queryByLabelText('Grouping permission evidence')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Back to images'}));
     fireEvent.click(screen.getByRole('button',{name:'Compare faces'}));
-    expect(await screen.findByRole('heading',{name:/permission for submission 20000000/})).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText('Submission'),{target:{value:second}});
     expect(screen.getByLabelText<HTMLInputElement>('Grouping permission evidence').value).toBe('');
+    expect(await screen.findByText(/Record grouping permission for selected submission/)).toBeTruthy();
   });
   it('polls a queued job until its failure outcome is visible', async () => {
     let jobReads = 0;

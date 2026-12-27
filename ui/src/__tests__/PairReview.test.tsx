@@ -12,7 +12,7 @@ it('records a same-person answer without asking for model names', async () => {
   const candidate: GroupingPairCandidate = { first:face, second:{...face,regionId:'face-b',cropId:'crop-b'} };
   const nextGroupingPair = vi.fn().mockResolvedValueOnce({pair:candidate}).mockResolvedValueOnce({pair:null});
   const recordGroupingPair = vi.fn().mockResolvedValue({id:'answer'});
-  render(<PairReview api={{nextGroupingPair,recordGroupingPair} as unknown as ReviewApi}
+  render(<PairReview api={{batches:vi.fn().mockResolvedValue({items:[],nextAfter:null}),nextGroupingPair,recordGroupingPair} as unknown as ReviewApi}
     session={{credential:null,refused:false,login(){},logout(){},refuse(){}} as Session} onClose={vi.fn()}/>);
   const images = await screen.findAllByRole('img',{name:'Face to compare'});
   expect(screen.getByRole<HTMLButtonElement>('button',{name:'Same person'}).disabled).toBe(true);
@@ -29,7 +29,7 @@ it('records a same-person answer without asking for model names', async () => {
 
 it('requires an all-visible permission attestation before granting a submission', async () => {
   const grantGroupingSubmission = vi.fn().mockResolvedValue({granted:2});
-  render(<PairReview api={{nextGroupingPair:vi.fn().mockResolvedValue({pair:null}),grantGroupingSubmission} as unknown as ReviewApi}
+  render(<PairReview api={{batches:vi.fn().mockResolvedValue({items:[],nextAfter:null}),nextGroupingPair:vi.fn().mockResolvedValue({pair:null}),grantGroupingSubmission} as unknown as ReviewApi}
     session={{credential:null,refused:false,login(){},logout(){},refuse(){}} as Session} submissionId="submission" onClose={vi.fn()}/>);
   await screen.findByText(/No eligible confirmed face pairs/);
   fireEvent.change(screen.getByLabelText('Grouping permission evidence'),{target:{value:'participant releases'}});
@@ -42,7 +42,7 @@ it('requires an all-visible permission attestation before granting a submission'
 it('keeps permission recording available while face pairs are being reviewed', async () => {
   const ref = { id:'media', entryId:'entry', purpose:'crop_review' as const, generation:1, kind:'preview' as const, bytes:100, mime:'image/webp' as const, width:100, height:100, reviewRevision:null };
   const face = { entryId:'entry', regionId:'face-a', reviewId:'review', cropId:'crop-a', grantId:'grant', preview:ref };
-  render(<PairReview api={{nextGroupingPair:vi.fn().mockResolvedValue({pair:{first:face,second:{...face,regionId:'face-b',cropId:'crop-b'}}})} as unknown as ReviewApi}
+  render(<PairReview api={{batches:vi.fn().mockResolvedValue({items:[],nextAfter:null}),nextGroupingPair:vi.fn().mockResolvedValue({pair:{first:face,second:{...face,regionId:'face-b',cropId:'crop-b'}}})} as unknown as ReviewApi}
     session={{credential:null,refused:false,login(){},logout(){},refuse(){}} as Session} submissionId="submission" onClose={vi.fn()}/>);
   await screen.findByRole('button',{name:'Same person'});
   expect(screen.getByLabelText('Grouping permission evidence')).toBeTruthy();
@@ -52,7 +52,7 @@ it('can search again after a sample has no available pair', async () => {
   const ref = { id:'media', entryId:'entry', purpose:'crop_review' as const, generation:1, kind:'preview' as const, bytes:100, mime:'image/webp' as const, width:100, height:100, reviewRevision:null };
   const face = { entryId:'entry', regionId:'face-a', reviewId:'review', cropId:'crop-a', grantId:'grant', preview:ref };
   const nextGroupingPair = vi.fn().mockResolvedValueOnce({pair:null}).mockResolvedValueOnce({pair:{first:face,second:{...face,regionId:'face-b',cropId:'crop-b'}}});
-  render(<PairReview api={{nextGroupingPair} as unknown as ReviewApi}
+  render(<PairReview api={{batches:vi.fn().mockResolvedValue({items:[],nextAfter:null}),nextGroupingPair} as unknown as ReviewApi}
     session={{credential:null,refused:false,login(){},logout(){},refuse(){}} as Session} onClose={vi.fn()}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Find another pair'}));
   await screen.findByRole('button',{name:'Same person'});
@@ -65,7 +65,7 @@ it('holds pair answers while a submission permission request is in flight', asyn
   let finish!: (value:{granted:number}) => void;
   const grantGroupingSubmission = vi.fn().mockReturnValue(new Promise<{granted:number}>(resolve => { finish = resolve; }));
   const recordGroupingPair = vi.fn();
-  render(<PairReview api={{nextGroupingPair:vi.fn().mockResolvedValue({pair:{first:face,second:{...face,regionId:'face-b',cropId:'crop-b'}}}),grantGroupingSubmission,recordGroupingPair} as unknown as ReviewApi}
+  render(<PairReview api={{batches:vi.fn().mockResolvedValue({items:[],nextAfter:null}),nextGroupingPair:vi.fn().mockResolvedValue({pair:{first:face,second:{...face,regionId:'face-b',cropId:'crop-b'}}}),grantGroupingSubmission,recordGroupingPair} as unknown as ReviewApi}
     session={{credential:null,refused:false,login(){},logout(){},refuse(){}} as Session} submissionId="submission" onClose={vi.fn()}/>);
   for (const image of await screen.findAllByRole('img',{name:'Face to compare'})) fireEvent.load(image);
   fireEvent.change(screen.getByLabelText('Grouping permission evidence'),{target:{value:'release'}});

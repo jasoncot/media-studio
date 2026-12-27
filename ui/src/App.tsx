@@ -154,7 +154,7 @@ export default function App({
         </div>
         <div className="viewer">
           {refreshError && <p role="alert">{refreshError}</p>}
-          {comparing ? <PairReview key={comparisonSubmissionId} api={api} session={session} submissionId={comparisonSubmissionId} onClose={() => setComparing(false)}/> :
+          {comparing ? <PairReview key={comparisonSubmissionId} api={api} session={session} submissionId={comparisonSubmissionId} onSubmissionChange={setComparisonSubmissionId} onClose={() => setComparing(false)}/> :
           <ImageWorkspace
             key={selected?.entryId}
             onDraft={onDraft}
