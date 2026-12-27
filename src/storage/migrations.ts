@@ -223,6 +223,22 @@ ALTER TABLE import_entries ADD COLUMN progress_outcome TEXT GENERATED ALWAYS AS 
   END
 ) VIRTUAL;
 CREATE INDEX import_progress ON import_entries(job_id,progress_outcome);
+` }, { version: 14, sql: `
+CREATE TABLE grouping_grants(
+ id TEXT PRIMARY KEY, entry_id TEXT NOT NULL REFERENCES import_entries(id),
+ generation INTEGER NOT NULL CHECK(generation>=1), evidence_ref TEXT NOT NULL,
+ scope TEXT NOT NULL CHECK(scope IN ('selected_faces','all_visible_faces')),
+ state TEXT NOT NULL CHECK(state IN ('active','ended')), created_at INTEGER NOT NULL,
+ UNIQUE(entry_id,generation)
+);
+CREATE UNIQUE INDEX grouping_active_grant ON grouping_grants(entry_id) WHERE state='active';
+CREATE TABLE grouping_face_decisions(
+ id TEXT PRIMARY KEY,
+ grant_id TEXT NOT NULL REFERENCES grouping_grants(id), run_id TEXT NOT NULL REFERENCES analysis_machine_runs(id),
+ region_id TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('eligible','ineligible')),
+ evidence_ref TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE INDEX grouping_face_decision_lookup ON grouping_face_decisions(grant_id,run_id,region_id,created_at);
 ` }];
 
 export function applyStudioMigrations(
