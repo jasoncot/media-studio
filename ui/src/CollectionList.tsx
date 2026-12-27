@@ -1,3 +1,4 @@
+import RecordSelect from './RecordSelect';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EntryFilter, EntryListItem, EntryPage, Purpose } from '../../shared/analysisDtos';
 import type { CropReviewMode, ReviewApi } from './types';
@@ -17,8 +18,6 @@ export function useCollection(
     ...(initialSubmissionId ? { submissionId: initialSubmissionId } : {})
   });
   const [items, setItems] = useState<EntryListItem[]>([]);
-  const [projects, setProjects] = useState<Array<{id:string;name:string}>>([]);
-  const [photographers, setPhotographers] = useState<Array<{id:string;name:string}>>([]);
   const [progress, setProgress] = useState<EntryPage['progress']>();
   const [matching, setMatching] = useState<number>();
   const [cursor, setCursor] = useState<number | null>(null);
@@ -31,21 +30,6 @@ export function useCollection(
   const currentSelection = useRef(selected);
   currentSelection.current = selected;
   const index = items.findIndex((item) => item.entryId === selected?.entryId);
-  const existingSubmissions = [...new Map(items.map(item => [item.submissionId, `${item.displayName} · ${item.submissionId}`])).entries()];
-  useEffect(() => {
-    if (!session.credential || !api.projects || !api.photographers) return;
-    const controller = new AbortController();
-    async function allRecords(load: (signal: AbortSignal, after?: number) => Promise<{items:Array<{id:string;name:string}>;nextAfter:number|null}>) {
-      const result: Array<{id:string;name:string}> = []; let after: number | undefined;
-      do { const page = await load(controller.signal, after); result.push(...page.items); after = page.nextAfter ?? undefined; } while (after !== undefined && !controller.signal.aborted);
-      return result;
-    }
-    void Promise.all([allRecords((signal, after) => api.projects(signal, after)), allRecords((signal, after) => api.photographers(signal, after))]).then(([projectItems, photographerItems]) => {
-      if (!controller.signal.aborted) { setProjects(projectItems); setPhotographers(photographerItems); }
-    }).catch(() => undefined);
-    return () => controller.abort();
-  }, [api, session.credential]);
-
   async function load(after: number, advance = false) {
     background.current?.abort();
     request.current?.abort();
@@ -174,9 +158,7 @@ export function useCollection(
       if (select(null)) reload((value) => value + 1);
     },
     more: cursor === null ? undefined : () => void load(cursor),
-    existingSubmissions,
-    projects,
-    photographers
+    api
   };
 }
 
@@ -299,16 +281,9 @@ export default function CollectionList({ collection: c, purpose, onPurpose, mode
         <details>
           <summary>Collection filters</summary>
           {(['submissionId', 'projectId', 'photographerId'] as const).map((key, i) => (
-            <label key={key}>
-              {['Submission ID', 'Project ID', 'Photographer ID'][i]}
-              <select
-                value={filter[key] ?? ''}
-                onChange={(event) => { onScopeChange(); c.update({ [key]: event.target.value || undefined }); }}
-              >
-                <option value="">All</option>
-                {(key === 'submissionId' ? c.existingSubmissions ?? [] : (key === 'projectId' ? c.projects ?? [] : c.photographers ?? []).map(item => [item.id,item.name] as [string,string])).map(([id,label])=><option key={id} value={id}>{label}</option>)}
-              </select>
-            </label>
+            <RecordSelect key={key} api={c.api} kind={(['batches','projects','photographers'] as const)[i]}
+              label={['Submission ID','Project ID','Photographer ID'][i]} value={filter[key] ?? ''} empty="All"
+              onChange={value => { onScopeChange(); c.update({[key]:value || undefined}); }}/>
           ))}
         </details>
       </div>

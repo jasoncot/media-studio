@@ -1,3 +1,4 @@
+import RecordSelect from './RecordSelect';
 import { useEffect, useState } from 'react';
 import type { EntryListItem, GrantPage, GrantSummary, Purpose } from '../../shared/analysisDtos';
 import type { ReviewApi } from './types';
@@ -8,18 +9,11 @@ export default function RunPanel({ fixedSubmission, api, selected, purposes, onS
   const [materialKind, setMaterialKind] = useState<'synthetic' | 'authorized_pilot'>('authorized_pilot');
   const [mode, setMode] = useState<'automatic' | 'manual'>('automatic'), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [reload,setReload]=useState(0),[grantPage,setGrantPage]=useState<{submissionId:string;page:GrantPage}|null>(null);
-  const [submissions,setSubmissions]=useState<Array<{id:string;label:string}>>([]);
   const [selection,setSelection]=useState<{submissionId:string;grantId:string}|null>(null),[revokePurposes,setRevokePurposes]=useState<Purpose[]>([]);
   const scopeSubmission=fixedSubmission||submissionId||selected?.submissionId||'';
   const page=grantPage?.submissionId===scopeSubmission?grantPage.page:null;
   const chosen=selection?.submissionId===scopeSubmission?page?.items.find(item=>item.grantId===selection.grantId):undefined;
   const effectiveRevokePurposes=revokePurposes.filter(purpose=>chosen?.scope.some(item=>item.purpose===purpose));
-  useEffect(()=>{
-    if(fixedSubmission)return;
-    const controller=new AbortController();
-    void (async()=>{const values:Array<{id:string;label:string}>=[];let after:number|undefined;do{const page=await api.batches(controller.signal,after);values.push(...page.items.map(item=>({id:item.submissionId,label:`${item.name} · ${item.project.name} · ${item.photographer.name}`})));after=page.nextAfter??undefined;}while(after!==undefined&&!controller.signal.aborted);if(!controller.signal.aborted)setSubmissions(values);})().catch(()=>undefined);
-    return ()=>controller.abort();
-  },[api,fixedSubmission]);
   useEffect(()=>{
     if(!scopeSubmission){setGrantPage(null);return;}
     const controller=new AbortController();
@@ -44,7 +38,8 @@ export default function RunPanel({ fixedSubmission, api, selected, purposes, onS
   }
   return <section className="run-panel" aria-label="Analysis controls">
     <h2>Purpose authorization</h2><p>Authorize the selected purpose for a contributed submission.</p>
-    {!fixedSubmission && <label>Submission to authorize<select value={submissionId || selected?.submissionId || ''} onChange={event=>setSubmissionId(event.target.value)}><option value="">Choose an existing submission</option>{submissions.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}
+    {!fixedSubmission && <RecordSelect api={api} kind="batches" label="Submission to authorize" value={scopeSubmission} disabled={busy}
+      onChange={value => { setSubmissionId(value); setEvidenceRef(''); }} empty="Choose an existing submission"/>}
     <label>Evidence reference<input value={evidenceRef} onChange={event=>setEvidenceRef(event.target.value)}/></label>
     <label>Material<select value={materialKind} onChange={event=>setMaterialKind(event.target.value as typeof materialKind)}><option value="authorized_pilot">Authorized pilot</option><option value="synthetic">Synthetic</option></select></label>
     <button disabled={busy||!evidenceRef.trim()||!scopeSubmission} onClick={()=>void grant()}>Authorize {purposes.join(', ')}</button>

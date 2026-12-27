@@ -73,7 +73,7 @@ describe('crop review corrections', () => {
     render(<ImageWorkspace api={api} session={{credential:null,login() {},logout() {}, refused: false, refuse() {}}} selected={selected} purpose="crop_review" report={value} onRefresh={() => {}} />);
     expect(screen.getByLabelText<HTMLInputElement>('x for crop 1').value).toBe('10');
     fireEvent.click(screen.getByRole('button',{name:'Review newer proposals'}));
-    expect(screen.getByLabelText<HTMLInputElement>('Profile reference (assign explicitly)').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Model for crop 1').value).toBe('');
     fireEvent.change(screen.getByLabelText('Disposition'),{target:{value:'accepted'}});
     fireEvent.click(screen.getByRole('button',{name:'Save crop review'}));
     await waitFor(() => expect(saveCrops).toHaveBeenCalled());

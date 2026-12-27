@@ -1,3 +1,4 @@
+import { RecordChoice } from '../RecordSelect';
 import { useEffect, useState } from 'react';
 import Problem from '../Problem';
 import type { NamedRecord, NamedRecordPage } from '../../../shared/batchDtos';
@@ -7,13 +8,13 @@ import type { StudioApi } from '../studioApi';
 import { useStepKey } from './stepKeys';
 
 export const MAX_ZIP_BYTES = 1_000_000_000;
-const MAX_LIST_PAGES = 20;
 export interface BatchPick { photographerId: string; projectId: string; name: string; file: File }
 export const limitSentence = (bytes: number): string => `This ZIP is ${bytes.toLocaleString('en-US')} bytes; the limit is 1,000,000,000 bytes (1 GB).`;
 
 async function loadAll(load: (after: number) => Promise<NamedRecordPage>): Promise<NamedRecord[]> {
   const items: NamedRecord[] = []; let after: number | null = 0;
-  for (let page = 0; after !== null && page < MAX_LIST_PAGES; page++) { const result = await load(after); items.push(...result.items); after = result.nextAfter; }
+  const seen = new Set<number>();
+  while (after !== null) { if (seen.has(after)) throw new Error('Repeated record page'); seen.add(after); const result = await load(after); items.push(...result.items); after = result.nextAfter; }
   return items;
 }
 
@@ -22,7 +23,7 @@ function RecordPicker({ label, items, value, onChange, onCreate }: { label: stri
   const [adding, setAdding] = useState(false); const [name, setName] = useState(''); const [busy, setBusy] = useState(false);
   async function create(): Promise<void> { setBusy(true); try { await onCreate(name.trim()); setAdding(false); setName(''); } finally { setBusy(false); } }
   return <div className="record-picker">
-    <label>{label}<select value={value} onChange={event => onChange(event.target.value)}><option value="">Choose…</option>{items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    <RecordChoice label={label} value={value} options={items.map(item => ({id:item.id,label:item.name}))} onChange={onChange}/>
     {adding
       ? <span className="inline-new"><label>New {label.toLowerCase()} name<input value={name} maxLength={128} onChange={event => setName(event.target.value)} /></label><button disabled={!name.trim() || busy} onClick={() => void create()}>Add</button><button onClick={() => setAdding(false)}>Cancel</button></span>
       : <button onClick={() => setAdding(true)}>+ New {label.toLowerCase()}</button>}

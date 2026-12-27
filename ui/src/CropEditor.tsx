@@ -1,3 +1,4 @@
+import { RecordChoice } from './RecordSelect';
 import { useEditorLifetime } from './useEditorLifetime';
 import { requestKey } from './requestKey';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -103,7 +104,7 @@ export default function CropEditor({
   const [newModel, setNewModel] = useState('');
   const [modelError, setModelError] = useState('');
   const [creatingModel, setCreatingModel] = useState(false);
-  const models = useModelProfiles(api, assigning);
+  const models = useModelProfiles(api, true);
   const modelQuery = modelSearch.trim().toLowerCase();
   const dismissedDrafts = useRef(new Map<number, DraftCrop>());
   const rowRefs = useRef(new Map<string, HTMLFieldSetElement>());
@@ -457,15 +458,12 @@ export default function CropEditor({
                       <option value="excluded">Exclude crop</option>
                     </select>
                   </label>
-                  <label>
-                    Profile reference (assign explicitly)
-                    <input
-                      value={crop.profileRef}
-                      disabled={crop.disposition === 'excluded'}
-                      onChange={(event) => update(index, { profileRef: event.target.value })}
-                      placeholder="Leave blank for unassigned"
-                    />
-                  </label>
+                  <RecordChoice label={`Model for crop ${number}`} value={crop.profileRef} empty="Unassigned"
+                    options={models.models.map(model => ({id:model.ref,label:model.name || model.ref}))}
+                    disabled={crop.disposition === 'excluded' || models.status !== 'ready'}
+                    onChange={value => update(index, {profileRef:value})}/>
+                  {models.status === 'loading' && <p role="status">Loading models…</p>}
+                  {models.status === 'error' && <p role="alert">Could not load models. <button type="button" onClick={models.reload}>Retry models</button></p>}
                 </details>
               </>
             )}
