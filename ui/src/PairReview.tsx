@@ -34,7 +34,15 @@ export default function PairReview({ api, session, submissionId, onSubmissionCha
   const [grantKey, setGrantKey] = useState<string | null>(null);
   const [grantMessage, setGrantMessage] = useState('');
   const [submissions, setSubmissions] = useState<Array<{id:string;label:string}>>([]);
-  useEffect(() => { const controller = new AbortController(); void api.batches(controller.signal).then(page => { if (!controller.signal.aborted) setSubmissions(page.items.map(item => ({id:item.submissionId,label:`${item.name} · ${item.project.name} · ${item.photographer.name}`}))); }).catch(() => undefined); return () => controller.abort(); }, [api]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      const values: Array<{id:string;label:string}> = []; let after: number | undefined;
+      do { const page = await api.batches(controller.signal, after); values.push(...page.items.map(item => ({id:item.submissionId,label:`${item.name} · ${item.project.name} · ${item.photographer.name}`}))); after = page.nextAfter ?? undefined; } while (after !== undefined && !controller.signal.aborted);
+      if (!controller.signal.aborted) setSubmissions(values);
+    })().catch(() => undefined);
+    return () => controller.abort();
+  }, [api]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);

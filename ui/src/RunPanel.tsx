@@ -17,7 +17,7 @@ export default function RunPanel({ fixedSubmission, api, selected, purposes, onS
   useEffect(()=>{
     if(fixedSubmission)return;
     const controller=new AbortController();
-    void api.batches(controller.signal).then(page=>{if(!controller.signal.aborted)setSubmissions(page.items.map(item=>({id:item.submissionId,label:`${item.name} · ${item.project.name} · ${item.photographer.name}`})));}).catch(()=>undefined);
+    void (async()=>{const values:Array<{id:string;label:string}>=[];let after:number|undefined;do{const page=await api.batches(controller.signal,after);values.push(...page.items.map(item=>({id:item.submissionId,label:`${item.name} · ${item.project.name} · ${item.photographer.name}`})));after=page.nextAfter??undefined;}while(after!==undefined&&!controller.signal.aborted);if(!controller.signal.aborted)setSubmissions(values);})().catch(()=>undefined);
     return ()=>controller.abort();
   },[api,fixedSubmission]);
   useEffect(()=>{

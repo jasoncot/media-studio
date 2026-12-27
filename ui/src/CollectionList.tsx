@@ -35,8 +35,13 @@ export function useCollection(
   useEffect(() => {
     if (!session.credential || !api.projects || !api.photographers) return;
     const controller = new AbortController();
-    void Promise.all([api.projects(controller.signal), api.photographers(controller.signal)]).then(([projectPage, photographerPage]) => {
-      if (!controller.signal.aborted) { setProjects(projectPage.items); setPhotographers(photographerPage.items); }
+    async function allRecords(load: (signal: AbortSignal, after?: number) => Promise<{items:Array<{id:string;name:string}>;nextAfter:number|null}>) {
+      const result: Array<{id:string;name:string}> = []; let after: number | undefined;
+      do { const page = await load(controller.signal, after); result.push(...page.items); after = page.nextAfter ?? undefined; } while (after !== undefined && !controller.signal.aborted);
+      return result;
+    }
+    void Promise.all([allRecords((signal, after) => api.projects(signal, after)), allRecords((signal, after) => api.photographers(signal, after))]).then(([projectItems, photographerItems]) => {
+      if (!controller.signal.aborted) { setProjects(projectItems); setPhotographers(photographerItems); }
     }).catch(() => undefined);
     return () => controller.abort();
   }, [api, session.credential]);
