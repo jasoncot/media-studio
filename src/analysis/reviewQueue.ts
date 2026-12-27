@@ -18,7 +18,8 @@ export function reviewQueue(
   const queue = filter.queue ?? 'all',
     search = filter.search ?? '';
   if (
-    !['ready', 'all', 'awaiting', 'reviewed', 'attention'].includes(queue) ||
+    !['ready', 'all', 'awaiting', 'reviewed', 'attention', 'confirmed', 'unassigned'].includes(queue) ||
+    ((queue === 'confirmed' || queue === 'unassigned') && purpose !== 'crop_review') ||
     typeof search !== 'string' ||
     search.length > 1024
   )
@@ -37,7 +38,12 @@ export function reviewQueue(
           WHERE p.entry_id=e.id AND u.purpose=pp.purpose AND u.generation=pp.generation AND u.grant_id=pp.grant_id
           ORDER BY p.created_at DESC,p.rowid DESC LIMIT 1
         )) basis,
-        (v.id IS NOT NULL AND ${purpose === 'crop_review' ? '1' : "json_extract(v.data_json,'$.decision')='reviewed'"}) reviewed
+        (v.id IS NOT NULL AND ${purpose === 'crop_review' ? '1' : "json_extract(v.data_json,'$.decision')='reviewed'"}) reviewed,
+        ${queue === 'confirmed' || queue === 'unassigned' ? `EXISTS (
+          SELECT 1 FROM json_each(v.data_json,'$.crops') crop
+          WHERE json_extract(crop.value,'$.disposition')='accepted'
+          ${queue === 'unassigned' ? "AND json_extract(crop.value,'$.profileRef') IS NULL" : ''}
+        )` : '0'} assignable
       FROM import_entries e JOIN media_refs m ON m.entry_id=e.id JOIN media_blobs b ON b.sha256=m.sha256
       JOIN import_jobs j ON j.id=m.job_id JOIN submissions s ON s.id=j.submission_id
       JOIN pilot_purposes pp ON pp.entry_id=e.id JOIN pilot_grants g ON g.id=pp.grant_id
@@ -59,6 +65,15 @@ export function reviewQueue(
       WHERE j.kind='analysis' AND w.state IN ('failed','complete','skipped') AND json_extract(p.value,'$.purpose')=?
     )
     SELECT s.*, m.entry_id IS NOT NULL prepared,
+      (s.purpose='crop_review' AND NOT s.reviewed AND COALESCE((
+        SELECT json_extract(r.data_json,'$.completeness')='proposed'
+          AND json_array_length(r.data_json,'$.faceRegions')=0
+          AND json_array_length(r.data_json,'$.reasonCodes')=0
+        FROM analysis_machine_runs r JOIN machine_run_uses u ON u.run_id=r.id
+        WHERE r.entry_id=s.id AND r.prepared_id=s.basis AND u.purpose=s.purpose
+          AND u.generation=s.generation AND u.grant_id=s.grant_id
+        ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1
+      ),0)) auto_confirmed,
       (o.state IN ('failed','skipped') OR o.completeness='incomplete' OR (
         SELECT json_extract(r.data_json,'$.completeness')='incomplete'
         FROM analysis_machine_runs r JOIN machine_run_uses u ON u.run_id=r.id
@@ -75,21 +90,25 @@ export function reviewQueue(
     .iterate(purpose, now, ...params, purpose, purpose);
   const progress = { total: 0, prepared: 0 };
   const matches = [];
+  let matching = 0;
   const needle = search.toLowerCase();
   for (const row of rows) {
+    const reviewed = Boolean(row.reviewed || row.auto_confirmed);
     progress.total++;
     if (row.prepared) progress.prepared++;
-    if (matches.length > limit || Number(row.seq) <= after || !String(row.name).toLowerCase().includes(needle))
+    if (!String(row.name).toLowerCase().includes(needle))
       continue;
-    if (filter.reviewState && filter.reviewState !== (row.reviewed ? 'reviewed' : 'pending')) continue;
+    if (filter.reviewState && filter.reviewState !== (reviewed ? 'reviewed' : 'pending')) continue;
     if (
-      (queue === 'ready' && (!row.prepared || row.reviewed)) ||
+      (queue === 'ready' && (!row.prepared || reviewed)) ||
       (queue === 'awaiting' && row.prepared) ||
       (queue === 'attention' && !row.attention) ||
-      (queue === 'reviewed' && !row.reviewed)
+      (queue === 'reviewed' && !reviewed) ||
+      ((queue === 'confirmed' || queue === 'unassigned') && !row.assignable)
     )
       continue;
-    matches.push(row);
+    matching++;
+    if (Number(row.seq) > after && matches.length <= limit) matches.push(row);
   }
-  return { progress, matches };
+  return { progress, matches, matching };
 }

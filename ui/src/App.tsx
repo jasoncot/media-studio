@@ -4,7 +4,9 @@ import { createReviewApi, ReviewApiError } from './api';
 import { useSession } from './useSession';
 import CollectionList, { useCollection } from './CollectionList';
 import ImageWorkspace from './ImageWorkspace';
+import PairReview from './PairReview';
 import ReviewProgress from './ReviewProgress';
+import type { CropReviewMode } from './types';
 
 // chrome=false drops the review top bar when the studio Shell (US-100) already shows one.
 export default function App({
@@ -17,6 +19,9 @@ export default function App({
   const activeRequest = useRef<AbortController | null>(null);
   const [credentialInput, setCredentialInput] = useState('');
   const [purpose, setPurpose] = useState<Purpose>('crop_review');
+  const [cropMode, setCropMode] = useState<CropReviewMode>('confirm');
+  const [comparing, setComparing] = useState(false);
+  const [comparisonSubmissionId, setComparisonSubmissionId] = useState('');
   const [selected, setSelected] = useState<EntryListItem | null>(null);
   const [report, setReport] = useState<EntryAnalysisReport | null>(null);
   const dirty = useRef(false);
@@ -31,6 +36,7 @@ export default function App({
     setReport(null);
     setRefreshError('');
     setSelected(item);
+    if (item) setComparing(false);
     return true;
   }
   const collection = useCollection(api, initialSubmissionId, purpose, selected, select);
@@ -131,20 +137,39 @@ export default function App({
           <CollectionList
             collection={collection}
             purpose={purpose}
+            mode={cropMode}
+            onScopeChange={() => setComparing(false)}
+            onCompare={() => { const submissionId = selected?.submissionId || collection.filter.submissionId || initialSubmissionId; if (select(null)) { setComparisonSubmissionId(submissionId); setComparing(true); } }}
+            onMode={(mode) => {
+              setComparing(false);
+              if (mode !== cropMode && collection.update({ queue: mode === 'assign' ? 'unassigned' : 'ready' }))
+                setCropMode(mode);
+            }}
             onPurpose={(value) => {
-              if (select(null)) setPurpose(value);
+              setComparing(false);
+              const assign = value === 'crop_review' && cropMode === 'assign';
+              if (collection.update({ queue: assign ? 'unassigned' : 'ready' })) setPurpose(value);
             }}
           />
         </div>
         <div className="viewer">
           {refreshError && <p role="alert">{refreshError}</p>}
+          {comparing ? <PairReview key={comparisonSubmissionId} api={api} session={session} submissionId={comparisonSubmissionId} onClose={() => setComparing(false)}/> :
           <ImageWorkspace
             key={selected?.entryId}
             onDraft={onDraft}
             onSaved={(advance, reviewed) => {
               collection.saved(advance, reviewed);
               if (!advance) refresh();
+              if (purpose === 'crop_review' && cropMode === 'assign') void collection.sync();
             }}
+            cropMode={purpose === 'crop_review' ? cropMode : undefined}
+            onSkip={
+              collection.next ??
+              (() => {
+                select(null);
+              })
+            }
             onPrevious={collection.previous}
             onNext={collection.next}
             api={api}
@@ -156,6 +181,7 @@ export default function App({
               refresh();
             }}
           />
+          }
         </div>
       </div>
     </div>

@@ -66,7 +66,8 @@ export function createAnalysisReports({ db, authorizations, now }: { now: () => 
     const newest = latestPrepared && (String(latestPrepared.id) !== preparedId || (latestRun ? String(latestRun.id) : null) !== runId) ? workspace(permit, String(latestPrepared.id), latestRun ? String(latestRun.id) : null) : null;
     const history = c.prepare(`SELECT id,revision,prepared_id,basis_run_id,created_at FROM ${reviewTable(purpose)} WHERE entry_id=? AND generation=? AND grant_id=? ORDER BY revision DESC LIMIT 100`).all(entryId, permit.generation, permit.grantId).map(row => ({ id: String(row.id), revision: Number(row.revision), preparedId: String(row.prepared_id), basisRunId: row.basis_run_id === null ? null : String(row.basis_run_id), createdAt: Number(row.created_at) }));
     const reviewedMaskReady = purpose === 'exclusion_review' && current !== null && 'decision' in current && current.decision === 'reviewed' && current.acknowledgeFullImage && render.state === 'ready' && render.outputs.length === 1 && render.outputs[0].media.kind === 'effective_mask';
-    return { entryId, status: 'available', purpose, ...selected, review: current, newest, render, history, reviewedMaskReady };
+    const autoConfirmed = purpose === 'crop_review' && current === null && selected.machine?.completeness === 'proposed' && selected.machine.reasonCodes.length === 0 && selected.machine.faceRegions.length === 0;
+    return { entryId, status: 'available', purpose, ...selected, review: current, newest, render, history, reviewedMaskReady, autoConfirmed };
   }
   return {
     entry,
@@ -95,7 +96,7 @@ export function createAnalysisReports({ db, authorizations, now }: { now: () => 
         clauses.push("EXISTS(SELECT 1 FROM crop_reviews cr JOIN pilot_purposes pp ON pp.entry_id=cr.entry_id AND pp.purpose='crop_review' AND pp.generation=cr.generation AND pp.grant_id=cr.grant_id, json_each(cr.data_json,'$.crops') x WHERE cr.entry_id=e.id AND pp.state='active' AND cr.revision=(SELECT MAX(v.revision) FROM crop_reviews v WHERE v.entry_id=cr.entry_id AND v.generation=cr.generation AND v.grant_id=cr.grant_id) AND json_extract(x.value,'$.profileRef')=? AND json_extract(x.value,'$.disposition')='accepted')"); params.push(ref);
       }
       if (filter.queue !== undefined || filter.search !== undefined) {
-        const { progress, matches } = reviewQueue(db,filter,purpose,now(),clauses.slice(1),params,after,limit);
+        const { progress, matches, matching } = reviewQueue(db,filter,purpose,now(),clauses.slice(1),params,after,limit);
         const items: EntryListItem[] = [];
         for (const row of matches.slice(0,limit)) {
           const report = entry(String(row.id),purpose);
@@ -103,10 +104,10 @@ export function createAnalysisReports({ db, authorizations, now }: { now: () => 
           items.push({ entryId:report.entryId,status:'available',purpose,seq:Number(row.seq),
             submissionId:String(row.submission_id),projectId:String(row.project_id),photographerId:String(row.photographer_id),
             displayName:String(row.name),thumbnail:report.media.find(ref=>ref.kind==='thumbnail') ?? null,
-            reviewState:row.reviewed?'reviewed':'pending',renderState:report.render.state,hasNewProposals:!!report.newest,
+            reviewState:row.reviewed || row.auto_confirmed?'reviewed':'pending',autoConfirmed:report.autoConfirmed,renderState:report.render.state,hasNewProposals:!!report.newest,
             hasPreview:!!row.prepared,attention:!!row.attention });
         }
-        return {items,progress,nextAfter:matches.length>limit?Number(matches[limit-1].seq):null};
+        return {items,progress,matching,nextAfter:matches.length>limit?Number(matches[limit-1].seq):null};
       }
       const items: Array<{ cursor: number; item: EntryPage['items'][number] }> = []; let cursor = after, ended = false;
       while (items.length <= limit && !ended) {
@@ -116,10 +117,10 @@ export function createAnalysisReports({ db, authorizations, now }: { now: () => 
           cursor = Number(row.seq); const report = entry(String(row.id), purpose);
           if (report.status === 'denied') { if (!filter.profileRef && !filter.reviewState) items.push({ cursor, item: report }); }
           else {
-            const reviewState = report.review && (!('decision' in report.review) || report.review.decision === 'reviewed') ? 'reviewed' : 'pending';
+            const reviewState = report.autoConfirmed || report.review && (!('decision' in report.review) || report.review.decision === 'reviewed') ? 'reviewed' : 'pending';
             if (filter.reviewState && filter.reviewState !== reviewState) continue;
             const data = JSON.parse(String(row.data_json)) as { displayPath?: string; header?: { name?: string } };
-            const item: EntryListItem = { entryId: report.entryId, status: 'available', purpose, seq: cursor, submissionId: String(row.submission_id), projectId: String(row.project_id), photographerId: String(row.photographer_id), displayName: data.displayPath ?? data.header?.name ?? 'Image', thumbnail: report.media.find(ref => ref.kind === 'thumbnail') ?? null, reviewState, renderState: report.render.state, hasNewProposals: report.newest !== null };
+            const item: EntryListItem = { entryId: report.entryId, status: 'available', purpose, seq: cursor, submissionId: String(row.submission_id), projectId: String(row.project_id), photographerId: String(row.photographer_id), displayName: data.displayPath ?? data.header?.name ?? 'Image', thumbnail: report.media.find(ref => ref.kind === 'thumbnail') ?? null, reviewState, autoConfirmed:report.autoConfirmed, renderState: report.render.state, hasNewProposals: report.newest !== null };
             items.push({ cursor, item });
           }
           if (items.length > limit) break;

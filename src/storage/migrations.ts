@@ -223,6 +223,38 @@ ALTER TABLE import_entries ADD COLUMN progress_outcome TEXT GENERATED ALWAYS AS 
   END
 ) VIRTUAL;
 CREATE INDEX import_progress ON import_entries(job_id,progress_outcome);
+` }, { version: 14, sql: `
+CREATE TABLE grouping_grants(
+ id TEXT PRIMARY KEY, entry_id TEXT NOT NULL REFERENCES import_entries(id),
+ generation INTEGER NOT NULL CHECK(generation>=1), evidence_ref TEXT NOT NULL,
+ scope TEXT NOT NULL CHECK(scope IN ('selected_faces','all_visible_faces')),
+ state TEXT NOT NULL CHECK(state IN ('active','ended')), created_at INTEGER NOT NULL,
+ UNIQUE(entry_id,generation)
+);
+CREATE UNIQUE INDEX grouping_active_grant ON grouping_grants(entry_id) WHERE state='active';
+CREATE TABLE grouping_face_decisions(
+ id TEXT PRIMARY KEY,
+ grant_id TEXT NOT NULL REFERENCES grouping_grants(id), run_id TEXT NOT NULL REFERENCES analysis_machine_runs(id),
+ region_id TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('eligible','ineligible')),
+ evidence_ref TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE INDEX grouping_face_decision_lookup ON grouping_face_decisions(grant_id,run_id,region_id,created_at);
+` }, { version: 15, sql: `
+ALTER TABLE grouping_grants ADD COLUMN submission_action_key TEXT;
+CREATE INDEX grouping_submission_action ON grouping_grants(submission_action_key);
+CREATE TABLE grouping_pair_reviews(
+ id TEXT PRIMARY KEY, first_entry_id TEXT NOT NULL REFERENCES import_entries(id),
+ first_region_id TEXT NOT NULL, first_run_id TEXT NOT NULL REFERENCES analysis_machine_runs(id),
+ first_grant_id TEXT NOT NULL REFERENCES grouping_grants(id),
+ first_review_id TEXT NOT NULL REFERENCES crop_reviews(id), first_crop_id TEXT NOT NULL,
+ second_entry_id TEXT NOT NULL REFERENCES import_entries(id),
+ second_region_id TEXT NOT NULL, second_run_id TEXT NOT NULL REFERENCES analysis_machine_runs(id),
+ second_grant_id TEXT NOT NULL REFERENCES grouping_grants(id),
+ second_review_id TEXT NOT NULL REFERENCES crop_reviews(id), second_crop_id TEXT NOT NULL,
+ decision TEXT NOT NULL CHECK(decision IN ('same','different','unsure')),
+ created_at INTEGER NOT NULL
+);
+CREATE INDEX grouping_pair_lookup ON grouping_pair_reviews(first_entry_id,first_region_id,second_entry_id,second_region_id,created_at);
 ` }];
 
 export function applyStudioMigrations(

@@ -53,6 +53,12 @@ test('long filenames and independent scrolling keep the viewer stationary', asyn
   await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height * 0.3);
   await page.mouse.up();
   expect(Number(await page.getByLabel('x for crop 1').inputValue())).toBeCloseTo(10, 0);
+  const handle = (await overlay.locator('[data-corner="bottom-right"]').boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * .45, bounds.y + bounds.height * .4);
+  await page.mouse.up();
+  expect(Number(await page.getByLabel('width for crop 1').inputValue())).toBeCloseTo(35, 0);
   page.once('dialog', (dialog) => dialog.dismiss());
   await page.getByText('Next', { exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(items[1].displayName);

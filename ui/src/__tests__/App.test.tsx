@@ -39,6 +39,31 @@ async function open(): Promise<void> {
   await screen.findByLabelText('x for crop 1');
 }
 describe('live review status', () => {
+  it('opens pair review from the review workspace', async () => {
+    vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve(json(path.includes('/grouping/pairs/next') ? { pair: null } : { items: [], nextAfter: null }))));
+    render(<SessionProvider><App/></SessionProvider>);
+    fireEvent.change(screen.getByLabelText('Operator credential'), { target: { value: 'fixture-only' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open review workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare faces' }));
+    expect(await screen.findByText(/No eligible confirmed face pairs/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to images' }));
+    expect(screen.getByRole('heading', { name: 'Collection' })).toBeTruthy();
+  });
+  it('closes and resets pair permission when the submission filter changes', async () => {
+    vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve(json(path.includes('/grouping/pairs/next') ? {pair:null} : {items:[],nextAfter:null}))));
+    render(<SessionProvider><App/></SessionProvider>);
+    fireEvent.change(screen.getByLabelText('Operator credential'), {target:{value:'fixture-only'}});
+    fireEvent.click(screen.getByRole('button',{name:'Open review workspace'}));
+    fireEvent.change(screen.getByLabelText('Submission ID'), {target:{value:'10000000-0000-4000-8000-000000000001'}});
+    fireEvent.click(screen.getByRole('button',{name:'Compare faces'}));
+    expect(await screen.findByRole('heading',{name:/permission for submission 10000000/})).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Grouping permission evidence'), {target:{value:'release A'}});
+    fireEvent.change(screen.getByLabelText('Submission ID'), {target:{value:'20000000-0000-4000-8000-000000000002'}});
+    expect(screen.queryByLabelText('Grouping permission evidence')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Compare faces'}));
+    expect(await screen.findByRole('heading',{name:/permission for submission 20000000/})).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>('Grouping permission evidence').value).toBe('');
+  });
   it('polls a queued job until its failure outcome is visible', async () => {
     let jobReads = 0;
     const makeJob = (state: string) => ({
@@ -188,7 +213,7 @@ it('keeps the next entry reachable after saving the current ready image', async 
     )
   );
   await open();
-  fireEvent.change(screen.getByLabelText('Disposition'), { target: { value: 'accepted' } });
+  fireEvent.change(screen.getByLabelText('x for crop 1'), { target: { value: '19' } });
   fireEvent.click(screen.getByText('Save crop review'));
   await waitFor(() => expect(screen.queryByRole('button', { name: /Fixture/ })).toBeNull());
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled).toBe(false);
@@ -221,7 +246,7 @@ it('shows the basename for nested files and preserves the full accessible path',
   const displayName = 'folder/subfolder/portrait.jpg';
   vi.stubGlobal(
     'fetch',
-    vi.fn(() => Promise.resolve(json({ items: [{ ...selected, displayName }], nextAfter: null })))
+    vi.fn((path: string) => Promise.resolve(json(path.includes('entries?') ? { items: [{ ...selected, displayName }], nextAfter: null } : report())))
   );
   render(
     <SessionProvider>
@@ -247,16 +272,19 @@ it('ignores an old Save and next completion after switching purposes', async () 
     vi.fn((path: string) => {
       requests.push(path);
       if (path.endsWith('crop-review')) return write;
+    if (path.includes('/media/')) return Promise.resolve(new Response(new Blob(['preview'])));
       if (path.includes('entries?'))
         return Promise.resolve(
           json(path.includes('exclusion_review') ? { items: [], nextAfter: null } : { items: [selected], nextAfter: 1 })
         );
-      return Promise.resolve(json(report()));
+      return Promise.resolve(json({...report(),media:[{id:'preview',entryId:'entry',purpose:'crop_review',kind:'preview'}]}));
     })
   );
+  URL.createObjectURL = vi.fn(()=>'blob:preview');URL.revokeObjectURL = vi.fn();
   await open();
-  fireEvent.change(screen.getByLabelText('Disposition'), { target: { value: 'accepted' } });
-  fireEvent.click(screen.getByText('Save and next'));
+  await screen.findByAltText('Normalized image preview');
+  fireEvent.change(screen.getByLabelText('x for crop 1'), { target: { value: '19' } });
+  fireEvent.click(screen.getByText('Confirm & next'));
   await screen.findByText('Saving…');
   fireEvent.change(screen.getByLabelText('Purpose'), { target: { value: 'exclusion_review' } });
   await screen.findByText('Show all images');
@@ -313,7 +341,8 @@ it('refreshes a mixed queue and reconciles all loaded pages after an earlier ima
   vi.stubGlobal(
     'fetch',
     vi.fn((path: string) => {
-      const after = Number(new URL(path, 'http://localhost').searchParams.get('after'));
+      if (!path.includes('entries?')) return Promise.resolve(json(report()));
+    const after = Number(new URL(path, 'http://localhost').searchParams.get('after'));
       return Promise.resolve(
         json(
           after === 0
@@ -343,5 +372,52 @@ it('refreshes a mixed queue and reconciles all loaded pages after an earlier ima
   await act(() => vi.advanceTimersByTimeAsync(31000));
   expect(screen.queryByText('Image 3')).toBeNull();
   expect(screen.getByText('Image 1')).toBeTruthy();
-  expect(screen.getByText('Image 2')).toBeTruthy();
+  expect(screen.getByRole('button',{name:/Image 2/})).toBeTruthy();
+});
+
+it('opens the ready photo and confirms the kept face before browsing it for assignment', async () => {
+  const value = report();
+  value.media = [{id:'preview',entryId:'entry',purpose:'crop_review',kind:'preview',generation:1,bytes:1,mime:'image/webp',width:100,height:80,reviewRevision:null}];
+  URL.createObjectURL = vi.fn(()=>'blob:preview');URL.revokeObjectURL = vi.fn();
+  let confirmed = false;
+  const fetcher = vi.fn((path: string, init?: RequestInit) => {
+    if (path.includes('/media/') && !path.includes('references')) return Promise.resolve(new Response(new Blob(['preview'])));
+    if (path.includes('media/references')) return Promise.resolve(json({items:[{ref:'model-a',name:'Model A'}],nextAfter:null}));
+    if (path.includes('entries?')) {
+      const matching = path.includes('queue=unassigned') === confirmed;
+      return Promise.resolve(json({items:matching?[selected]:[],nextAfter:null,matching:matching?1:0}));
+    }
+    if (path.endsWith('crop-review') && init?.method === 'PUT') {
+      confirmed = true;
+      return Promise.resolve(json({revision:1}));
+    }
+    return Promise.resolve(json(confirmed ? {...value,review:{id:'saved',revision:1,preparedId:'prepared',basisRunId:'run',crops:[
+      {id:'crop',proposalId:'proposal',disposition:'accepted',box:{x:17,y:17,width:26,height:26},profileRef:null}
+    ]}} : value));
+  });
+  vi.stubGlobal('fetch',fetcher);
+  render(<SessionProvider><App/></SessionProvider>);
+  fireEvent.change(screen.getByLabelText('Operator credential'),{target:{value:'test'}});
+  fireEvent.click(screen.getByText('Open review workspace'));
+  await screen.findByAltText('Normalized image preview');
+  fireEvent.click(screen.getByRole('button',{name:'Confirm & finish'}));
+  await waitFor(()=>expect(confirmed).toBe(true));
+  const write = fetcher.mock.calls.find(([path,init])=>path.endsWith('crop-review') && init?.method==='PUT');
+  const writeBody = write?.[1]?.body;
+  if (typeof writeBody !== 'string') throw new Error('Missing crop review request');
+  expect(JSON.parse(writeBody).changes).toEqual([
+    {regionId:null,proposalId:'proposal',box:{x:17,y:17,width:26,height:26},disposition:'accepted',profileRef:null}
+  ]);
+  fireEvent.click(screen.getByRole('button',{name:'Assign models'}));
+  const picker = await screen.findByLabelText('Model for face 1');
+  await screen.findByRole('option',{name:'Model A'});
+  fireEvent.change(picker,{target:{value:'model-a'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save assignments'}));
+  await waitFor(()=>expect(fetcher.mock.calls.filter(([path,init])=>path.endsWith('crop-review') && init?.method==='PUT')).toHaveLength(2));
+  const assignment = fetcher.mock.calls.filter(([path])=>path.endsWith('crop-review')).at(-1);
+  const assignmentBody = assignment?.[1]?.body;
+  if (typeof assignmentBody !== 'string') throw new Error('Missing crop review request');
+  expect(JSON.parse(assignmentBody)).toMatchObject({expectedRevision:1,changes:[
+    {regionId:'crop',proposalId:'proposal',box:{x:17,y:17,width:26,height:26},disposition:'accepted',profileRef:'model-a'}
+  ]});
 });

@@ -49,6 +49,18 @@ describe('purpose-filtered analysis projections', () => {
     expect(f.report().machine?.faceRegions.every(region => 'profileRef' in region && region.profileRef === null)).toBe(true);
     expect(f.report().review).toBeNull();
   });
+  it('auto-confirms complete zero-face analyses without creating a crop review', async () => {
+    const f = await reviewFixture(), c = f.db.connection;
+    c.prepare("UPDATE analysis_machine_runs SET data_json=json_set(data_json,'$.faceRegions',json('[]')) WHERE id=?").run(f.basisRunId);
+    expect(f.report()).toMatchObject({ autoConfirmed: true, review: null, machine: { faceRegions: [] } });
+    expect(f.reports.entries({ queue: 'ready' }, 0, 10)).toMatchObject({ items: [], matching: 0 });
+    expect(f.reports.entries({ queue: 'reviewed' }, 0, 10)).toMatchObject({ items: [{ entryId: f.entryId, autoConfirmed: true, reviewState: 'reviewed' }], matching: 1 });
+    expect(f.reports.entries({ purpose: 'crop_review', reviewState: 'reviewed' }, 0, 10).items).toMatchObject([{ autoConfirmed: true }]);
+    expect(c.prepare('SELECT COUNT(*) AS n FROM crop_reviews').get()?.n).toBe(0);
+    c.prepare("UPDATE analysis_machine_runs SET data_json=json_set(data_json,'$.completeness','incomplete','$.reasonCodes',json('[\"face_failed\"]')) WHERE id=?").run(f.basisRunId);
+    expect(f.report().autoConfirmed).toBe(false);
+    expect(f.reports.entries({ queue: 'ready' }, 0, 10).items).toHaveLength(1);
+  });
   it('exclusionOnlyHasNoCropLabels', async () => {
     const f = await reviewFixture(['crop_review', 'exclusion_review']);
     f.reviews.saveCrops(f.entryId, { expectedRevision: 0, preparedId: f.preparedId, basisRunId: f.basisRunId, changes: [{ regionId: null, proposalId: f.proposals[0].id, box: f.proposals[0].box, disposition: 'accepted', profileRef: 'model-a' }] }, randomUUID());
@@ -96,4 +108,25 @@ it('finds a newer incomplete checkpoint independently of the saved crop basis',a
   f.db.connection.prepare("UPDATE analysis_work_items SET checkpoint_json=? WHERE entry_id=?").run(JSON.stringify({preparedId:randomUUID(),completeness:'incomplete'}),f.entryId);
   expect(f.reports.entries({queue:'attention'},0,10).items).toHaveLength(1);
   expect(f.report().prepared?.id).toBe(f.preparedId);
+});
+
+
+it('counts confirmed and unassigned photos from current accepted crops before pagination', async () => {
+  const f = await reviewFixture(['crop_review'], 2);
+  const initial = f.reports.entries({queue:'confirmed'}, 0, 1);
+  expect(initial).toMatchObject({items:[],matching:0});
+  const basis = {preparedId:f.preparedId, basisRunId:f.basisRunId};
+  const proposal = f.proposals[0];
+  const crop = {regionId:null,proposalId:proposal.id,box:proposal.box,disposition:'accepted' as const,profileRef:null};
+  const first = f.reviews.saveCrops(f.entryId,{...basis,expectedRevision:0,changes:[crop]},randomUUID());
+  expect(f.reports.entries({queue:'unassigned'},0,1)).toMatchObject({items:[{entryId:f.entryId}],matching:1});
+  expect(f.reports.entries({queue:'confirmed'},0,1)).toMatchObject({items:[{entryId:f.entryId}],matching:1});
+  const review = f.report().review;
+  if (!review || !('crops' in review)) throw new Error('missing crop review');
+  f.reviews.saveCrops(f.entryId,{...basis,expectedRevision:first.revision,changes:[
+    {...crop,regionId:review.crops[0].id,profileRef:'model-a'}
+  ]},randomUUID());
+  expect(f.reports.entries({queue:'unassigned'},0,1)).toMatchObject({items:[],matching:0});
+  expect(f.reports.entries({queue:'confirmed'},0,1)).toMatchObject({items:[{entryId:f.entryId}],matching:1});
+  expect(()=>f.reports.entries({queue:'unassigned',purpose:'exclusion_review'},0,1)).toThrow('invalid_entry_filter');
 });

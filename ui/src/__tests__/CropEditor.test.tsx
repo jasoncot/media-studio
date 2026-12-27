@@ -92,3 +92,47 @@ describe('crop review corrections', () => {
     expect(saveCrops.mock.calls[0][1]).toMatchObject({expectedRevision:1,preparedId:'prepared',basisRunId:'run',changes:[{regionId:'crop',box:{x:40,y:10,width:20,height:20},profileRef:'profile'}]});
   });
 });
+
+it('saves a no-face decision and stays on the photo until the write succeeds', async () => {
+  const value = report();
+  const machine = value.machine;
+  if (!machine || 'personRegions' in machine) throw new Error('missing crop proposals');
+  value.machine = {...machine,completeness:'incomplete',reasonCodes:['face_failed'],faceRegions:[]};
+  const saveCrops = vi.fn().mockRejectedValueOnce(new Error('connection lost')).mockResolvedValueOnce({revision:1});
+  const onSavedNext = vi.fn();
+  render(<CropEditor api={{saveCrops} as unknown as ReviewApi} mode="confirm" previewUrl="blob:preview" hasNext
+    entryId="entry" report={value} onSaved={vi.fn()} onSavedNext={onSavedNext}/>);
+  fireEvent.click(screen.getByRole('button',{name:'No faces & next'}));
+  await screen.findByText(/Could not save crop review/);
+  expect(onSavedNext).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'Retry confirmation'}));
+  await waitFor(()=>expect(onSavedNext).toHaveBeenCalledTimes(1));
+  expect(saveCrops.mock.calls[0][1]).toMatchObject({expectedRevision:0,changes:[]});
+  expect(saveCrops.mock.calls[0][3]).toBe(saveCrops.mock.calls[1][3]);
+});
+
+it('lets an auto-confirmed zero-face image advance without writing a crop review', () => {
+  const value = report();
+  const machine = value.machine;
+  if (!machine || 'personRegions' in machine) throw new Error('missing crop proposals');
+  value.machine = { ...machine, faceRegions: [] };
+  value.autoConfirmed = true;
+  const saveCrops = vi.fn(), onSkip = vi.fn();
+  render(<CropEditor api={{ saveCrops } as unknown as ReviewApi} mode="confirm" previewUrl="blob:preview" hasNext
+    entryId="entry" report={value} onSaved={vi.fn()} onSkip={onSkip}/>);
+  expect(screen.getByText(/auto-confirmed and remains available/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'No faces & next' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Next image' }));
+  expect(onSkip).toHaveBeenCalledOnce();
+  expect(saveCrops).not.toHaveBeenCalled();
+});
+
+it('shows detector confidence and flags an original box clipped by the frame', () => {
+  const value = report();
+  const machine = value.machine;
+  if (!machine || 'personRegions' in machine) throw new Error('missing crop proposals');
+  value.machine = { ...machine, faceRegions: [{ ...machine.faceRegions[0], score: 0.62, box: { x: 0, y: 20, width: 20, height: 20 } }] };
+  render(<CropEditor api={{} as ReviewApi} mode="confirm" entryId="entry" report={value} onSaved={vi.fn()}/>);
+  expect(screen.getByText(/Detector confidence: 62% · Original box touches image edge/)).toBeTruthy();
+  expect(screen.getByText(/does not measure how closely the original box fits/)).toBeTruthy();
+});
