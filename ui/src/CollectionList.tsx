@@ -17,6 +17,8 @@ export function useCollection(
     ...(initialSubmissionId ? { submissionId: initialSubmissionId } : {})
   });
   const [items, setItems] = useState<EntryListItem[]>([]);
+  const [projects, setProjects] = useState<Array<{id:string;name:string}>>([]);
+  const [photographers, setPhotographers] = useState<Array<{id:string;name:string}>>([]);
   const [progress, setProgress] = useState<EntryPage['progress']>();
   const [matching, setMatching] = useState<number>();
   const [cursor, setCursor] = useState<number | null>(null);
@@ -30,8 +32,14 @@ export function useCollection(
   currentSelection.current = selected;
   const index = items.findIndex((item) => item.entryId === selected?.entryId);
   const existingSubmissions = [...new Map(items.map(item => [item.submissionId, `${item.displayName} · ${item.submissionId}`])).entries()];
-  const existingProjects = [...new Set(items.map(item => item.projectId))];
-  const existingPhotographers = [...new Set(items.map(item => item.photographerId))];
+  useEffect(() => {
+    if (!session.credential || !api.projects || !api.photographers) return;
+    const controller = new AbortController();
+    void Promise.all([api.projects(controller.signal), api.photographers(controller.signal)]).then(([projectPage, photographerPage]) => {
+      if (!controller.signal.aborted) { setProjects(projectPage.items); setPhotographers(photographerPage.items); }
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [api, session.credential]);
 
   async function load(after: number, advance = false) {
     background.current?.abort();
@@ -162,8 +170,8 @@ export function useCollection(
     },
     more: cursor === null ? undefined : () => void load(cursor),
     existingSubmissions,
-    existingProjects,
-    existingPhotographers
+    projects,
+    photographers
   };
 }
 
@@ -293,7 +301,7 @@ export default function CollectionList({ collection: c, purpose, onPurpose, mode
                 onChange={(event) => { onScopeChange(); c.update({ [key]: event.target.value || undefined }); }}
               >
                 <option value="">All</option>
-                {(key === 'submissionId' ? c.existingSubmissions : key === 'projectId' ? c.existingProjects.map(id => [id,id] as [string,string]) : c.existingPhotographers.map(id => [id,id] as [string,string])).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+                {(key === 'submissionId' ? c.existingSubmissions ?? [] : (key === 'projectId' ? c.projects ?? [] : c.photographers ?? []).map(item => [item.id,item.name] as [string,string])).map(([id,label])=><option key={id} value={id}>{label}</option>)}
               </select>
             </label>
           ))}
