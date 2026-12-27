@@ -27,8 +27,13 @@ export function createGroupingEligibility({ db, now }: { db: StudioDatabase; now
       JOIN machine_run_uses u ON u.run_id=r.id
       JOIN pilot_purposes pp ON pp.entry_id=r.entry_id AND pp.purpose=u.purpose
         AND pp.generation=u.generation AND pp.grant_id=u.grant_id
+      JOIN pilot_grants pg ON pg.id=pp.grant_id
       WHERE r.entry_id=? AND u.purpose='crop_review' AND pp.state='active'
-      ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1`).get(entryId);
+        AND (pg.expires_at IS NULL OR pg.expires_at>?)
+        AND r.prepared_id=(SELECT p.id FROM prepared_images p JOIN prepared_uses pu ON pu.prepared_id=p.id
+          WHERE p.entry_id=r.entry_id AND pu.purpose='crop_review' AND pu.generation=pp.generation
+            AND pu.grant_id=pp.grant_id ORDER BY p.created_at DESC,p.rowid DESC LIMIT 1)
+      ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1`).get(entryId, now());
     if (!row || runId && row.id !== runId ||
       !(JSON.parse(String(row.data_json)) as MachineRun).faceRegions.some(face => face.id === regionId))
       throw new StudioError(403, 'grouping_not_authorized');

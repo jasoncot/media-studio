@@ -47,4 +47,13 @@ describe('studio grouping eligibility', () => {
     f.db.connection.prepare("INSERT INTO media_withdrawals VALUES(?,?,'pending',?,?)").run(f.original.job.submissionId, f.original.job.id, f.now(), f.now());
     expect(() => grouping.require(f.entryId, regionId)).toThrow('grouping_not_authorized');
   });
+  it('rejects regions after the crop-purpose grant expires', async () => {
+    const f = await reviewFixture();
+    const grouping = createGroupingEligibility({ db: f.db, now: f.now });
+    grouping.grant(f.entryId, 'all-visible-release', 'all_visible_faces');
+    expect(grouping.require(f.entryId, f.proposals[0].id)).toMatchObject({ entryId: f.entryId });
+    const cropGrant = f.authorizations.requirePermit(f.entryId, 'crop_review');
+    f.db.connection.prepare('UPDATE pilot_grants SET expires_at=? WHERE id=?').run(f.now() - 1, cropGrant.grantId);
+    expect(() => grouping.require(f.entryId, f.proposals[0].id)).toThrow('grouping_not_authorized');
+  });
 });
