@@ -19,6 +19,31 @@ describe('append-only region and exclusion decisions', () => {
     expect(() => f.reviews.saveCrops(f.entryId, input, randomUUID())).toThrow('review_revision_conflict');
     expect(f.db.connection.prepare('SELECT COUNT(*) AS n FROM crop_reviews').get()?.n).toBe(2);
   });
+  it('stores a dismissed face on its proposal and renders only the remaining accepted crop', async () => {
+    const f = await reviewFixture();
+    const basis = { preparedId: f.preparedId, basisRunId: f.basisRunId };
+    const changes = f.proposals.map(proposal => ({
+      regionId: null, proposalId: proposal.id, box: proposal.box,
+      disposition: 'accepted' as const, profileRef: 'model-a'
+    }));
+    f.reviews.saveCrops(f.entryId, {...basis, expectedRevision:0, changes}, randomUUID());
+    const prior = f.report().review;
+    if (!prior || !('crops' in prior)) throw new Error('missing crop snapshot');
+    const dismissed = {
+      regionId: prior.crops[0].id, proposalId: f.proposals[0].id, box: null,
+      disposition: 'excluded' as const, profileRef: null
+    };
+    const receipt = f.reviews.saveCrops(f.entryId, {...basis, expectedRevision:prior.revision, changes:[dismissed]}, randomUUID());
+    expect(f.report().review).toMatchObject({ crops: [
+      { id: prior.crops[0].id, proposalId: dismissed.proposalId, box: null, disposition: 'excluded', profileRef: null },
+      prior.crops[1]
+    ] });
+    await expect.poll(() => f.report().render.state).toBe('ready');
+    expect(f.report().render).toMatchObject({
+      revision: receipt.revision,
+      outputs: [{ cropId: prior.crops[1].id }]
+    });
+  });
   it('staleRenderCannotReplaceNewReview', async () => {
     const f = await reviewFixture(), gate = deferred(), render = f.workers.render.bind(f.workers); let rendering = false;
     f.workers.render = async (...args) => { rendering = true; await gate.promise; return render(...args); };

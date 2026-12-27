@@ -5,8 +5,8 @@ import type {
   EntryListItem,
   Purpose
 } from '../../shared/analysisDtos';
-import type { CropWorkspaceSelection, Session, ReviewApi } from './types';
-import type { Point } from '../../shared/geometryTypes';
+import type { CropReviewMode, CropWorkspaceSelection, Session, ReviewApi } from './types';
+import type { Point, Rect } from '../../shared/geometryTypes';
 import { screenToUpright } from './geometry';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { usePrivateMedia } from './usePrivateMedia';
@@ -36,6 +36,8 @@ function SavedMask({ reference, session }: { reference: DerivedReferenceDTO; ses
 interface Props {
   onDraft?: (dirty: boolean) => void;
   onSaved?: (advance: boolean, reviewed: boolean) => void;
+  cropMode?: CropReviewMode;
+  onSkip?: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
   api: ReviewApi;
@@ -55,19 +57,36 @@ export default function ImageWorkspace({
   onPrevious,
   onNext,
   onDraft,
+  cropMode,
+  onSkip,
   onSaved
 }: Props): React.JSX.Element {
+  const [resize, setResize] = useState<{ box: Rect; left: boolean; top: boolean } | null>(null);
+  const [pickedFace, setPickedFace] = useState<{ id: string } | null>(null);
   const [adopting, setAdopting] = useState(false);
+  const [adoptedRevision, setAdoptedRevision] = useState<number | null>(null);
+  const reviewRevision = report?.status === 'available' ? (report.review?.revision ?? 0) : 0;
+  useEffect(() => {
+    if (adoptedRevision !== null && reviewRevision >= adoptedRevision) {
+      setAdopting(false);
+      setAdoptedRevision(null);
+    }
+  }, [adoptedRevision, reviewRevision]);
+  const [dismissedFaces, setDismissedFaces] = useState<ReadonlySet<string>>(() => new Set());
   const [draftBasis, setDraftBasis] = useState<AvailableEntryAnalysis | null>(null);
   const [activeRegion, setActiveRegion] = useState<CropWorkspaceSelection | null>(null),
     [dragStart, setDragStart] = useState<Point | null>(null);
   useEffect(() => {
     setDraftBasis(null);
     setAdopting(false);
+    setAdoptedRevision(null);
     setZoom('fit');
   }, [selected?.entryId, purpose]);
   const incoming =
-    report?.status === 'available' && adopting && report.newest
+    report?.status === 'available' &&
+    adopting &&
+    (adoptedRevision === null || reviewRevision < adoptedRevision) &&
+    report.newest
       ? {
           ...report,
           ...report.newest,
@@ -112,7 +131,13 @@ export default function ImageWorkspace({
   if (!selected || !report)
     return (
       <main className="image-workspace">
-        <p>Select an authorized image to review its proposals.</p>
+        <p>
+          {selected
+            ? 'Loading photo…'
+            : cropMode === 'assign'
+              ? 'Select a confirmed photo to assign models.'
+              : 'Select an authorized image to review its proposals.'}
+        </p>
       </main>
     );
   if (report.status === 'denied')
@@ -124,9 +149,10 @@ export default function ImageWorkspace({
   const prepared = visible?.status === 'available' ? visible.prepared : null;
   const machine = visible?.status === 'available' ? visible.machine : null;
   const editorReport = visible?.status === 'available' ? visible : report;
-  function saved(advance: boolean, reviewed = true) {
+  function saved(advance: boolean, reviewed = true, cropRevision?: number) {
     setDraftBasis(null);
-    setAdopting(false);
+    if (adopting && cropRevision !== undefined) setAdoptedRevision(cropRevision);
+    else setAdopting(false);
     onDraft?.(false);
     if (onSaved) onSaved(advance, reviewed);
     else onRefresh();
@@ -144,9 +170,24 @@ export default function ImageWorkspace({
     };
   }
   function draw(event: ReactPointerEvent<SVGSVGElement>): void {
-    if (!dragStart || !activeRegion) return;
+    if ((!dragStart && !resize) || !activeRegion) return;
     const point = pointer(event);
     if (!point) return;
+    if (resize && prepared) {
+      const { box, left, top } = resize;
+      const x1 = left ? Math.min(point.x, box.x + box.width - 1) : box.x;
+      const y1 = top ? Math.min(point.y, box.y + box.height - 1) : box.y;
+      const x2 = left ? box.x + box.width : Math.max(point.x, box.x + 1);
+      const y2 = top ? box.y + box.height : Math.max(point.y, box.y + 1);
+      activeRegion.updateBox({
+        x: Math.max(0, x1),
+        y: Math.max(0, y1),
+        width: x2 - Math.max(0, x1),
+        height: y2 - Math.max(0, y1)
+      });
+      return;
+    }
+    if (!dragStart) return;
     const box = {
       x: Math.min(dragStart.x, point.x),
       y: Math.min(dragStart.y, point.y),
@@ -171,7 +212,7 @@ export default function ImageWorkspace({
       {draftBasis && (
         <p role="status">Unsaved edits retain their original image and proposal basis until saved or discarded.</p>
       )}
-      {report.newest && (
+      {cropMode !== 'assign' && report.newest && adoptedRevision === null && (
         <p>
           New proposals are available.{' '}
           <button
@@ -230,7 +271,9 @@ export default function ImageWorkspace({
             {media.state === 'loading' && <p role="status">Loading private preview…</p>}
             {media.state === 'denied' && <p role="status">Preview access ended.</p>}
             {media.state === 'error' && <p role="alert">Preview unavailable.</p>}
-            <div className={`preview-canvas zoom-${zoom}${prepared && prepared.uprightHeight > prepared.uprightWidth ? " portrait" : ""}`}>
+            <div
+              className={`preview-canvas zoom-${zoom}${prepared && prepared.uprightHeight > prepared.uprightWidth ? ' portrait' : ''}`}
+            >
               {media.url && broken !== media.url && (
                 <img src={media.url} onError={() => setBroken(media.url)} alt="Normalized image preview" />
               )}
@@ -248,23 +291,39 @@ export default function ImageWorkspace({
                   onPointerUp={(event) => {
                     draw(event);
                     setDragStart(null);
+                    setResize(null);
                   }}
-                  onPointerCancel={() => setDragStart(null)}
+                  onPointerCancel={() => {
+                    setDragStart(null);
+                    setResize(null);
+                  }}
                   viewBox={`0 0 ${prepared.uprightWidth} ${prepared.uprightHeight}`}
                   role="img"
                   aria-label="Machine proposed regions"
                 >
                   {machine &&
                     'faceRegions' in machine &&
-                    machine.faceRegions.map((region) => (
-                      <rect
-                        key={region.id}
-                        x={region.box.x}
-                        y={region.box.y}
-                        width={region.box.width}
-                        height={region.box.height}
-                      />
-                    ))}
+                    machine.faceRegions
+                      .filter((region) => purpose !== 'crop_review' || !dismissedFaces.has(region.id))
+                      .map((region) => (
+                        <rect
+                          key={region.id}
+                          className={cropMode === 'confirm' ? 'selectable-face' : undefined}
+                          onPointerDown={
+                            cropMode === 'confirm'
+                              ? (event) => {
+                                  if (event.button !== 0) return;
+                                  event.stopPropagation();
+                                  setPickedFace({ id: region.id });
+                                }
+                              : undefined
+                          }
+                          x={region.box.x}
+                          y={region.box.y}
+                          width={region.box.width}
+                          height={region.box.height}
+                        />
+                      ))}
                   {machine &&
                     'personRegions' in machine &&
                     machine.personRegions.map((region) => (
@@ -285,6 +344,35 @@ export default function ImageWorkspace({
                       height={activeRegion.box.height}
                     />
                   )}
+                  {cropMode === 'confirm' &&
+                    activeRegion &&
+                    [
+                      { left: true, top: true },
+                      { left: false, top: true },
+                      { left: true, top: false },
+                      { left: false, top: false }
+                    ].map(({ left, top }) => {
+                      const box = activeRegion.box;
+                      const size = Math.min(prepared.uprightWidth, prepared.uprightHeight) * 0.035;
+                      return (
+                        <rect
+                          key={`${left}-${top}`}
+                          className="crop-resize-handle"
+                          data-corner={`${top ? 'top' : 'bottom'}-${left ? 'left' : 'right'}`}
+                          x={(left ? box.x : box.x + box.width) - size / 2}
+                          y={(top ? box.y : box.y + box.height) - size / 2}
+                          width={size}
+                          height={size}
+                          onPointerDown={(event) => {
+                            if (event.button !== 0) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId);
+                            setResize({ box, left, top });
+                          }}
+                        />
+                      );
+                    })}
                 </svg>
               )}
             </div>
@@ -299,9 +387,15 @@ export default function ImageWorkspace({
               report={editorReport}
               expectedRevision={report.review?.revision ?? 0}
               onActiveRegionChange={setActiveRegion}
+              onDismissedFacesChange={setDismissedFaces}
+              mode={cropMode}
+              onSkip={onSkip}
+              pickedFace={pickedFace}
+              previewUrl={broken === media.url ? null : media.url}
+              hasNext={!!onNext}
               onDirtyChange={onDirtyChange}
-              onSaved={() => saved(false)}
-              onSavedNext={onNext ? () => saved(true) : undefined}
+              onSaved={(revision) => saved(false, true, revision)}
+              onSavedNext={onNext || cropMode === 'confirm' ? () => saved(true) : undefined}
             />
           ) : (
             <ExclusionEditor
@@ -318,6 +412,7 @@ export default function ImageWorkspace({
             />
           )}
           {purpose === 'crop_review' &&
+            cropMode !== 'assign' &&
             !adopting &&
             report.render.outputs.map((output) => (
               <CropPreview key={output.media.id} reference={output.media} session={session} />

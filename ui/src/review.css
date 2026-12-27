@@ -75,3 +75,11 @@
 .portrait.zoom-150 img { width:auto; height:150cqh; }
 .portrait.zoom-200 img { width:auto; height:200cqh; }
 .exclusion-editor .mask-controls { margin:0; padding:0; border:0; min-width:0; }
+.review-modes { display:flex; gap:.35rem; }
+.review-modes button { flex:1; }
+.review-modes button[aria-pressed="true"] { border-color:#7ee1d5; background:#1c4249; }
+.collection-count { margin:.4rem 0 .6rem; font-size:.85rem; }
+.assignment-crop { display:block; width:auto; height:8rem; max-width:100%; background:#0f1924; }
+.proposal-overlay .selectable-face { pointer-events:stroke; cursor:pointer; }
+.proposal-overlay .crop-resize-handle { fill:#ffc376; stroke:#172230; pointer-events:all; cursor:nwse-resize; }
+.proposal-overlay [data-corner="top-right"],.proposal-overlay [data-corner="bottom-left"] { cursor:nesw-resize; }

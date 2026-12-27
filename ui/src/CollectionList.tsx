@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EntryFilter, EntryListItem, EntryPage, Purpose } from '../../shared/analysisDtos';
-import type { ReviewApi } from './types';
+import type { CropReviewMode, ReviewApi } from './types';
 import { useSession } from './useSession';
 import { usePrivateMedia } from './usePrivateMedia';
 
@@ -18,6 +18,7 @@ export function useCollection(
   });
   const [items, setItems] = useState<EntryListItem[]>([]);
   const [progress, setProgress] = useState<EntryPage['progress']>();
+  const [matching, setMatching] = useState<number>();
   const [cursor, setCursor] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -44,7 +45,13 @@ export function useCollection(
       setItems((previous) => (after ? [...previous, ...incoming] : incoming));
       setCursor(page.nextAfter);
       setProgress(page.progress);
-      if (advance && incoming.length && currentSelection.current === selected) select(incoming[0]);
+      setMatching(page.matching);
+      const openFirst =
+        after === 0 &&
+        !currentSelection.current &&
+        purpose === 'crop_review' &&
+        (filter.queue === 'ready' || filter.queue === 'unassigned' || filter.queue === 'confirmed');
+      if (incoming.length && (openFirst || (advance && currentSelection.current === selected))) select(incoming[0]);
     } catch {
       if (!controller.signal.aborted) setError('Could not load this collection. Check the filters and try again.');
     } finally {
@@ -54,6 +61,7 @@ export function useCollection(
   useEffect(() => {
     setItems([]);
     setProgress(undefined);
+    setMatching(undefined);
     setCursor(null);
     setError('');
     if (!session.credential) return;
@@ -69,6 +77,7 @@ export function useCollection(
   function update(change: EntryFilter) {
     if (!select(null)) return;
     setFilter((previous) => ({ ...previous, ...change }));
+    return true;
   }
   // A normal save removes a reviewed row from Ready, but leaves its viewer open.
   const before = index < 0 ? items.filter((row) => row.seq < (selected?.seq ?? 0)).at(-1) : items[index - 1];
@@ -84,8 +93,10 @@ export function useCollection(
   function saved(advance: boolean, reviewed: boolean) {
     if (!selected || currentSelection.current !== selected) return;
     background.current?.abort();
-    if (advance) next?.();
+    if (advance && next) next();
+    else if (advance) select(null);
     const remove = (filter.queue === 'ready' && reviewed) || (filter.queue === 'reviewed' && !reviewed);
+    if (remove && index >= 0) setMatching((count) => (count === undefined ? undefined : Math.max(0, count - 1)));
     setItems((rows) =>
       remove
         ? rows.filter((row) => row.entryId !== selected.entryId)
@@ -106,11 +117,13 @@ export function useCollection(
       let after: number | null = 0;
       let count = 0;
       let latest: EntryPage['progress'];
+      let latestMatching: EntryPage['matching'];
       do {
         const page: EntryPage = await api.entries({ ...filter, purpose }, controller.signal, after);
         if (controller.signal.aborted) return;
         incoming.push(...page.items.filter((item): item is EntryListItem => item.status === 'available'));
         latest = page.progress;
+        latestMatching = page.matching;
         after = page.nextAfter;
         count++;
       } while (after !== null && count < pages.current);
@@ -118,6 +131,7 @@ export function useCollection(
       setItems(incoming);
       setCursor(after);
       setProgress(latest);
+      setMatching(latestMatching);
       setError('');
     } catch {
       if (!controller.signal.aborted) setError('Progress could not refresh. Try refreshing the collection.');
@@ -131,6 +145,7 @@ export function useCollection(
     filter,
     items,
     progress,
+    matching,
     busy,
     error,
     selected,
@@ -160,8 +175,9 @@ function ImageRow({ item, active, select }: { item: EntryListItem; active: boole
     if (active) button.current?.scrollIntoView?.({ block: 'nearest' });
   }, [active]);
   const media = usePrivateMedia(visible ? item.thumbnail : null, item.purpose, useSession());
-  const status =
-    item.reviewState === 'reviewed' ? 'Reviewed' : item.hasPreview || item.thumbnail ? 'Ready' : 'Awaiting analysis';
+  const status = item.autoConfirmed
+    ? 'Auto-confirmed · no faces detected'
+    : item.reviewState === 'reviewed' ? 'Reviewed' : item.hasPreview || item.thumbnail ? 'Ready' : 'Awaiting analysis';
   return (
     <li>
       <button
@@ -197,8 +213,10 @@ interface Props {
   collection: ReturnType<typeof useCollection>;
   purpose: Purpose;
   onPurpose: (purpose: Purpose) => void;
+  mode: CropReviewMode;
+  onMode: (mode: CropReviewMode) => void;
 }
-export default function CollectionList({ collection: c, purpose, onPurpose }: Props) {
+export default function CollectionList({ collection: c, purpose, onPurpose, mode, onMode }: Props) {
   const { filter } = c;
   return (
     <aside className="collection-list" aria-label="Collection filters">
@@ -216,17 +234,36 @@ export default function CollectionList({ collection: c, purpose, onPurpose }: Pr
             <option value="exclusion_review">Exclusion review</option>
           </select>
         </label>
+        {purpose === 'crop_review' && (
+          <div className="review-modes" role="group" aria-label="Crop review pass">
+            <button aria-pressed={mode === 'confirm'} onClick={() => onMode('confirm')}>
+              Confirm faces
+            </button>
+            <button aria-pressed={mode === 'assign'} onClick={() => onMode('assign')}>
+              Assign models
+            </button>
+          </div>
+        )}
         <label>
           Image status
           <select
             value={filter.queue}
             onChange={(event) => c.update({ queue: event.target.value as EntryFilter['queue'] })}
           >
-            <option value="ready">Ready for review</option>
-            <option value="all">All images</option>
-            <option value="awaiting">Awaiting analysis</option>
-            <option value="reviewed">Reviewed</option>
-            <option value="attention">Needs attention</option>
+            {purpose === 'crop_review' && mode === 'assign' ? (
+              <>
+                <option value="unassigned">Unassigned</option>
+                <option value="confirmed">All confirmed faces</option>
+              </>
+            ) : (
+              <>
+                <option value="ready">Ready for review</option>
+                <option value="all">All images</option>
+                <option value="awaiting">Awaiting analysis</option>
+                <option value="reviewed">Reviewed</option>
+                <option value="attention">Needs attention</option>
+              </>
+            )}
           </select>
         </label>
         <input
@@ -250,6 +287,12 @@ export default function CollectionList({ collection: c, purpose, onPurpose }: Pr
           ))}
         </details>
       </div>
+      {c.matching !== undefined && (
+        <p className="collection-count">
+          {c.matching.toLocaleString()} {c.matching === 1 ? 'photo' : 'photos'}
+          {filter.queue === 'ready' ? ' ready' : filter.queue === 'unassigned' ? ' with unassigned faces' : ''}
+        </p>
+      )}
       <ul aria-label="Images" aria-busy={c.busy}>
         {c.items.map((item) => (
           <ImageRow
@@ -266,9 +309,24 @@ export default function CollectionList({ collection: c, purpose, onPurpose }: Pr
         ) : (
           !c.items.length && (
             <li>
-              No matching images.{' '}
-              {filter.queue !== 'all' && (
-                <button onClick={() => c.update({ queue: 'all', search: undefined })}>Show all images</button>
+              {mode === 'assign' && purpose === 'crop_review' ? (
+                <>
+                  {filter.queue === 'unassigned'
+                    ? 'No photos with unassigned faces. '
+                    : 'No matching confirmed photos.'}
+                  {filter.queue === 'unassigned' && (
+                    <button onClick={() => c.update({ queue: 'confirmed', search: undefined })}>
+                      Browse confirmed faces
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  No matching images.{' '}
+                  {filter.queue !== 'all' && (
+                    <button onClick={() => c.update({ queue: 'all', search: undefined })}>Show all images</button>
+                  )}
+                </>
               )}
             </li>
           )

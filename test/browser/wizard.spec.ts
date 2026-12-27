@@ -74,6 +74,19 @@ test('adds a batch from a ZIP and opens it in review', async ({ page }) => {
   await expect(page.locator('.collection-list li')).toHaveCount(2);
   await expect(page.locator('.collection-list li', { hasText: 'astronaut.png' })).toHaveCount(1);
   expect((await batchOf(submissionId)).purposes).toEqual(['crop_review', 'exclusion_review']);
+  await page.getByRole('button', { name: /astronaut\.png/ }).click();
+  await expect(page.getByAltText('Normalized image preview')).toBeVisible();
+  await page.getByRole('button', { name: /Confirm & (next|finish)/ }).click();
+  await expect(page.getByRole('button', { name: /astronaut\.png/ })).toHaveCount(0);
+  await fixture.call('media/references', 'POST', {kind:'profile',ref:'wizard-model',name:'Fixture model'});
+  await page.getByRole('button', { name: 'Assign models', exact: true }).click();
+  await expect(page.getByRole('img', { name: 'Confirmed face 1' })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search models' }).fill('Fixture');
+  await page.getByLabel('Model for face 1').selectOption('wizard-model');
+  await page.getByRole('button', { name: 'Save assignments' }).click();
+  await expect(page.getByText('Model assignments saved.')).toBeVisible();
+  await page.getByRole('button', {name:'Browse confirmed faces'}).click();
+  await expect(page.getByLabel('Model for face 1')).toHaveValue('wizard-model');
 });
 
 test('resumes an upload after a reload', async ({ page }) => {

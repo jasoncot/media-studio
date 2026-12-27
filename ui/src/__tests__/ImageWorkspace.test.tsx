@@ -45,3 +45,80 @@ it('reports a decode failure and disables advance at the last image',async()=>{
   expect(screen.getByText(/could not be decoded/)).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>('button',{name:'Save and next'}).disabled).toBe(true);
 });
+
+it('dismisses one false face, preserves the dismissal through saving, and restores it on request',async()=>{
+  vi.stubGlobal('fetch',vi.fn(() => Promise.resolve(new Response(new Blob(['preview'])))));
+  URL.createObjectURL = vi.fn(()=>'blob:faces');
+  URL.revokeObjectURL = vi.fn();
+  const value = report();
+  const first = value.machine!.faceRegions[0];
+  if (!('cropBox' in first)) throw new Error('Expected a crop proposal');
+  value.media = [ref];
+  value.machine!.faceRegions.push({...first,id:'other-face',ordinal:1,box:{...first.box,x:60}});
+  const saveCrops = vi.fn().mockResolvedValue({revision:1});
+  const onRefresh = vi.fn();
+  const workspace = {...props,api:{saveCrops} as unknown as ReviewApi,onRefresh};
+  const view = render(<ImageWorkspace {...workspace} report={value}/>);
+  const overlay = await screen.findByRole('img',{name:'Machine proposed regions'});
+  const faces = () => Array.from(overlay.querySelectorAll('rect:not(.active-crop)'),rect=>rect.getAttribute('x'));
+  expect(faces()).toEqual(['20','60']);
+
+  fireEvent.click(screen.getByRole('button',{name:'Dismiss face 1'}));
+  expect(faces()).toEqual(['60']);
+  expect(overlay.querySelector('.active-crop')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Discard local edits'}));
+  expect(faces()).toEqual(['20','60']);
+
+  fireEvent.click(screen.getByRole('button',{name:'Dismiss face 1'}));
+  fireEvent.click(screen.getByRole('button',{name:'Save crop review'}));
+  await waitFor(()=>expect(onRefresh).toHaveBeenCalledTimes(1));
+  expect(saveCrops.mock.calls[0][1].changes).toEqual([{regionId:null,proposalId:first.id,box:null,disposition:'excluded',profileRef:null}]);
+  expect(faces()).toEqual(['60']);
+
+  const review = {id:'review',revision:1,preparedId:'prepared',basisRunId:'run',createdAt:1,
+    crops:[{id:'dismissed',proposalId:first.id,box:null,disposition:'excluded' as const,profileRef:null}]};
+  view.unmount();
+  render(<ImageWorkspace {...workspace} report={{...value,review}}/>);
+  const reopened = await screen.findByRole('img',{name:'Machine proposed regions'});
+  expect(reopened.querySelectorAll('rect')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button',{name:'Restore face 1'}));
+  expect(reopened.querySelectorAll('rect:not(.active-crop)')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button',{name:'Save crop review'}));
+  await waitFor(()=>expect(onRefresh).toHaveBeenCalledTimes(2));
+  expect(saveCrops.mock.calls[1][1]).toMatchObject({expectedRevision:1,changes:[
+    {regionId:'dismissed',proposalId:first.id,box:first.cropBox,disposition:'excluded',profileRef:null}
+  ]});
+});
+
+it('keeps a dismissed newer proposal hidden while loading its saved review',async()=>{
+  vi.stubGlobal('fetch',vi.fn(() => Promise.resolve(new Response(new Blob(['preview'])))));
+  URL.createObjectURL = vi.fn(()=>'blob:faces');
+  URL.revokeObjectURL = vi.fn();
+  const value = report();
+  const prepared = value.prepared!;
+  const machine = value.machine!;
+  if ('personRegions' in machine) throw new Error('Expected crop proposals');
+  value.media = [ref];
+  const initialReview = {id:'review',revision:1,preparedId:'prepared',basisRunId:'run',createdAt:1,crops:[]};
+  value.review = initialReview;
+  const newer = {...machine,id:'new-run',faceRegions:machine.faceRegions.map(face=>({...face,id:'new-face',runId:'new-run'}))};
+  value.newest = {prepared,media:[ref],machine:newer};
+  const saveCrops = vi.fn().mockResolvedValue({revision:2});
+  const onRefresh = vi.fn();
+  const workspace = {...props,api:{saveCrops} as unknown as ReviewApi,onRefresh};
+  const view = render(<ImageWorkspace {...workspace} report={value}/>);
+  const overlay = await screen.findByRole('img',{name:'Machine proposed regions'});
+  fireEvent.click(screen.getByRole('button',{name:'Review newer proposals'}));
+  fireEvent.click(screen.getByRole('button',{name:'Dismiss face 1'}));
+  fireEvent.click(screen.getByRole('button',{name:'Save crop review'}));
+  await waitFor(()=>expect(onRefresh).toHaveBeenCalled());
+  expect(overlay.querySelectorAll('rect')).toHaveLength(0);
+  expect(saveCrops.mock.calls[0][1]).toMatchObject({expectedRevision:1,basisRunId:'new-run'});
+
+  view.rerender(<ImageWorkspace {...workspace} report={{...value,newest:null,machine:newer,review:{
+    ...initialReview,id:'new-review',revision:2,basisRunId:'new-run',
+    crops:[{id:'dismissed',proposalId:'new-face',box:null,disposition:'excluded',profileRef:null}]
+  }}}/>);
+  expect(overlay.querySelectorAll('rect')).toHaveLength(0);
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Restore face 1'}).matches(':disabled')).toBe(false);
+});

@@ -3,9 +3,12 @@ import type { GrantPage, GrantReceipt, PilotGrantInput } from '../../shared/anal
 import type { RevocationInput, InvalidationReceipt } from '../../shared/analysisDtos';
 import type { Rect } from '../../shared/geometryTypes';
 
+export type CropReviewMode = 'confirm' | 'assign';
+
 export interface CropWorkspaceSelection { box: Rect; updateBox: (box: Rect) => void }
 
 export interface ReviewApi {
+  models(signal?: AbortSignal, after?: number): Promise<{items: Array<{ref: string; name: string | null}>; nextAfter: number | null}>;
   grants(submissionId:string,signal?:AbortSignal,after?:number):Promise<GrantPage>;
   grant(input: PilotGrantInput, signal?: AbortSignal): Promise<GrantReceipt>;
   revoke(grantId: string, input: RevocationInput, signal?: AbortSignal): Promise<InvalidationReceipt>;

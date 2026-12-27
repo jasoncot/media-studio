@@ -263,7 +263,7 @@ it('refreshes ready rows while preserving the selected viewer during active proc
   try {
     login('#/review?submission='+BATCH_ID);
     await act(()=>vi.advanceTimersByTimeAsync(50));
-    fireEvent.click(screen.getByText('First'));
+    expect(screen.getByRole('heading',{name:'First'})).toBeTruthy();
     await act(()=>vi.advanceTimersByTimeAsync(6500));
     expect(screen.getByRole('heading',{name:'First'})).toBeTruthy();
     expect(screen.getByText('Second')).toBeTruthy();

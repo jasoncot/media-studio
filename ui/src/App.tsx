@@ -5,6 +5,7 @@ import { useSession } from './useSession';
 import CollectionList, { useCollection } from './CollectionList';
 import ImageWorkspace from './ImageWorkspace';
 import ReviewProgress from './ReviewProgress';
+import type { CropReviewMode } from './types';
 
 // chrome=false drops the review top bar when the studio Shell (US-100) already shows one.
 export default function App({
@@ -17,6 +18,7 @@ export default function App({
   const activeRequest = useRef<AbortController | null>(null);
   const [credentialInput, setCredentialInput] = useState('');
   const [purpose, setPurpose] = useState<Purpose>('crop_review');
+  const [cropMode, setCropMode] = useState<CropReviewMode>('confirm');
   const [selected, setSelected] = useState<EntryListItem | null>(null);
   const [report, setReport] = useState<EntryAnalysisReport | null>(null);
   const dirty = useRef(false);
@@ -131,8 +133,14 @@ export default function App({
           <CollectionList
             collection={collection}
             purpose={purpose}
+            mode={cropMode}
+            onMode={(mode) => {
+              if (mode !== cropMode && collection.update({ queue: mode === 'assign' ? 'unassigned' : 'ready' }))
+                setCropMode(mode);
+            }}
             onPurpose={(value) => {
-              if (select(null)) setPurpose(value);
+              const assign = value === 'crop_review' && cropMode === 'assign';
+              if (collection.update({ queue: assign ? 'unassigned' : 'ready' })) setPurpose(value);
             }}
           />
         </div>
@@ -144,7 +152,15 @@ export default function App({
             onSaved={(advance, reviewed) => {
               collection.saved(advance, reviewed);
               if (!advance) refresh();
+              if (purpose === 'crop_review' && cropMode === 'assign') void collection.sync();
             }}
+            cropMode={purpose === 'crop_review' ? cropMode : undefined}
+            onSkip={
+              collection.next ??
+              (() => {
+                select(null);
+              })
+            }
             onPrevious={collection.previous}
             onNext={collection.next}
             api={api}

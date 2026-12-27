@@ -6,6 +6,7 @@ export { ReviewApiError };
 export function createReviewApi(getCredential: () => string | null): ReviewApi {
   const request = createRequest(getCredential);
   return {
+    models: (signal, after = 0) => request(`/api/v1/media/references?kind=profile&after=${after}&limit=100`, signal),
     grants:(submissionId,signal,after=0)=>request(`/api/v1/analysis/grants?${new URLSearchParams({submissionId,after:String(after),limit:'100'})}`,signal),
     grant: (input, signal) => request('/api/v1/analysis/grants', signal, 'POST', input),
     revoke: (grantId, input, signal) => request(`/api/v1/analysis/grants/${encodeURIComponent(grantId)}/revocations`, signal, 'POST', input),

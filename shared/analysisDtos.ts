@@ -60,7 +60,7 @@ export interface DerivedReferenceDTO {
   kind: Exclude<ArtifactKind, 'rgb' | 'mask_work'>; bytes: number; mime: 'image/webp' | 'image/png';
   width: number; height: number; reviewRevision: number | null;
 }
-export interface EntryFilter { queue?: 'ready' | 'all' | 'awaiting' | 'reviewed' | 'attention'; search?: string; submissionId?: string; projectId?: string; photographerId?: string; profileRef?: string; reviewState?: 'pending' | 'reviewed'; purpose?: Purpose }
+export interface EntryFilter { queue?: 'ready' | 'all' | 'awaiting' | 'reviewed' | 'attention' | 'confirmed' | 'unassigned'; search?: string; submissionId?: string; projectId?: string; photographerId?: string; profileRef?: string; reviewState?: 'pending' | 'reviewed'; purpose?: Purpose }
 export interface Capability { available: boolean; reasonCode: string | null }
 export interface AnalysisCapabilities { fingerprint: string; stages: Record<'prepare' | 'face' | 'person' | 'segment' | 'render', Capability> }
 export interface AnalysisAvailability { ready: boolean; reasonCode: string | null }
@@ -75,13 +75,13 @@ export interface RenderStatusDTO { state: 'none' | 'pending' | 'queued' | 'ready
 export interface AnalysisWorkspaceDTO { prepared: PreparedGeometry | null; media: DerivedReferenceDTO[]; machine: CropMachineDTO | ExclusionMachineDTO | null }
 export interface AvailableEntryAnalysis extends AnalysisWorkspaceDTO {
   entryId: string; status: 'available'; purpose: Purpose; review: CropReviewDTO | ExclusionReviewDTO | null;
-  newest: AnalysisWorkspaceDTO | null; render: RenderStatusDTO; reviewedMaskReady: boolean;
+  newest: AnalysisWorkspaceDTO | null; render: RenderStatusDTO; reviewedMaskReady: boolean; autoConfirmed: boolean;
   /** Latest 100 purpose-scoped summaries; the complete immutable history remains stored. */
   history: Array<{ id: string; revision: number; preparedId: string; basisRunId: string | null; createdAt: number }>;
 }
 export interface DeniedEntryAnalysis { entryId: string; status: 'denied'; reasonCode: string }
 export type EntryAnalysisReport = AvailableEntryAnalysis | DeniedEntryAnalysis;
-export interface EntryListItem { attention?: boolean; hasPreview?: boolean; entryId: string; status: 'available'; purpose: Purpose; seq: number; submissionId: string; projectId: string; photographerId: string; displayName: string; thumbnail: DerivedReferenceDTO | null; reviewState: 'pending' | 'reviewed'; renderState: RenderStatusDTO['state']; hasNewProposals: boolean }
-export interface EntryPage { progress?: {prepared:number;total:number}; items: Array<EntryListItem | DeniedEntryAnalysis>; nextAfter: number | null }
+export interface EntryListItem { attention?: boolean; hasPreview?: boolean; autoConfirmed?: boolean; entryId: string; status: 'available'; purpose: Purpose; seq: number; submissionId: string; projectId: string; photographerId: string; displayName: string; thumbnail: DerivedReferenceDTO | null; reviewState: 'pending' | 'reviewed'; renderState: RenderStatusDTO['state']; hasNewProposals: boolean }
+export interface EntryPage { matching?: number; progress?: {prepared:number;total:number}; items: Array<EntryListItem | DeniedEntryAnalysis>; nextAfter: number | null }
 
 export interface AnalysisEntryOutcome { entryId:string; ordinal:number; state:string; prepared:boolean; completeness:'proposed'|'incomplete'|null; reasonCodes:string[] }
