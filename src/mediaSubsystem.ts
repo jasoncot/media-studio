@@ -18,6 +18,7 @@ import { createAnalysisReports } from './analysis/analysisReports';
 import { createAnalysisLifecycle } from './analysis/analysisLifecycle';
 import { createAnalysisRoutes } from './http/analysisRoutes';
 import { createGroupingEligibility } from './analysis/grouping/groupingEligibility';
+import { createGroupingPairReviews } from './analysis/grouping/groupingPairReviews';
 import { createDerivedRoutes } from './http/derivedRoutes';
 import { createUiRoutes } from './http/uiRoutes';
 import { createImportRoutes } from './http/importRoutes';
@@ -49,8 +50,9 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
     const analysis = createAnalysisService({ db, journal, coordinator, authorizations, runner, derived, now });
     const reports = createAnalysisReports({ db, authorizations, now }), drafts = createMaskDrafts({ db, authorizations, now });
     const grouping = createGroupingEligibility({ db, now });
+    const pairs = createGroupingPairReviews({ db, eligibility: grouping, now });
     const reviews = createRegionReview({ db, authorizations, drafts, references: core.references, analysis, now });
-    const media = createDerivedRoutes({ derived, authorizations, reports }); streams = media.streams;
+    const media = createDerivedRoutes({ derived, authorizations, reports, pairs }); streams = media.streams;
     lifecycle = createAnalysisLifecycle({ db, authorizations, coordinator, runner, derived, originals: core.originals, streams, drafts, now });
     contribution = createImportLifecycle({ ...deps, coordinator: core.coordinator, originals: core.originals, reports: core.reports, analysis: lifecycle });
     // Invalidate both pipelines before any stop or store recovery can await.
@@ -68,8 +70,8 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
     return {
       publicRoutes: [createUiRoutes({ directory: config.reviewUiDirectory })],
       operatorRoutes: [
-        createAnalysisRoutes({ analysis, authorizations, lifecycle: { withdraw: (id,key) => importLifecycle.withdraw(id,key), revoke: (id,input,key) => analysisLifecycle.revoke(id,input,key), deleteRun: (entry,run,purpose,key) => analysisLifecycle.deleteRun(entry,run,purpose,key) }, reviews, reports, drafts, grouping }),
-        { handle(request,response,signal) { if (!safe && /\/media\//.test(request.url ?? '')) throw new StudioError(503,'worker_stop_unconfirmed'); return media.handle(request,response,signal); } },
+        createAnalysisRoutes({ analysis, authorizations, lifecycle: { withdraw: (id,key) => importLifecycle.withdraw(id,key), revoke: (id,input,key) => analysisLifecycle.revoke(id,input,key), deleteRun: (entry,run,purpose,key) => analysisLifecycle.deleteRun(entry,run,purpose,key) }, reviews, reports, drafts, grouping, pairs }),
+        { handle(request,response,signal) { if (!safe && /\/media(?:\/|\?|$)/.test(request.url ?? '')) throw new StudioError(503,'worker_stop_unconfirmed'); return media.handle(request,response,signal); } },
         createImportRoutes({ imports: core.imports, lifecycle: contribution, reports: core.reports, reviews: core.reviews, policy: core.policy }), createMediaReferenceRoutes(core.references),
       ], close,
     };

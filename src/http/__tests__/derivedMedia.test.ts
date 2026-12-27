@@ -13,6 +13,30 @@ const entryId = '10000000-0000-4000-8000-000000000001';
 const refId = '20000000-0000-4000-8000-000000000002';
 
 describe('purpose-scoped private derivative media', () => {
+  it('serves a face crop only while its grouping permission and crop review are current', async () => {
+    let allowed = true, reads = 0;
+    const permit = { entryId, purpose: 'crop_review' as Purpose, generation: 1, grantId: 'grant' };
+    const pairs = { preview(face: {entryId:string;regionId:string;reviewId:string;cropId:string;grantId:string}) {
+      expect(face).toMatchObject({entryId,regionId:refId,reviewId:refId,cropId:refId,grantId:refId});
+      if (!allowed) throw new StudioError(403, 'grouping_not_authorized');
+      return {id:refId,kind:'crop_preview'};
+    } };
+    const router = createDerivedRoutes({ pairs: pairs as never,
+      authorizations:{requirePermit:()=>permit,assertCurrent() {}} as never,
+      reports:{entry:()=>({})} as never,
+      derived:{async withRead(id:string,_permit:unknown,work:(reader:AsyncIterable<Uint8Array>,meta:{mime:'image/webp';bytes:number})=>Promise<void>) {
+        reads++; expect(id).toBe(refId);
+        async function* chunks() { yield await Promise.resolve(new TextEncoder().encode('crop')); }
+        await work(chunks(),{mime:'image/webp',bytes:4});
+      }} as never });
+    const server = createServer((request,response) => { void router.handle(request,response,new AbortController().signal).catch(error => { const value = error instanceof StudioError ? error : new StudioError(500,'internal_error'); response.writeHead(value.status).end(value.code); }); });
+    servers.push(server); await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const address=server.address(); if (!address || typeof address==='string') throw new Error('missing address');
+    const url=`http://127.0.0.1:${address.port}/api/v1/analysis/grouping/faces/${entryId}/${refId}/media?reviewId=${refId}&cropId=${refId}&grantId=${refId}`;
+    const ok=await fetch(url); expect(ok.status).toBe(200); expect(await ok.text()).toBe('crop');
+    allowed=false;
+    const denied=await fetch(url); expect(denied.status).toBe(403); expect(reads).toBe(1);
+  });
   it('aborts a backpressured old-generation preview and releases its read owner without aborting a regrant stream', async () => {
     let generation=1, pins=0, writes=0;
     const router=createDerivedRoutes({ authorizations:{requirePermit:()=>({entryId,purpose:'crop_review',generation,grantId:`grant-${generation}`}),assertCurrent() {}} as never, reports:{entry:()=>({media:[{id:refId,entryId,purpose:'crop_review'}]})} as never, derived:{async withRead(_id: string,_permit:unknown,work:(reader:AsyncIterable<Uint8Array>,meta:{mime:string;bytes:number})=>Promise<void>) { pins++; try { async function* reader() { yield await Promise.resolve(Buffer.from('image')); } await work(reader(),{mime:'image/webp',bytes:5}); } finally { pins--; } }} as never });

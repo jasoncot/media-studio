@@ -2,12 +2,16 @@ import type { AnalysisJob, AnalysisRequest, CropReviewInput, DerivedReferenceDTO
 import type { GrantPage, GrantReceipt, PilotGrantInput } from '../../shared/analysisDtos';
 import type { RevocationInput, InvalidationReceipt } from '../../shared/analysisDtos';
 import type { Rect } from '../../shared/geometryTypes';
+import type { GroupingPairCandidate, GroupingPairDecision } from '../../shared/analysisDtos';
 
 export type CropReviewMode = 'confirm' | 'assign';
 
 export interface CropWorkspaceSelection { box: Rect; updateBox: (box: Rect) => void }
 
 export interface ReviewApi {
+  nextGroupingPair(signal?: AbortSignal): Promise<{ pair: GroupingPairCandidate | null }>;
+  recordGroupingPair(first: Pick<GroupingPairCandidate['first'],'entryId'|'regionId'|'reviewId'|'cropId'|'grantId'>, second: Pick<GroupingPairCandidate['second'],'entryId'|'regionId'|'reviewId'|'cropId'|'grantId'>, decision: GroupingPairDecision, key: string): Promise<{id:string;replayed:boolean}>;
+  grantGroupingSubmission(submissionId: string, evidenceRef: string, key: string): Promise<{granted:number;replayed:boolean}>;
   models(signal?: AbortSignal, after?: number): Promise<{items: Array<{ref: string; name: string | null}>; nextAfter: number | null}>;
   grants(submissionId:string,signal?:AbortSignal,after?:number):Promise<GrantPage>;
   grant(input: PilotGrantInput, signal?: AbortSignal): Promise<GrantReceipt>;

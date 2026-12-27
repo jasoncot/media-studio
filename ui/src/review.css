@@ -83,3 +83,10 @@
 .proposal-overlay .selectable-face { pointer-events:stroke; cursor:pointer; }
 .proposal-overlay .crop-resize-handle { fill:#ffc376; stroke:#172230; pointer-events:all; cursor:nwse-resize; }
 .proposal-overlay [data-corner="top-right"],.proposal-overlay [data-corner="bottom-left"] { cursor:nesw-resize; }
+.pair-review { padding: 1.25rem; overflow: auto; }
+.pair-review header,.pair-actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.pair-review header { justify-content: space-between; }
+.pair-faces { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; margin: 1rem 0; }
+.pair-face { min-height: 14rem; background: #172230; display: grid; place-items: center; }
+.pair-face img { display:block; max-width:100%; max-height:min(45vh,24rem); object-fit:contain; }
+@media(max-width: 640px) { .pair-faces { grid-template-columns: 1fr; } }

@@ -31,6 +31,8 @@ describe('studio grouping eligibility', () => {
     const first = grouping.grant(f.entryId, 'release-1', 'all_visible_faces', key);
     expect(grouping.grant(f.entryId, 'release-1', 'all_visible_faces', key)).toEqual({ ...first, replayed: true });
     expect(f.db.connection.prepare('SELECT COUNT(*) AS n FROM grouping_grants').get()?.n).toBe(1);
+    grouping.revoke(f.entryId);
+    expect(() => grouping.grant(f.entryId, 'release-1', 'all_visible_faces', key)).toThrow('grouping_not_authorized');
   });
   it('honors face-specific exclusion, new generations, and submission withdrawal', async () => {
     const f = await reviewFixture();
@@ -47,6 +49,15 @@ describe('studio grouping eligibility', () => {
     f.db.connection.prepare("INSERT INTO media_withdrawals VALUES(?,?,'pending',?,?)").run(f.original.job.submissionId, f.original.job.id, f.now(), f.now());
     expect(() => grouping.require(f.entryId, regionId)).toThrow('grouping_not_authorized');
   });
+  it('does not report a stale face decision as saved after permission ends', async () => {
+    const f = await reviewFixture();
+    const grouping = createGroupingEligibility({ db: f.db, now: f.now });
+    grouping.grant(f.entryId, 'selected-release', 'selected_faces');
+    const key = randomUUID(), regionId = f.proposals[0].id;
+    grouping.mark(f.entryId, f.basisRunId, regionId, 'eligible', 'selected-release', key);
+    grouping.revoke(f.entryId);
+    expect(() => grouping.mark(f.entryId, f.basisRunId, regionId, 'eligible', 'selected-release', key)).toThrow('grouping_not_authorized');
+  });
   it('rejects regions after the crop-purpose grant expires', async () => {
     const f = await reviewFixture();
     const grouping = createGroupingEligibility({ db: f.db, now: f.now });
@@ -55,5 +66,16 @@ describe('studio grouping eligibility', () => {
     const cropGrant = f.authorizations.requirePermit(f.entryId, 'crop_review');
     f.db.connection.prepare('UPDATE pilot_grants SET expires_at=? WHERE id=?').run(f.now() - 1, cropGrant.grantId);
     expect(() => grouping.require(f.entryId, f.proposals[0].id)).toThrow('grouping_not_authorized');
+  });
+  it('grants a whole submission only with explicit all-visible evidence and replays safely', async () => {
+    const f = await reviewFixture(['crop_review'], 2);
+    const grouping = createGroupingEligibility({ db: f.db, now: f.now });
+    const key = randomUUID();
+    const first = grouping.grantSubmission(f.original.job.submissionId, 'all-participants-release', key);
+    expect(first).toMatchObject({ granted: 2, replayed: false });
+    expect(grouping.grantSubmission(f.original.job.submissionId, 'all-participants-release', key)).toEqual({ ...first, replayed: true });
+    expect(f.db.connection.prepare("SELECT COUNT(*) AS n FROM grouping_grants WHERE state='active'").get()?.n).toBe(2);
+    grouping.revoke(f.entryId);
+    expect(() => grouping.grantSubmission(f.original.job.submissionId, 'all-participants-release', key)).toThrow('grouping_not_authorized');
   });
 });

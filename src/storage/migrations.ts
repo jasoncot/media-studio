@@ -239,6 +239,22 @@ CREATE TABLE grouping_face_decisions(
  evidence_ref TEXT NOT NULL, created_at INTEGER NOT NULL
 );
 CREATE INDEX grouping_face_decision_lookup ON grouping_face_decisions(grant_id,run_id,region_id,created_at);
+` }, { version: 15, sql: `
+ALTER TABLE grouping_grants ADD COLUMN submission_action_key TEXT;
+CREATE INDEX grouping_submission_action ON grouping_grants(submission_action_key);
+CREATE TABLE grouping_pair_reviews(
+ id TEXT PRIMARY KEY, first_entry_id TEXT NOT NULL REFERENCES import_entries(id),
+ first_region_id TEXT NOT NULL, first_run_id TEXT NOT NULL REFERENCES analysis_machine_runs(id),
+ first_grant_id TEXT NOT NULL REFERENCES grouping_grants(id),
+ first_review_id TEXT NOT NULL REFERENCES crop_reviews(id), first_crop_id TEXT NOT NULL,
+ second_entry_id TEXT NOT NULL REFERENCES import_entries(id),
+ second_region_id TEXT NOT NULL, second_run_id TEXT NOT NULL REFERENCES analysis_machine_runs(id),
+ second_grant_id TEXT NOT NULL REFERENCES grouping_grants(id),
+ second_review_id TEXT NOT NULL REFERENCES crop_reviews(id), second_crop_id TEXT NOT NULL,
+ decision TEXT NOT NULL CHECK(decision IN ('same','different','unsure')),
+ created_at INTEGER NOT NULL
+);
+CREATE INDEX grouping_pair_lookup ON grouping_pair_reviews(first_entry_id,first_region_id,second_entry_id,second_region_id,created_at);
 ` }];
 
 export function applyStudioMigrations(

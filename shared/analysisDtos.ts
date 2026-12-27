@@ -84,4 +84,8 @@ export type EntryAnalysisReport = AvailableEntryAnalysis | DeniedEntryAnalysis;
 export interface EntryListItem { attention?: boolean; hasPreview?: boolean; autoConfirmed?: boolean; entryId: string; status: 'available'; purpose: Purpose; seq: number; submissionId: string; projectId: string; photographerId: string; displayName: string; thumbnail: DerivedReferenceDTO | null; reviewState: 'pending' | 'reviewed'; renderState: RenderStatusDTO['state']; hasNewProposals: boolean }
 export interface EntryPage { matching?: number; progress?: {prepared:number;total:number}; items: Array<EntryListItem | DeniedEntryAnalysis>; nextAfter: number | null }
 
+export interface GroupingPairFace { entryId: string; regionId: string; reviewId: string; cropId: string; grantId: string; preview: DerivedReferenceDTO }
+export interface GroupingPairCandidate { first: GroupingPairFace; second: GroupingPairFace }
+export type GroupingPairDecision = 'same' | 'different' | 'unsure';
+
 export interface AnalysisEntryOutcome { entryId:string; ordinal:number; state:string; prepared:boolean; completeness:'proposed'|'incomplete'|null; reasonCodes:string[] }

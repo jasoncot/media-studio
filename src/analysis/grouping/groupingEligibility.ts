@@ -45,6 +45,40 @@ export function createGroupingEligibility({ db, now }: { db: StudioDatabase; now
     return row;
   }
   return {
+    grantSubmission(submissionId: string, evidenceRef: string, key: string) {
+      requireUuid(submissionId, 'invalid_submission_id'); requireUuid(key, 'invalid_idempotency_key');
+      const ref = evidence(evidenceRef);
+      const digest = actionDigest('grouping_submission_grant', { submissionId, evidenceRef: ref, scope: 'all_visible_faces' });
+      return db.transaction(() => {
+        const replay = readAction<{ granted: number; replayed: boolean }>(db, key, 'grouping_submission_grant', digest);
+        if (replay) {
+          const active = c.prepare(`SELECT COUNT(*) AS n FROM grouping_grants g
+            JOIN media_refs m ON m.entry_id=g.entry_id AND m.kind='image'
+            JOIN media_blobs b ON b.sha256=m.sha256
+            JOIN import_jobs j ON j.id=m.job_id
+            WHERE g.submission_action_key=? AND g.state='active' AND j.submission_id=?
+              AND j.state IN ('completed','completed_with_issues') AND b.physical_state='live'
+              AND NOT EXISTS(SELECT 1 FROM media_withdrawals w WHERE w.submission_id=j.submission_id)`).get(key, submissionId);
+          if (Number(active?.n) !== replay.granted) throw new StudioError(403, 'grouping_not_authorized');
+          return { ...replay, replayed: true };
+        }
+        const job = c.prepare("SELECT id FROM import_jobs WHERE submission_id=? AND state IN ('completed','completed_with_issues')").get(submissionId);
+        if (!job || c.prepare('SELECT 1 FROM media_withdrawals WHERE submission_id=?').get(submissionId)) throw new StudioError(409, 'submission_not_eligible');
+        const entries = c.prepare("SELECT DISTINCT entry_id FROM media_refs WHERE job_id=? AND kind='image' ORDER BY entry_id").all(job.id).map(row => String(row.entry_id));
+        if (!entries.length) throw new StudioError(409, 'submission_not_eligible');
+        for (const entryId of entries) {
+          if (!liveEntry(entryId)) throw new StudioError(409, 'entry_not_eligible');
+          if (c.prepare("SELECT 1 FROM grouping_grants WHERE entry_id=? AND state='active'").get(entryId)) throw new StudioError(409, 'grouping_grant_overlap');
+        }
+        for (const entryId of entries) {
+          const generation = Number(c.prepare('SELECT COALESCE(MAX(generation),0)+1 AS n FROM grouping_grants WHERE entry_id=?').get(entryId)?.n);
+          c.prepare("INSERT INTO grouping_grants(id,entry_id,generation,evidence_ref,scope,state,created_at,submission_action_key) VALUES(?,?,?,?,?,'active',?,?)").run(randomUUID(), entryId, generation, ref, 'all_visible_faces', now(), key);
+        }
+        const result = { granted: entries.length, replayed: false };
+        recordAnalysisAction(db, key, 'grouping_submission_grant', digest, result);
+        return result;
+      });
+    },
     grant(entryId: string, evidenceRef: string, scope: GroupingScope, key: string = randomUUID()) {
       requireUuid(entryId, 'invalid_entry_id');
       requireUuid(key, 'invalid_idempotency_key');
@@ -53,13 +87,17 @@ export function createGroupingEligibility({ db, now }: { db: StudioDatabase; now
       const digest = actionDigest('grouping_grant', { entryId, evidenceRef: ref, scope });
       return db.transaction(() => {
         const replay = readAction<{ grantId: string; generation: number; replayed: boolean }>(db, key, 'grouping_grant', digest);
-        if (replay) return { ...replay, replayed: true };
+        if (replay) {
+          if (!liveEntry(entryId) || !c.prepare("SELECT 1 FROM grouping_grants WHERE id=? AND entry_id=? AND state='active'").get(replay.grantId, entryId))
+            throw new StudioError(403, 'grouping_not_authorized');
+          return { ...replay, replayed: true };
+        }
         if (!liveEntry(entryId)) throw new StudioError(403, 'grouping_not_authorized');
         if (c.prepare("SELECT 1 FROM grouping_grants WHERE entry_id=? AND state='active'").get(entryId))
           throw new StudioError(409, 'grouping_grant_overlap');
         const generation = Number(c.prepare('SELECT COALESCE(MAX(generation),0)+1 AS n FROM grouping_grants WHERE entry_id=?').get(entryId)?.n);
         const id = randomUUID();
-        c.prepare("INSERT INTO grouping_grants VALUES(?,?,?,?,?,'active',?)").run(id, entryId, generation, ref, scope, now());
+        c.prepare("INSERT INTO grouping_grants(id,entry_id,generation,evidence_ref,scope,state,created_at) VALUES(?,?,?,?,?,'active',?)").run(id, entryId, generation, ref, scope, now());
         const result = { grantId: id, generation, replayed: false };
         recordAnalysisAction(db, key, 'grouping_grant', digest, result, { entryId });
         return result;
@@ -73,9 +111,13 @@ export function createGroupingEligibility({ db, now }: { db: StudioDatabase; now
       const digest = actionDigest('grouping_face_decision', { entryId, runId, regionId, state, evidenceRef: ref });
       return db.transaction(() => {
         const replay = readAction<{ decisionId: string; replayed: boolean }>(db, key, 'grouping_face_decision', digest);
-        if (replay) return { ...replay, replayed: true };
         const grant = activeGrant(entryId);
         currentFace(entryId, regionId, runId);
+        if (replay) {
+          if (!c.prepare('SELECT 1 FROM grouping_face_decisions WHERE id=? AND grant_id=? AND run_id=? AND region_id=?').get(replay.decisionId, grant.id, runId, regionId))
+            throw new StudioError(403, 'grouping_not_authorized');
+          return { ...replay, replayed: true };
+        }
         const id = randomUUID();
         c.prepare('INSERT INTO grouping_face_decisions VALUES(?,?,?,?,?,?,?)').run(id, grant.id, runId, regionId, state, ref, now());
         const result = { decisionId: id, replayed: false };

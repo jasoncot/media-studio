@@ -215,8 +215,10 @@ interface Props {
   onPurpose: (purpose: Purpose) => void;
   mode: CropReviewMode;
   onMode: (mode: CropReviewMode) => void;
+  onCompare: () => void;
+  onScopeChange: () => void;
 }
-export default function CollectionList({ collection: c, purpose, onPurpose, mode, onMode }: Props) {
+export default function CollectionList({ collection: c, purpose, onPurpose, mode, onMode, onCompare, onScopeChange }: Props) {
   const { filter } = c;
   return (
     <aside className="collection-list" aria-label="Collection filters">
@@ -242,6 +244,7 @@ export default function CollectionList({ collection: c, purpose, onPurpose, mode
             <button aria-pressed={mode === 'assign'} onClick={() => onMode('assign')}>
               Assign models
             </button>
+            <button onClick={onCompare}>Compare faces</button>
           </div>
         )}
         <label>
@@ -281,7 +284,7 @@ export default function CollectionList({ collection: c, purpose, onPurpose, mode
               {['Submission ID', 'Project ID', 'Photographer ID'][i]}
               <input
                 value={filter[key] ?? ''}
-                onChange={(event) => c.update({ [key]: event.target.value || undefined })}
+                onChange={(event) => { onScopeChange(); c.update({ [key]: event.target.value || undefined }); }}
               />
             </label>
           ))}

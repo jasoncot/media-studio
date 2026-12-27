@@ -55,7 +55,8 @@
 **Interfaces:** A versioned worker result containing a fixed-length finite embedding and independent crop-quality measures; no result is admitted without Task 2 eligibility. Automation policy records model digest, evaluation set digest, false-association bound, missed-match rate, and effective threshold.
 
 - [ ] Compare local CPU recognition candidates, verify model-weight terms and training-data provenance, then pin exact weights and hashes; do not use a demo threshold as the studio threshold.
-- [ ] Add a pair-review screen with Same person, Different people and Unsure actions, recording answers separately from production membership. Sample ordinary and difficult permitted pairs without requiring model names.
+- [x] Add a pair-review screen with Same person, Different people and Unsure actions, recording answers separately from production membership and requiring no model names.
+- [ ] Sample ordinary and difficult permitted pairs for a representative evaluation set.
 - [ ] Use those answers to measure costume, makeup, partial faces, frame edges and multiple people. Define and measure a conservative false-association gate and the resulting manual-review load.
 - [ ] Add contained worker contract tests, provisioning verification, and evaluation report. Keep automatic association disabled if the gate is unmeasured or fails.
 - [ ] Commit the selected runtime/evaluation slice only after the exact inventory passes.

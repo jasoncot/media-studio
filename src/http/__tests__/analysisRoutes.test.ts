@@ -16,10 +16,12 @@ describe('analysis operator routes', () => {
     const seen: string[] = [];
     const grouping = {
       grant(id: string) { seen.push(`grant:${id}`); return { grantId: randomUUID(), generation: 1 }; },
+      grantSubmission(id: string) { seen.push(`submission-grant:${id}`); return { granted: 2 }; },
       mark(id: string, runId: string, regionId: string) { seen.push(`face:${id}:${runId}:${regionId}`); return { decisionId: randomUUID() }; },
       revoke(id: string) { seen.push(`revoke:${id}`); return 1; }
     };
-    const routes = createAnalysisRoutes({ grouping } as never);
+    const pairs = { next() { seen.push('pair-next'); return null; }, record(first: {entryId: string}, second: {entryId: string}, decision: string) { seen.push(`pair:${first.entryId}:${second.entryId}:${decision}`); return { id: randomUUID() }; } };
+    const routes = createAnalysisRoutes({ grouping, pairs } as never);
     const server = createServer((request, response) => { void routes.handle(request, response, new AbortController().signal).then(handled => { if (!handled) response.writeHead(404).end(); }).catch(error => { const e = error instanceof StudioError ? error : new StudioError(500, 'internal_error'); response.writeHead(e.status).end(e.code); }); });
     servers.push(server); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const address = server.address(); if (!address || typeof address === 'string') throw new Error('missing test address');
@@ -27,9 +29,12 @@ describe('analysis operator routes', () => {
     const runId = randomUUID(), regionId = randomUUID();
     const post = (path: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() }, body: JSON.stringify(body) });
     expect((await post('/grouping-grant', { evidenceRef: 'release-1', scope: 'selected_faces' })).status).toBe(201);
+    expect((await fetch(`http://127.0.0.1:${address.port}/api/v1/analysis/grouping/submission-grants`, {method:'POST', headers:{'Content-Type':'application/json','Idempotency-Key':randomUUID()},body:JSON.stringify({submissionId,evidenceRef:'all-visible-release',scope:'all_visible_faces'})})).status).toBe(201);
     expect((await post(`/grouping-faces/${regionId}/eligibility`, { runId, state: 'eligible', evidenceRef: 'release-1' })).status).toBe(201);
     expect((await post('/grouping-grant/revocations', {})).status).toBe(202);
-    expect(seen).toEqual([`grant:${entryId}`, `face:${entryId}:${runId}:${regionId}`, `revoke:${entryId}`]);
+    expect((await fetch(`http://127.0.0.1:${address.port}/api/v1/analysis/grouping/pairs/next`)).status).toBe(200);
+    expect((await fetch(`http://127.0.0.1:${address.port}/api/v1/analysis/grouping/pairs`, { method:'POST', headers:{ 'Content-Type':'application/json','Idempotency-Key':randomUUID() }, body:JSON.stringify({ first:{entryId,regionId,reviewId:randomUUID(),cropId:randomUUID(),grantId:randomUUID()}, second:{entryId:submissionId,regionId:randomUUID(),reviewId:randomUUID(),cropId:randomUUID(),grantId:randomUUID()}, decision:'same' }) })).status).toBe(201);
+    expect(seen).toEqual([`grant:${entryId}`, `submission-grant:${submissionId}`, `face:${entryId}:${runId}:${regionId}`, `revoke:${entryId}`, 'pair-next', `pair:${entryId}:${submissionId}:same`]);
   });
   it('validates bounded requests and routes analysis, reports, and reviews to their owners', async () => {
     const seen: string[] = [];

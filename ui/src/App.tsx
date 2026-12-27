@@ -4,6 +4,7 @@ import { createReviewApi, ReviewApiError } from './api';
 import { useSession } from './useSession';
 import CollectionList, { useCollection } from './CollectionList';
 import ImageWorkspace from './ImageWorkspace';
+import PairReview from './PairReview';
 import ReviewProgress from './ReviewProgress';
 import type { CropReviewMode } from './types';
 
@@ -19,6 +20,8 @@ export default function App({
   const [credentialInput, setCredentialInput] = useState('');
   const [purpose, setPurpose] = useState<Purpose>('crop_review');
   const [cropMode, setCropMode] = useState<CropReviewMode>('confirm');
+  const [comparing, setComparing] = useState(false);
+  const [comparisonSubmissionId, setComparisonSubmissionId] = useState('');
   const [selected, setSelected] = useState<EntryListItem | null>(null);
   const [report, setReport] = useState<EntryAnalysisReport | null>(null);
   const dirty = useRef(false);
@@ -33,6 +36,7 @@ export default function App({
     setReport(null);
     setRefreshError('');
     setSelected(item);
+    if (item) setComparing(false);
     return true;
   }
   const collection = useCollection(api, initialSubmissionId, purpose, selected, select);
@@ -134,11 +138,15 @@ export default function App({
             collection={collection}
             purpose={purpose}
             mode={cropMode}
+            onScopeChange={() => setComparing(false)}
+            onCompare={() => { const submissionId = selected?.submissionId || collection.filter.submissionId || initialSubmissionId; if (select(null)) { setComparisonSubmissionId(submissionId); setComparing(true); } }}
             onMode={(mode) => {
+              setComparing(false);
               if (mode !== cropMode && collection.update({ queue: mode === 'assign' ? 'unassigned' : 'ready' }))
                 setCropMode(mode);
             }}
             onPurpose={(value) => {
+              setComparing(false);
               const assign = value === 'crop_review' && cropMode === 'assign';
               if (collection.update({ queue: assign ? 'unassigned' : 'ready' })) setPurpose(value);
             }}
@@ -146,6 +154,7 @@ export default function App({
         </div>
         <div className="viewer">
           {refreshError && <p role="alert">{refreshError}</p>}
+          {comparing ? <PairReview key={comparisonSubmissionId} api={api} session={session} submissionId={comparisonSubmissionId} onClose={() => setComparing(false)}/> :
           <ImageWorkspace
             key={selected?.entryId}
             onDraft={onDraft}
@@ -172,6 +181,7 @@ export default function App({
               refresh();
             }}
           />
+          }
         </div>
       </div>
     </div>
