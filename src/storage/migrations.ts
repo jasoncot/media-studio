@@ -255,6 +255,51 @@ CREATE TABLE grouping_pair_reviews(
  created_at INTEGER NOT NULL
 );
 CREATE INDEX grouping_pair_lookup ON grouping_pair_reviews(first_entry_id,first_region_id,second_entry_id,second_region_id,created_at);
+` }, { version: 16, sql: `
+CREATE TABLE face_groups(
+ id TEXT PRIMARY KEY, profile_ref TEXT UNIQUE, created_at INTEGER NOT NULL
+);
+CREATE TABLE grouping_embeddings(
+ id TEXT PRIMARY KEY, entry_id TEXT NOT NULL REFERENCES import_entries(id),
+ region_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES analysis_machine_runs(id) ON DELETE CASCADE,
+ grant_id TEXT NOT NULL REFERENCES grouping_grants(id) ON DELETE CASCADE,
+ review_id TEXT REFERENCES crop_reviews(id) ON DELETE CASCADE,
+ model_digest TEXT NOT NULL, basis_json TEXT NOT NULL, observation_json TEXT NOT NULL,
+ created_at INTEGER NOT NULL, UNIQUE(entry_id,region_id,model_digest)
+);
+CREATE TABLE face_memberships(
+ embedding_id TEXT PRIMARY KEY REFERENCES grouping_embeddings(id) ON DELETE CASCADE,
+ group_id TEXT NOT NULL REFERENCES face_groups(id),
+ source TEXT NOT NULL CHECK(source IN ('reviewed','provisional')), created_at INTEGER NOT NULL
+);
+CREATE INDEX face_membership_group ON face_memberships(group_id);
+CREATE TABLE grouping_abstentions(
+ entry_id TEXT NOT NULL REFERENCES import_entries(id),region_id TEXT NOT NULL,model_digest TEXT NOT NULL,
+ grant_id TEXT NOT NULL REFERENCES grouping_grants(id) ON DELETE CASCADE,
+ run_id TEXT NOT NULL REFERENCES analysis_machine_runs(id) ON DELETE CASCADE,
+ basis_json TEXT NOT NULL,reason TEXT NOT NULL,created_at INTEGER NOT NULL,
+ PRIMARY KEY(entry_id,region_id,model_digest)
+);
+CREATE TRIGGER grouping_revoke_abstentions AFTER UPDATE OF state ON grouping_grants
+ WHEN NEW.state!='active' BEGIN DELETE FROM grouping_abstentions WHERE grant_id=NEW.id; END;
+CREATE TRIGGER grouping_correct_abstentions AFTER INSERT ON crop_reviews
+ BEGIN DELETE FROM grouping_abstentions WHERE entry_id=NEW.entry_id; END;
+CREATE TRIGGER grouping_face_permission_abstentions AFTER INSERT ON grouping_face_decisions
+ BEGIN DELETE FROM grouping_abstentions WHERE grant_id=NEW.grant_id AND region_id=NEW.region_id; END;
+CREATE TRIGGER grouping_withdraw_abstentions AFTER INSERT ON media_withdrawals
+ BEGIN DELETE FROM grouping_abstentions WHERE entry_id IN (
+   SELECT m.entry_id FROM media_refs m JOIN import_jobs j ON j.id=m.job_id WHERE j.submission_id=NEW.submission_id
+ ); END;
+CREATE TRIGGER grouping_revoke_embeddings AFTER UPDATE OF state ON grouping_grants
+ WHEN NEW.state!='active' BEGIN DELETE FROM grouping_embeddings WHERE grant_id=NEW.id; END;
+CREATE TRIGGER grouping_correct_embeddings AFTER INSERT ON crop_reviews
+ BEGIN DELETE FROM grouping_embeddings WHERE entry_id=NEW.entry_id; END;
+CREATE TRIGGER grouping_face_permission_embeddings AFTER INSERT ON grouping_face_decisions
+ BEGIN DELETE FROM grouping_embeddings WHERE grant_id=NEW.grant_id AND region_id=NEW.region_id; END;
+CREATE TRIGGER grouping_withdraw_embeddings AFTER INSERT ON media_withdrawals
+ BEGIN DELETE FROM grouping_embeddings WHERE entry_id IN (
+   SELECT m.entry_id FROM media_refs m JOIN import_jobs j ON j.id=m.job_id WHERE j.submission_id=NEW.submission_id
+ ); END;
 ` }];
 
 export function applyStudioMigrations(

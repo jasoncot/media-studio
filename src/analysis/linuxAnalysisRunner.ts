@@ -23,7 +23,7 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 function identity(run: AnalysisWorkerRun): AnalysisIdentity { return { protocol: 2, domain: 'analysis', studioId: run.studioId, jobId: run.jobId, attemptId: run.attemptId, entryId: run.entryId, runId: run.id }; }
-export function createLinuxAnalysisRunner({ config, journal }: { config: StudioConfig; journal: AnalysisJournal; now: () => number }): AnalysisRunner {
+export function createLinuxAnalysisRunner({ config, journal, authorizeRecognition }: { config: StudioConfig; journal: AnalysisJournal; now: () => number; authorizeRecognition?: (entryId: string, payload: Record<string, unknown>) => void }): AnalysisRunner {
   let packagePromise: Promise<Package> | undefined, cached: AnalysisCapabilities | undefined;
   let probing: Promise<AnalysisCapabilities> | undefined;
   const stopping = new Map<string, Promise<AnalysisWorkerExit>>();
@@ -81,6 +81,12 @@ export function createLinuxAnalysisRunner({ config, journal }: { config: StudioC
     valid(run); const descriptor = journal.validateInput(run, input), pack = await load();
     const evaluation = run.jobId !== null && journal.get(run.jobId)?.kind === 'evaluation';
     if (input.kind === 'vision' && input.payload.evaluationDetector !== undefined && (!evaluation || input.payload.evaluationDetector !== 'blazeface')) throw new StudioError(403,'evaluation_only_detector');
+    if (input.kind === 'vision' && input.payload.recognitionTarget !== undefined) {
+      if (!evaluation) throw new StudioError(403,'recognition_evaluation_only');
+      if (!authorizeRecognition || !run.entryId) throw new StudioError(403,'grouping_not_authorized');
+      authorizeRecognition(run.entryId,input.payload);
+      if (!pack.python.availability.sface.available) throw new StudioError(503,'recognition_model_unavailable');
+    }
     if (input.fingerprint !== pack.fingerprint || stopping.has(run.id)) throw new StudioError(409, 'analysis_version_mismatch');
     const python = input.kind === 'vision' || input.kind === 'probe' && input.runtime === 'python';
     const program = python ? (input.kind === 'probe' ? pack.pythonPrograms.probe : pack.pythonPrograms.vision) : input.kind === 'probe' ? pack.node.probe : pack.node.derivative;

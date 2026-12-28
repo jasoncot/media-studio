@@ -4,6 +4,19 @@ import { createGroupingEligibility } from '../grouping/groupingEligibility';
 import { randomUUID } from 'node:crypto';
 
 describe('studio grouping eligibility', () => {
+  it('keeps a reviewed face basis authoritative after newer detector proposals arrive', async () => {
+    const f = await reviewFixture();
+    const grouping = createGroupingEligibility({ db: f.db, now: f.now });
+    grouping.grant(f.entryId, 'release', 'all_visible_faces');
+    f.reviews.saveCrops(f.entryId, { expectedRevision: 0, preparedId: f.preparedId, basisRunId: f.basisRunId,
+      changes: [{ regionId: null, proposalId: f.proposals[0].id, box: f.proposals[0].box, disposition: 'accepted', profileRef: 'model-a' }] }, randomUUID());
+    const newer = randomUUID();
+    const c = f.db.connection;
+    c.prepare(`INSERT INTO analysis_machine_runs SELECT ?,entry_id,prepared_id,fingerprint,
+      json_set(data_json,'$.id',?,'$.faceRegions',json('[]')),created_at+1 FROM analysis_machine_runs WHERE id=?`).run(newer,newer,f.basisRunId);
+    c.prepare('INSERT INTO machine_run_uses SELECT ?,purpose,generation,grant_id FROM machine_run_uses WHERE run_id=?').run(newer,f.basisRunId);
+    expect(grouping.require(f.entryId, f.proposals[0].id).runId).toBe(f.basisRunId);
+  });
   it('requires separate evidence and a known current face region', async () => {
     const f = await reviewFixture();
     const grouping = createGroupingEligibility({ db: f.db, now: f.now });

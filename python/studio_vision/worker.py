@@ -56,6 +56,14 @@ def main():
         if len(raw) != width * height * 3:
             raise ValueError("invalid_vision_request")
         rgb = np.frombuffer(raw, dtype=np.uint8).reshape((height, width, 3))
+        if "recognitionTarget" in init:
+            from studio_vision.recognition import recognize
+            result = recognize(rgb, init)
+            send(sys.stdout.buffer, identity, "result", result)
+            if init.get("evaluation"):
+                completed = True
+                continue
+            break
         from studio_vision import faces
         face_regions, person_regions, reasons, loaded, timings = [], [], [], [], {}
         stage_began = time.perf_counter()

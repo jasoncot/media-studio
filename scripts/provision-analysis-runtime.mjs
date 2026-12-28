@@ -12,7 +12,7 @@ const pythonPin = JSON.parse(await readFile(new URL('../runtime/python-pins.json
 const modelPins = JSON.parse(await readFile(new URL('../runtime/models.lock.json', import.meta.url), 'utf8'));
 const args = process.argv.slice(2);
 let directory = join(packageDirectory, '.analysis-runtime');
-let resolveLock = false, verifyOnly = false, privateBuildDeps = false, logSetup = false;
+let resolveLock = false, verifyOnly = false, privateBuildDeps = false, logSetup = false, recognitionEvaluation = false;
 let buildEnvironment = {};
 let setupLog;
 for (let i = 0; i < args.length; i++) {
@@ -21,6 +21,7 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i] === '--private-build-deps') privateBuildDeps = true;
   else if (args[i] === '--log') logSetup = true;
   else if (args[i] === '--verify') verifyOnly = true;
+  else if (args[i] === '--recognition-evaluation') recognitionEvaluation = true;
   else throw new Error('unknown_provision_option');
 }
 if (!isAbsolute(directory)) throw new Error('absolute_analysis_runtime_required');
@@ -29,7 +30,8 @@ if (verifyOnly) {
   const { readAnalysisRuntime } = await import('../dist/analysis-runtime.mjs');
   const inventory = await readAnalysisRuntime(directory);
   console.log(JSON.stringify(inventory));
-  if (!inventory.runtime.available || Object.values(inventory.availability).some(role => !role.available)) process.exitCode = 1;
+  if (!inventory.runtime.available || Object.entries(inventory.availability).some(([role, status]) =>
+    (!modelPins[role]?.optional || recognitionEvaluation) && !status.available)) process.exitCode = 1;
 } else {
   try { await provision(); } finally { await setupLog?.close(); }
 }
@@ -178,6 +180,7 @@ print(json.dumps(items))`], { capture: true }));
   if (nativeVersions.opencv !== '4.12.0' || Object.entries(pythonPin.packages).some(([key, value]) => packages[key] !== value) || Object.keys(packages).some(name => name.startsWith('opencv-') && name !== 'opencv-contrib-python')) throw new Error('runtime_native_version_mismatch');
   const models = {};
   for (const [role, pin] of Object.entries(modelPins)) {
+    if (pin.optional && !recognitionEvaluation) continue;
     const path = 'models/' + pin.filename;
     await download(pin.url, join(directory, path), pin);
     models[role] = { path, bytes: pin.bytes, sha256: pin.sha256 };
@@ -196,6 +199,7 @@ with zipfile.ZipFile(${JSON.stringify(join(directory, models.person.path))}) as 
     'segmentation-card.pdf': 'https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Multiclass%20Segmentation.pdf',
     'efficientdet-publisher.json': 'https://www.kaggle.com/api/v1/models/list?search=efficientdet&owner=tensorflow',
   };
+  if (recognitionEvaluation) notices['sface-LICENSE'] = 'https://raw.githubusercontent.com/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_recognition_sface/LICENSE';
   for (const [name, url] of Object.entries(notices)) await download(url, join(directory, 'notices', name));
   const compiler = await run('cc', ['--version'], { capture: true });
   await writeFile(join(directory, 'notices/build.json'), JSON.stringify({ compiler, pythonSource: pythonPin, labelMap: labels.file, nativeVersions }), { mode: 0o600 });

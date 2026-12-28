@@ -23,6 +23,12 @@ async function fixture() {
   return { directory, manifest, save };
 }
 describe('pinned analysis runtime inventory', () => {
+  it('keeps older runtimes valid when the optional recognition candidate is absent', async () => {
+    const f = await fixture();
+    const result = await readAnalysisRuntime(f.directory);
+    expect(result.runtime.available).toBe(true);
+    expect(result.availability.sface).toEqual({available:false,reasonCode:'model_missing'});
+  });
   it('unresolvedNativeLibrariesCannotBecomeACompleteRuntime', () => {
     expect(() => parseNativeDependencies('libGLESv2.so.2 => not found\nlibc.so.6 => /lib/libc.so.6 (0x123)')).toThrow('unresolved_native_library');
     expect(parseNativeDependencies('linux-vdso.so.1 (0x123)\nlibc.so.6 => /lib/libc.so.6 (0x123)\n /lib/ld-linux-x86-64.so.2 (0x456)')).toEqual(['/lib/libc.so.6', '/lib/ld-linux-x86-64.so.2']);
