@@ -69,6 +69,39 @@ describe('analysis recovery and continuation', () => {
     expect(f.db.connection.prepare('SELECT id FROM analysis_machine_runs WHERE entry_id=?').get(first)).toEqual(machine);
     expect(f.db.connection.prepare('SELECT id FROM prepared_images WHERE entry_id=?').get(first)).toEqual(prepared);
   });
+  it('explicitly restarts unfinished work with the current runtime without altering completed images or old checkpoints',async()=>{
+    let burned=false;
+    const f=await coordinatorFixture({count:2,infer:attempt=>{
+      if(!burned) {
+        burned=true;f.db.connection.prepare('UPDATE analysis_jobs SET elapsed_ms=3599000 WHERE id=?').run(attempt.jobId);
+        const worker=f.journal.prepareWorker(attempt.id,'vision');f.journal.updateWorker(worker.id,{state:'running'});
+        f.advance(1000);f.journal.updateWorker(worker.id,{state:'stopped'});
+      }
+      return Promise.resolve(undefined);
+    }});
+    const parent=await f.analysis.start(f.request,randomUUID());await f.waitForJob(parent.id,'interrupted');
+    const completed=f.db.connection.prepare('SELECT entry_id,data_json FROM analysis_machine_runs').get()!;
+    const pending=f.entries.find(entry=>entry.id!==completed.entry_id)!.id;
+    const oldFingerprint=f.caps.fingerprint;
+    f.db.connection.prepare('UPDATE analysis_work_items SET checkpoint_json=? WHERE job_id=? AND entry_id=?').run(JSON.stringify({oldRuntimeStage:true}),parent.id,pending);
+    const oldCheckpoint=f.db.connection.prepare('SELECT checkpoint_json FROM analysis_work_items WHERE job_id=? AND entry_id=?').get(parent.id,pending);
+    f.caps.fingerprint='d'.repeat(64);
+    await expect(f.analysis.continue(parent.id,randomUUID())).rejects.toThrow('analysis_version_mismatch');
+    const faceCapability=f.caps.stages.face;
+    f.caps.stages.face={available:false,reasonCode:'runtime_unavailable'};
+    await expect(f.analysis.continue(parent.id,randomUUID(),true)).rejects.toThrow('runtime_unavailable');
+    expect(f.db.connection.prepare('SELECT COUNT(*) n FROM analysis_jobs WHERE parent_continuation_id=?').get(parent.id)?.n).toBe(0);
+    f.caps.stages.face=faceCapability;
+    const key=randomUUID(),child=await f.analysis.continue(parent.id,key,true);
+    expect(child.fingerprint).toBe(f.caps.fingerprint);expect(child.counts.entries).toBe(1);
+    expect(f.db.connection.prepare('SELECT entry_id,checkpoint_json FROM analysis_work_items WHERE job_id=?').all(child.id))
+      .toEqual([{entry_id:pending,checkpoint_json:'{}'}]);
+    expect(f.db.connection.prepare('SELECT checkpoint_json FROM analysis_work_items WHERE job_id=? AND entry_id=?').get(parent.id,pending)).toEqual(oldCheckpoint);
+    expect(f.journal.get(parent.id)?.fingerprint).toBe(oldFingerprint);
+    expect((await f.analysis.continue(parent.id,key,true)).id).toBe(child.id);
+    await f.waitForJob(child.id);
+    expect(f.db.connection.prepare('SELECT data_json FROM analysis_machine_runs WHERE entry_id=?').get(completed.entry_id)?.data_json).toBe(completed.data_json);
+  });
   it('refuses a second continuation but replays the first', async () => {
     let burned = false;
     const f = await coordinatorFixture({ count: 2, infer: a => {

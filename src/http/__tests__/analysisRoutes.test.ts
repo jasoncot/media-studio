@@ -12,6 +12,16 @@ const submissionId = '10000000-0000-4000-8000-000000000001';
 const entryId = '20000000-0000-4000-8000-000000000002';
 
 describe('analysis operator routes', () => {
+  it('passes the explicit current-runtime choice only through restart-remaining',async()=>{
+    const seen:boolean[]=[];
+    const routes=createAnalysisRoutes({analysis:{continue(_id:string,_key:string,currentRuntime=false){seen.push(currentRuntime);return Promise.resolve({id:randomUUID()});}}} as never);
+    const server=createServer((request,response)=>{void routes.handle(request,response,new AbortController().signal).catch(()=>response.writeHead(500).end());});
+    servers.push(server);await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const address=server.address();if(!address||typeof address==='string')throw Error('missing server');
+    const response=await fetch(`http://127.0.0.1:${address.port}/api/v1/analysis/jobs/${entryId}/restart-remaining`,{method:'POST',
+      headers:{'Content-Type':'application/json','Idempotency-Key':randomUUID()},body:'{}'});
+    expect(response.status).toBe(202);expect(seen).toEqual([true]);
+  });
   it('routes explicit grouping permission and face eligibility separately from crop review', async () => {
     const seen: string[] = [];
     const grouping = {

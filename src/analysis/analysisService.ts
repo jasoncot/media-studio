@@ -24,7 +24,7 @@ export function createAnalysisService({ db, journal, coordinator, authorizations
     },
     get(id) { requireUuid(id, 'invalid_analysis_id'); return journal.get(id); },
     retry(id, key) { available(); requireJob(id); return coordinator.retry(id, key); },
-    continue(id, key) { available(); requireJob(id); return coordinator.continue(id, key); },
+    continue(id, key, currentRuntime) { available(); requireJob(id); return coordinator.continue(id, key,currentRuntime); },
     cancel(id, key) {
       requireUuid(key, 'invalid_idempotency_key'); requireJob(id);
       const digest = actionDigest('analysis_cancel', { id });

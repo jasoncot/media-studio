@@ -30,7 +30,7 @@ const MESSAGES: Record<string, Message> = {
   analysis_already_continued: { text: 'This run has already been continued', action: null },
   analysis_nothing_to_continue: { text: 'Every image in this run is already finished', action: null },
   analysis_not_continuable: { text: "This run can't be continued", action: 'Start a new analysis' },
-  analysis_version_mismatch: { text: 'The analysis runtime changed since this run started', action: 'Start a new analysis' },
+  analysis_version_mismatch: { text: 'The analysis runtime changed since this run started', action: 'Continue unfinished analysis with the current build' },
   process_interrupted: { text: 'The studio restarted while this run was working', action: 'Retry' },
   purpose_grant_overlap: { text: 'These images are already authorized for this purpose', action: null },
   invalid_pilot_evidence: { text: 'The permission record is missing or too long', action: 'Enter where the permission is recorded (up to 512 characters)' },

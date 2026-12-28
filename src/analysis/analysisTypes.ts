@@ -41,7 +41,7 @@ export interface AnalysisCoordinator {
   wake(): void;
   cancel(jobId: string): Promise<void>;
   retry(jobId: string, key: string): Promise<AnalysisJob>;
-  continue(jobId: string, key: string): Promise<AnalysisJob>;
+  continue(jobId: string, key: string, currentRuntime?:boolean): Promise<AnalysisJob>;
   recover(options?: { deferWake: boolean }): Promise<void>;
   availability(): AnalysisAvailability;
   close(): Promise<void>;
@@ -52,7 +52,7 @@ export interface AnalysisService {
   get(jobId: string): AnalysisJob | null;
   retry(jobId: string, key: string): Promise<AnalysisJob>;
   cancel(jobId: string, key: string): Promise<AnalysisJob>;
-  continue(jobId: string, key: string): Promise<AnalysisJob>;
+  continue(jobId: string, key: string, currentRuntime?:boolean): Promise<AnalysisJob>;
   requestRender(entryId: string, purpose: Purpose, reviewId: string, revision: number, key: string): Promise<RenderReceipt>;
   capacity(): Promise<AnalysisCapacity>;
 }

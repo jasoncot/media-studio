@@ -88,11 +88,11 @@ export function createAnalysisRoutes(deps: { analysis: AnalysisService; authoriz
     if (draftChunk && method === 'PUT') { requireUuid(draftChunk[1], 'invalid_draft_id'); const body = await operatorBody(request, signal, ['operations']); sendOperatorJson(response, 200, drafts.append(draftChunk[1], Number(draftChunk[2]), body.operations, key)); return true; }
     const render = /^\/api\/v1\/analysis\/entries\/([^/]+)\/render$/.exec(path);
     if (render && method === 'POST') { const body = await operatorBody(request, signal, ['purpose', 'expectedRevision']); const p = purpose(String(body.purpose)); authorizations.requirePermit(render[1], p); sendOperatorJson(response, 202, await reviews.retryRender(render[1], p, Number(body.expectedRevision), key)); return true; }
-    const job = /^\/api\/v1\/analysis\/jobs\/([^/]+)(?:\/(retry|cancel|continue))?$/.exec(path);
+    const job = /^\/api\/v1\/analysis\/jobs\/([^/]+)(?:\/(retry|cancel|continue|restart-remaining))?$/.exec(path);
     if (job) {
       requireUuid(job[1], 'invalid_job_id');
       if (!job[2] && method === 'GET') { const page=operatorPage(url); const value = reports.job(job[1],page.after,page.limit); if (!value) throw new StudioError(404, 'analysis_job_not_found'); sendOperatorJson(response, 200, { job: value }); return true; }
-      if (job[2] && method === 'POST') { await operatorBody(request, signal, []); const result = job[2] === 'retry' ? await analysis.retry(job[1], key) : job[2] === 'cancel' ? await analysis.cancel(job[1], key) : await analysis.continue(job[1], key); sendOperatorJson(response, 202, { job: result }); return true; }
+      if (job[2] && method === 'POST') { await operatorBody(request, signal, []); const result = job[2] === 'retry' ? await analysis.retry(job[1], key) : job[2] === 'cancel' ? await analysis.cancel(job[1], key) : job[2]==='restart-remaining'?await analysis.continue(job[1],key,true):await analysis.continue(job[1], key); sendOperatorJson(response, 202, { job: result }); return true; }
     }
     const start = /^\/api\/v1\/submissions\/([^/]+)\/analysis$/.exec(path);
     if (start && method === 'POST') { requireUuid(start[1], 'invalid_submission_id'); const body = await operatorBody(request, signal, ['entryIds', 'purposes', 'mode']); const result = await analysis.start(analysisRequest({ ...body, submissionId: start[1] }), key); sendOperatorJson(response, result.replayed ? 200 : 202, { job: result }); return true; }

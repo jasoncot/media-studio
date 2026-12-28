@@ -17,9 +17,11 @@ export default function ReviewProgress({ collection }: { collection: ReturnType<
   const [revision, reload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [runtimeChanged,setRuntimeChanged]=useState(false);
   const stage = batch ? stageOf(batch) : null;
   const job = batch?.analysis?.jobId;
   const action = useStepKey('continue-' + job);
+  const restartAction=useStepKey('restart-'+job);
 
   useEffect(() => {
     if (!id) return;
@@ -49,16 +51,19 @@ export default function ReviewProgress({ collection }: { collection: ReturnType<
     return () => window.clearInterval(timer);
   }, [id, stage, collection.sync]);
 
-  async function resume() {
+  async function resume(currentRuntime=false) {
     if (!job || stage !== 'continue' || busy) return;
     setBusy(true);
     setError('');
     try {
-      await api.continueJob(job, action.key);
-      action.renew();
+      if(currentRuntime){await api.continueJob(job,restartAction.key,true);restartAction.renew();}
+      else {await api.continueJob(job, action.key);action.renew();}
+      setRuntimeChanged(false);
     } catch (reason) {
       if (!(reason instanceof ReviewApiError && reason.code === 'analysis_already_continued')) {
-        setError('Could not resume. Check this batch or retry.');
+        if(reason instanceof ReviewApiError&&reason.code==='analysis_version_mismatch') {
+          setRuntimeChanged(true);setError('This job used an older build. Continue its unfinished images with the current build.');
+        }else setError('Could not resume. Check this batch or retry.');
         return;
       }
     } finally {
@@ -79,8 +84,8 @@ export default function ReviewProgress({ collection }: { collection: ReturnType<
         </>
       )}
       {stage === 'continue' && (
-        <button disabled={busy} onClick={() => void resume()}>
-          Resume
+        <button disabled={busy} onClick={() => void resume(runtimeChanged)}>
+          {runtimeChanged?'Continue remaining with current build':'Resume'}
         </button>
       )}
       {stage === 'analysing' && <span>Analysing…</span>}

@@ -34,7 +34,7 @@ export interface StudioApi {
   job(jobId: string, signal?: AbortSignal): Promise<AnalysisJob>;
   /** One page (up to 100) of a run's per-image outcomes, and the run it continued. */
   outcomes(jobId: string, after: number, signal?: AbortSignal): Promise<{ parentContinuationId: string | null; outcomes: AnalysisEntryOutcome[]; nextAfter: number | null }>;
-  continueJob(jobId: string, key: string): Promise<AnalysisJob>;
+  continueJob(jobId: string, key: string, currentRuntime?:boolean): Promise<AnalysisJob>;
   retryJob(jobId: string, key: string): Promise<AnalysisJob>;
   cancelJob(jobId: string, key: string): Promise<AnalysisJob>;
   status(signal?: AbortSignal): Promise<StudioStatus>;
@@ -46,7 +46,7 @@ const authFailure = (error: unknown): boolean => error instanceof ReviewApiError
 export function createStudioApi(getCredential: () => string | null): StudioApi {
   const request = createRequest(getCredential);
   const named = (kind: 'photographers' | 'projects', after = 0, signal?: AbortSignal): Promise<NamedRecordPage> => request(`/api/v1/${kind}?after=${after}&limit=100`, signal);
-  const jobAction = async (jobId: string, action: 'continue' | 'retry' | 'cancel', key: string): Promise<AnalysisJob> => (await request<{ job: AnalysisJob }>(`/api/v1/analysis/jobs/${id(jobId)}/${action}`, undefined, 'POST', {}, key)).job;
+  const jobAction = async (jobId: string, action: 'continue' | 'retry' | 'cancel' | 'restart-remaining', key: string): Promise<AnalysisJob> => (await request<{ job: AnalysisJob }>(`/api/v1/analysis/jobs/${id(jobId)}/${action}`, undefined, 'POST', {}, key)).job;
   // A part that fails is reported as null, except a lost credential, which the caller must see.
   const part = async <T>(load: Promise<T>): Promise<T | null> => { try { return await load; } catch (error) { if (authFailure(error)) throw error; return null; } };
   return {
@@ -73,7 +73,7 @@ export function createStudioApi(getCredential: () => string | null): StudioApi {
       const job = (await request<{ job: AnalysisJob }>(`/api/v1/analysis/jobs/${id(jobId)}?after=${after}&limit=100`, signal)).job;
       return { parentContinuationId: job.parentContinuationId, outcomes: job.outcomes ?? [], nextAfter: job.nextOutcomeAfter ?? null };
     },
-    continueJob: (jobId, key) => jobAction(jobId, 'continue', key),
+    continueJob: (jobId, key, currentRuntime=false) => jobAction(jobId, currentRuntime?'restart-remaining':'continue', key),
     retryJob: (jobId, key) => jobAction(jobId, 'retry', key),
     cancelJob: (jobId, key) => jobAction(jobId, 'cancel', key),
     async status(signal) {

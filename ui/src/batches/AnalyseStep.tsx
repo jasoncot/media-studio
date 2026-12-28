@@ -70,13 +70,16 @@ export default function AnalyseStep({ api, batch, stage, flow, onChanged, onUnau
   const [enabled, setEnabled] = useState(true); const [runs, setRuns] = useState(0); const [busy, setBusy] = useState(false);
   const continued = useRef(new Set<string>()), enabledRef = useRef(enabled); enabledRef.current = enabled;
   const continueKey = useStepKey('continue'), retryKey = useStepKey('retry'), cancelKey = useStepKey('cancel');
+  const restartKey=useStepKey('restart-remaining');
+  const [runtimeChanged,setRuntimeChanged]=useState(false);
   const callbacks = useRef({ onChanged, onUnauthorized }); callbacks.current = { onChanged, onUnauthorized };
   const jobId = batch.analysis?.jobId ?? null;
-  const fail = useCallback((error: unknown): void => { if (isAuthFailure(error)) callbacks.current.onUnauthorized(); else setProblem(describeError(error)); }, []);
+  const fail = useCallback((error: unknown): void => { if(error instanceof ReviewApiError&&error.code==='analysis_version_mismatch')setRuntimeChanged(true);if (isAuthFailure(error)) callbacks.current.onUnauthorized(); else setProblem(describeError(error)); }, []);
 
-  const continueJob = useCallback(async (target: AnalysisJob, automatic: boolean): Promise<void> => {
+  const continueJob = useCallback(async (target: AnalysisJob, automatic: boolean, currentRuntime=false): Promise<void> => {
     continued.current.add(target.id); setProblem(null);
-    try { await api.continueJob(target.id, continueKey.key); continueKey.renew(); if (automatic) setRuns(count => count + 1); }
+    try { if(currentRuntime){await api.continueJob(target.id,restartKey.key,true);restartKey.renew();}
+      else {await api.continueJob(target.id, continueKey.key); continueKey.renew();}setRuntimeChanged(false);if (automatic) setRuns(count => count + 1); }
     catch (error) {
       // Another tab (or an earlier visit) already continued it: follow the batch's newest run instead.
       if (error instanceof ReviewApiError && error.code === 'analysis_already_continued') { callbacks.current.onChanged(); return; }
@@ -85,7 +88,7 @@ export default function AnalyseStep({ api, batch, stage, flow, onChanged, onUnau
       fail(error); return;
     }
     setContinueFailed(null); callbacks.current.onChanged();
-  }, [api, continueKey, fail]);
+  }, [api, continueKey, restartKey, fail]);
   const continueRef = useRef(continueJob); continueRef.current = continueJob;
 
   const polling = stage === 'analysing' || stage === 'continue';
@@ -134,6 +137,7 @@ export default function AnalyseStep({ api, batch, stage, flow, onChanged, onUnau
       <button className="primary" disabled={busy || !current} onClick={() => { if (current) void continueJob(current, false); }}>Continue analysis</button>
     </div>}
     {stage === 'retry' && <Problem message={describeReason(batch.analysis?.reasonCode ?? null)}><button disabled={busy || !jobId} onClick={() => void act(() => api.retryJob(jobId!, retryKey.key), retryKey.renew)}>Retry</button></Problem>}
+    {runtimeChanged&&(stage==='continue'||stage==='retry')&&<button disabled={busy||!current} onClick={()=>{if(current)void continueJob(current,false,true);}}>Continue remaining with current build</button>}
     {stage === 'analysing' && jobId && <button disabled={busy} onClick={() => { if (window.confirm('Cancel this analysis run? Images it already finished keep their results.')) void act(() => api.cancelJob(jobId, cancelKey.key), cancelKey.renew); }}>Cancel analysis</button>}
     {stage !== 'ready' && batch.analysis && <a className="button-link" href={routeHash({page:'review',submissionId:batch.submissionId})}>Review available images</a>}
     {stage === 'ready' && <a className="button-link" href={routeHash({ page: 'review', submissionId: batch.submissionId })}>Open in review</a>}

@@ -22,6 +22,25 @@ beforeEach(() => { vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(
 afterEach(() => { vi.useRealTimers(); cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('authorize and analyse', () => {
+  it('requires an explicit current-build continuation after the old runtime no longer matches',async()=>{
+    let restarted=false;
+    const calls=serve([
+      ['GET',`/api/v1/batches/${BATCH_ID}`,()=>json({batch:restarted?batch({upload:verified,import:{},purposes:PURPOSES as never,
+        analysis:{jobId:'child',state:'queued',counts:analysisJob('queued',null,0).counts}}):stopped(0)})],
+      ['GET',/^\/api\/v1\/analysis\/jobs\/job\?/,()=>json({job:analysisJob('interrupted','analysis_budget_exhausted',0)})],
+      ['GET',/^\/api\/v1\/analysis\/jobs\/child\?/,()=>json({job:analysisJob('queued',null,0,'child')})],
+      ['POST','/api/v1/analysis/jobs/job/continue',()=>json({error:'analysis_version_mismatch'},409)],
+      ['POST','/api/v1/analysis/jobs/job/restart-remaining',()=>{restarted=true;return json({job:analysisJob('queued',null,0,'child')},202);}]
+    ]);
+    open();
+    const normal=await screen.findByRole<HTMLButtonElement>('button',{name:'Continue analysis'});
+    await waitFor(()=>expect(normal.disabled).toBe(false));fireEvent.click(normal);
+    const current=await screen.findByRole('button',{name:'Continue remaining with current build'});
+    expect(posts(calls,'/api/v1/analysis/jobs/job/restart-remaining')).toHaveLength(0);
+    fireEvent.click(current);
+    await waitFor(()=>expect(posts(calls,'/api/v1/analysis/jobs/job/restart-remaining')).toHaveLength(1));
+    expect(posts(calls,'/api/v1/analysis/jobs/job/restart-remaining')[0].key).not.toBe(posts(calls,'/api/v1/analysis/jobs/job/continue')[0].key);
+  });
   it('authorizes then analyses the whole batch', async () => {
     const calls = serve([['GET', `/api/v1/batches/${BATCH_ID}`, () => json({ batch: authorizeStage() })],
       ['POST', '/api/v1/analysis/grants', () => json({ grantId: 'g', revision: 1, replayed: false }, 201)],

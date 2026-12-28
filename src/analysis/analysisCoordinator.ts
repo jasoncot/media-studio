@@ -142,13 +142,20 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
         recordAnalysisAction(db, key, 'analysis_retry', digest, { id }, { jobId: id }); return requireJob(id);
       }); wake(); return result;
     },
-    async continue(id, key) {
+    async continue(id, key, currentRuntime=false) {
       requireUuid(key, 'invalid_idempotency_key'); const parent = requireJob(id), caps = await runner.capabilities();
-      if (parent.kind !== 'analysis' || parent.fingerprint !== caps.fingerprint) throw new StudioError(409, 'analysis_version_mismatch');
+      if (parent.kind !== 'analysis' || !currentRuntime && parent.fingerprint !== caps.fingerprint) throw new StudioError(409, 'analysis_version_mismatch');
+      const changed=currentRuntime&&parent.fingerprint!==caps.fingerprint;
+      if(changed) {
+        const stages=parent.request.mode==='manual'?['prepare'] as const:parent.request.purposes.includes('exclusion_review')?
+          ['prepare','face','person','segment'] as const:['prepare','face'] as const;
+        for(const stage of stages)if(!caps.stages[stage].available)throw new StudioError(503,caps.stages[stage].reasonCode??'analysis_stage_unavailable');
+      }
       await finishPendingCleanup(id);
-      const digest = actionDigest('analysis_continue', { id });
+      const operation=currentRuntime?'analysis_restart_remaining':'analysis_continue';
+      const digest = actionDigest(operation, { id });
       const result = db.transaction(() => {
-        const old = readAction<{ id: string }>(db, key, 'analysis_continue', digest); if (old) { permits(old.id); return requireJob(old.id); }
+        const old = readAction<{ id: string }>(db, key, operation, digest); if (old) { permits(old.id); return requireJob(old.id); }
         // The parent stays interrupted after a continuation, so without this a second key (another tab) would fork a second child.
         if (c.prepare('SELECT 1 FROM analysis_jobs WHERE parent_continuation_id=?').get(id)) throw new StudioError(409, 'analysis_already_continued');
         if (requireJob(id).state !== 'interrupted') throw new StudioError(409, 'analysis_not_continuable');
@@ -157,9 +164,9 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
         for (const item of work) for (const permit of JSON.parse(String(item.permits_json)) as Permit[]) authorizations.assertCurrent(permit);
         if (Number(c.prepare("SELECT COUNT(*) AS n FROM analysis_jobs WHERE state IN ('queued','waiting_capacity')").get()?.n) >= 4) throw new StudioError(409, 'analysis_queue_full');
         const childId = randomUUID(), stamp = now(), request = { ...parent.request, entryIds: work.length <= 100 ? work.map(item => String(item.entry_id)) : null };
-        c.prepare("INSERT INTO analysis_jobs(id,kind,submission_id,request_json,selection_json,settings_json,fingerprint,parent_continuation_id,state,counts_json,created_at,updated_at) VALUES(?,'analysis',?,?,?,?,?,?,'queued',?,?,?)").run(childId, parent.request.submissionId, JSON.stringify(request), JSON.stringify(work.map(item => item.entry_id)), c.prepare('SELECT settings_json FROM analysis_jobs WHERE id=?').get(id)!.settings_json, parent.fingerprint, id, JSON.stringify({ ...emptyAnalysisCounts(), entries: work.length, pendingReviews: work.length }), stamp, stamp);
-        for (const [index, item] of work.entries()) c.prepare("INSERT INTO analysis_work_items(id,job_id,entry_id,ordinal,permits_json,state,checkpoint_json) VALUES(?,?,?,?,?,'queued',?)").run(randomUUID(), childId, item.entry_id, index + 1, item.permits_json, item.checkpoint_json);
-        recordAnalysisAction(db, key, 'analysis_continue', digest, { id: childId }, { jobId: childId }); return requireJob(childId);
+        c.prepare("INSERT INTO analysis_jobs(id,kind,submission_id,request_json,selection_json,settings_json,fingerprint,parent_continuation_id,state,counts_json,created_at,updated_at) VALUES(?,'analysis',?,?,?,?,?,?,'queued',?,?,?)").run(childId, parent.request.submissionId, JSON.stringify(request), JSON.stringify(work.map(item => item.entry_id)), changed?JSON.stringify({policy:1}):c.prepare('SELECT settings_json FROM analysis_jobs WHERE id=?').get(id)!.settings_json, changed?caps.fingerprint:parent.fingerprint, id, JSON.stringify({ ...emptyAnalysisCounts(), entries: work.length, pendingReviews: work.length }), stamp, stamp);
+        for (const [index, item] of work.entries()) c.prepare("INSERT INTO analysis_work_items(id,job_id,entry_id,ordinal,permits_json,state,checkpoint_json) VALUES(?,?,?,?,?,'queued',?)").run(randomUUID(), childId, item.entry_id, index + 1, item.permits_json, changed?'{}':item.checkpoint_json);
+        recordAnalysisAction(db, key, operation, digest, { id: childId }, { jobId: childId }); return requireJob(childId);
       }); wake(); return result;
     },
     async recover(options) {
