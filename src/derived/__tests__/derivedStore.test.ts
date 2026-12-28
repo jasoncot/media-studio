@@ -89,7 +89,8 @@ describe('durable derived files', () => {
     const workId = String(f.db.connection.prepare('SELECT id FROM analysis_work_items WHERE job_id=?').get(next.jobId)!.id);
     const permit = f.auth.requirePermit(next.entryId, 'crop_review');
     f.db.connection.prepare("INSERT INTO analysis_attempts VALUES(?,?,?,?,2,'storage-test',?,120000,3600000,?)").run(attemptId, next.jobId, workId, next.entryId, JSON.stringify([permit]), f.now());
-    f.db.connection.prepare('UPDATE analysis_jobs SET active_attempt_id=? WHERE id=?').run(attemptId, next.jobId);
+    f.db.connection.prepare('DELETE FROM analysis_active_attempts WHERE job_id=?').run(next.jobId);
+    f.db.connection.prepare('INSERT INTO analysis_active_attempts VALUES(?,?,?,?,?)').run(attemptId,next.jobId,workId,next.entryId,f.now());
     await f.derived.reserve(next, reservation);
     const second = await f.derived.stage(next, 'preview', f.stream(), f.spec);
     await f.derived.publish(next, [{ artifactId: second.id, permit, preparedId: null, reviewId: null, reviewRevision: null }]); await f.derived.finishImage(next);

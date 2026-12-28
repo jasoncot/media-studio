@@ -91,8 +91,9 @@ export interface AnalysisSource { relativePath: string; bytes: number; sha256: s
 export interface AnalysisJournal {
   start(request: AnalysisRequest, fingerprint: string, key: string, recognition?:boolean): AnalysisJob & { replayed: boolean };
   get(jobId: string): AnalysisJob | null;
-  claimNext(): AnalysisAttempt | null;
+  claimNext(jobId?:string): AnalysisAttempt | null;
   attempt(attemptId: string): AnalysisAttempt;
+  isActiveAttempt(attemptId:string):boolean;
   checkpoint(attemptId: string, change: AnalysisCheckpoint): void;
   prepareWorker(attemptId: string | null, kind: AnalysisWorkerRun['kind']): AnalysisWorkerRun;
   updateWorker(runId: string, change: { state?: AnalysisWorkerRun['state']; cgroupPath?: string | null }): void;

@@ -20,19 +20,30 @@ export function analysisJobFromRow(row: Row): AnalysisJob {
   return { reasonCode:row.reason_code===null||row.reason_code===undefined?null:String(row.reason_code), id: String(row.id), kind: row.kind as AnalysisJob['kind'], request: JSON.parse(String(row.request_json)) as AnalysisRequest, fingerprint: String(row.fingerprint), parentContinuationId: row.parent_continuation_id === null ? null : String(row.parent_continuation_id), state: row.state as AnalysisJob['state'], activeAttemptId: row.active_attempt_id === null ? null : String(row.active_attempt_id), elapsedMs: Number(row.elapsed_ms), counts: { ...emptyAnalysisCounts(), ...JSON.parse(String(row.counts_json)) as AnalysisCounts }, cleanupPending: row.cleanup_pending === 1, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) };
 }
 
-export function createAnalysisJournal({ db, authorizations, now }: { db: StudioDatabase; authorizations: PilotAuthorizations; now: () => number }): AnalysisJournal {
+export function createAnalysisJournal({ db, authorizations, now,concurrency=1 }: { db: StudioDatabase; authorizations: PilotAuthorizations; now: () => number;concurrency?:number }): AnalysisJournal {
+  if(!Number.isInteger(concurrency)||concurrency<1||concurrency>8)throw new StudioError(400,'invalid_analysis_concurrency');
   const c = db.connection;
   const job = analysisJobFromRow;
   const get = (id: string): AnalysisJob | null => { const row = c.prepare('SELECT * FROM analysis_jobs WHERE id=?').get(id); return row ? job(row) : null; };
   function attempt(id: string): AnalysisAttempt {
     const row = c.prepare('SELECT * FROM analysis_attempts WHERE id=?').get(id);
     const current=row?c.prepare('SELECT id,kind,state,active_attempt_id,elapsed_ms FROM analysis_jobs WHERE id=?').get(String(row.job_id)):null;
-    if (!row || !current || current.active_attempt_id !== id || !['processing', 'publishing'].includes(String(current.state))) throw new StudioError(409, 'analysis_attempt_conflict');
+    if (!row || !current || !isActiveAttempt(id)) throw new StudioError(409, 'analysis_attempt_conflict');
     const permits = JSON.parse(String(row.permits_json)) as Permit[];
     if (!permits.length) throw new StudioError(409, 'analysis_attempt_conflict');
     for (const permit of permits) authorizations.assertCurrent(permit);
     const checkpoint = c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(String(row.entry_id), analysisBudgetKey(db,String(current.id),String(row.fingerprint)));
     return { id, jobId: String(current.id), workItemId: String(row.work_item_id), entryId: String(row.entry_id), number: Number(row.number), fingerprint: String(row.fingerprint), permits, remainingImageMs: current.kind === 'render' ? 120_000 : Math.max(0, 120_000 - Number(checkpoint?.elapsed_ms ?? 0)), remainingJobMs: Math.max(0, 3_600_000 - Number(current.elapsed_ms)) };
+  }
+  function isActiveAttempt(id:string):boolean {
+    return !!c.prepare(`SELECT 1 FROM analysis_active_attempts l JOIN analysis_attempts a ON a.id=l.attempt_id
+      JOIN analysis_jobs j ON j.id=a.job_id WHERE a.id=? AND l.job_id=a.job_id AND l.work_item_id=a.work_item_id
+      AND l.entry_id=a.entry_id AND a.fingerprint=j.fingerprint AND j.state IN ('processing','publishing')`).get(id);
+  }
+  function outstanding(jobId:string):number {
+    return Number(c.prepare(`SELECT COALESCE(SUM(COALESCE(allocated_ms,CASE kind
+      WHEN 'prepare' THEN 25000 WHEN 'vision' THEN 60000 WHEN 'raster' THEN 20000 WHEN 'render' THEN 15000 ELSE 10000 END)),0) n
+      FROM analysis_worker_runs WHERE job_id=? AND state!='stopped'`).get(jobId)?.n??0);
   }
   function worker(row: Row): AnalysisWorkerRun {
     const kind = row.kind as AnalysisWorkerRun['kind'];
@@ -42,7 +53,8 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
       const j = c.prepare('SELECT kind,elapsed_ms FROM analysis_jobs WHERE id=?').get(String(row.job_id));
       if (!a || !j) throw new Error('analysis_worker_integrity_failure');
       const used = c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(a.entry_id, analysisBudgetKey(db,String(row.job_id),String(a.fingerprint)));
-      budgetMs = Math.min(budgetMs, 3_600_000 - Number(j.elapsed_ms), j.kind === 'render' ? 120_000 : 120_000 - Number(used?.elapsed_ms ?? 0));
+      budgetMs = row.allocated_ms!==null&&row.allocated_ms!==undefined?Number(row.allocated_ms):
+        Math.min(budgetMs, 3_600_000 - Number(j.elapsed_ms), j.kind === 'render' ? 120_000 : 120_000 - Number(used?.elapsed_ms ?? 0));
     }
     return { id: String(row.id), studioId: String(row.studio_id), jobId: row.job_id === null ? null : String(row.job_id), attemptId: row.attempt_id === null ? null : String(row.attempt_id), entryId: row.entry_id === null ? null : String(row.entry_id), kind, unitName: String(row.unit_name), cgroupPath: row.cgroup_path === null ? null : String(row.cgroup_path), state: row.state as AnalysisWorkerRun['state'], budgetMs: Math.max(0, budgetMs) };
   }
@@ -56,7 +68,7 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
     const row=c.prepare('SELECT * FROM analysis_worker_runs WHERE id=?').get(id);return row?worker(row):null;
   }
   return {
-    get, attempt, workers,getWorker,
+    get, attempt, workers,getWorker,isActiveAttempt,
     start(input, fingerprint, key, recognition=false) {
       requireUuid(input.submissionId, 'invalid_submission_id'); requireUuid(key, 'invalid_idempotency_key');
       if (!/^[a-f0-9]{64}$/.test(fingerprint)) throw new StudioError(400, 'invalid_analysis_fingerprint');
@@ -88,22 +100,34 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
         return { ...get(id)!, replayed: false };
       });
     },
-    claimNext() {
+    claimNext(jobId) {
       return db.transaction(() => {
-        if (c.prepare("SELECT 1 FROM analysis_worker_runs WHERE state!='stopped'").get()) return null;
-        const active = c.prepare("SELECT * FROM analysis_jobs WHERE state IN ('processing','publishing') ORDER BY created_at,id LIMIT 1").get();
-        if (active?.active_attempt_id) return null;
-        const next = active ?? c.prepare("SELECT * FROM analysis_jobs WHERE state IN ('queued','waiting_capacity') ORDER BY CASE state WHEN 'queued' THEN 0 ELSE 1 END,CASE WHEN kind='evaluation' AND json_extract(settings_json,'$.recognitionBackfill')=1 THEN 0 ELSE 1 END,created_at,id LIMIT 1").get();
-        if (!next) return null;
-        const work = c.prepare("SELECT * FROM analysis_work_items WHERE job_id=? AND state NOT IN ('complete','failed','skipped') ORDER BY ordinal LIMIT 1").get(next.id);
-        if (!work) return null;
+        if(Number(c.prepare('SELECT COUNT(*) n FROM analysis_active_attempts').get()?.n)>=concurrency)return null;
+        if(c.prepare(`SELECT 1 FROM analysis_worker_runs w WHERE w.state!='stopped' AND
+          (w.attempt_id IS NULL OR NOT EXISTS(SELECT 1 FROM analysis_active_attempts l WHERE l.attempt_id=w.attempt_id))`).get())return null;
+        const candidates=jobId?c.prepare("SELECT * FROM analysis_jobs WHERE id=? AND state IN ('queued','processing','publishing','waiting_capacity')").all(jobId):
+          c.prepare(`SELECT * FROM analysis_jobs WHERE state IN ('queued','processing','publishing','waiting_capacity')
+            ORDER BY CASE kind WHEN 'render' THEN 0 WHEN 'evaluation' THEN 1 ELSE 2 END,
+            CASE state WHEN 'processing' THEN 0 WHEN 'publishing' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,created_at,id`).all();
+        let next:Row|undefined,work:Row|undefined;
+        for(const candidate of candidates){
+          const pending=c.prepare(`SELECT w.* FROM analysis_work_items w WHERE w.job_id=? AND w.state NOT IN ('complete','failed','skipped')
+            AND NOT EXISTS(SELECT 1 FROM analysis_active_attempts l WHERE l.entry_id=w.entry_id OR l.work_item_id=w.id)
+            ORDER BY w.ordinal LIMIT 1`).get(candidate.id);
+          if(pending){next=candidate;work=pending;break;}
+        }
+        if(!next||!work)return null;
         for (const permit of JSON.parse(String(work.permits_json)) as Permit[]) authorizations.assertCurrent(permit);
-        const used = Number(c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(work.entry_id, analysisBudgetKey(db,String(next.id),String(next.fingerprint)))?.elapsed_ms ?? 0);
+        const budgetKey=analysisBudgetKey(db,String(next.id),String(next.fingerprint));
+        c.prepare('INSERT OR IGNORE INTO analysis_entry_checkpoints(entry_id,fingerprint) VALUES(?,?)').run(work.entry_id,budgetKey);
+        const used = Number(c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(work.entry_id,budgetKey)?.elapsed_ms ?? 0);
         if (next.kind !== 'render' && used >= 120_000 || Number(next.elapsed_ms) >= 3_600_000) throw new StudioError(409, 'analysis_budget_exhausted');
+        if(Number(next.elapsed_ms)+outstanding(String(next.id))>=3600000)return null;
         const id = randomUUID(), number = Number(c.prepare('SELECT COALESCE(MAX(number),0)+1 AS n FROM analysis_attempts WHERE work_item_id=?').get(work.id)?.n);
         c.prepare('INSERT INTO analysis_attempts VALUES(?,?,?,?,?,?,?,?,?,?)').run(id, next.id, work.id, work.entry_id, number, next.fingerprint, work.permits_json, next.kind === 'render' ? 120_000 : 120_000 - used, 3_600_000 - Number(next.elapsed_ms), now());
-        c.prepare("UPDATE analysis_jobs SET state='processing',active_attempt_id=?,updated_at=? WHERE id=?").run(id, now(), next.id);
+        c.prepare("UPDATE analysis_jobs SET state='processing',updated_at=? WHERE id=?").run(now(), next.id);
         c.prepare("UPDATE analysis_work_items SET state='processing' WHERE id=?").run(work.id);
+        c.prepare('INSERT INTO analysis_active_attempts VALUES(?,?,?,?,?)').run(id,next.id,work.id,work.entry_id,now());
         return attempt(id);
       });
     },
@@ -115,8 +139,12 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
         if (change.reasonCode !== undefined) c.prepare('UPDATE analysis_work_items SET reason_code=? WHERE id=?').run(change.reasonCode, a.workItemId);
         if (change.counts) c.prepare('UPDATE analysis_jobs SET counts_json=? WHERE id=?').run(JSON.stringify(change.counts), a.jobId);
         if (change.cleanupPending !== undefined) c.prepare('UPDATE analysis_jobs SET cleanup_pending=? WHERE id=?').run(Number(change.cleanupPending), a.jobId);
-        if (change.jobState) c.prepare('UPDATE analysis_jobs SET state=? WHERE id=?').run(change.jobState, a.jobId);
-        if (change.jobState && !['processing', 'publishing'].includes(change.jobState) || change.workState && ['complete', 'failed', 'skipped'].includes(change.workState)) c.prepare('UPDATE analysis_jobs SET active_attempt_id=NULL WHERE id=?').run(a.jobId);
+        if(change.workState&&['queued','complete','failed','skipped'].includes(change.workState))c.prepare('DELETE FROM analysis_active_attempts WHERE attempt_id=?').run(id);
+        if (change.jobState) {
+          const sibling=c.prepare('SELECT 1 FROM analysis_active_attempts WHERE job_id=? AND attempt_id!=?').get(a.jobId,id);
+          const state=sibling&&['queued','waiting_capacity'].includes(change.jobState)?'processing':change.jobState;
+          c.prepare('UPDATE analysis_jobs SET state=? WHERE id=?').run(state,a.jobId);
+        }
         c.prepare('UPDATE analysis_jobs SET updated_at=? WHERE id=?').run(now(), a.jobId);
       });
     },
@@ -125,9 +153,17 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
         if (!(kind in analysisStageBudgets) || (attemptId === null) !== (kind === 'probe')) throw new StudioError(409, 'analysis_attempt_conflict');
         const a = attemptId === null ? null : attempt(attemptId);
         if (a && Math.min(a.remainingImageMs, a.remainingJobMs) <= 0) throw new StudioError(409, 'analysis_budget_exhausted');
-        if (c.prepare("SELECT 1 FROM analysis_worker_runs WHERE state!='stopped'").get()) throw new StudioError(409, 'analysis_worker_active');
+        const running=c.prepare("SELECT attempt_id FROM analysis_worker_runs WHERE state!='stopped'").all();
+        if(attemptId===null?running.length>0:running.length>=concurrency||running.some(row=>row.attempt_id===attemptId||row.attempt_id===null))throw new StudioError(409,'analysis_worker_active');
+        let allocation:number=analysisStageBudgets[kind];
+        if(a){
+          const job=c.prepare('SELECT elapsed_ms FROM analysis_jobs WHERE id=?').get(a.jobId)!;
+          const remaining=3600000-Number(job.elapsed_ms)-outstanding(a.jobId);
+          if(remaining<=0)throw new StudioError(409,Number(job.elapsed_ms)>=3600000?'analysis_budget_exhausted':'analysis_budget_waiting');
+          allocation=Math.min(allocation,a.remainingImageMs,remaining);
+        }
         const id = randomUUID();
-        c.prepare("INSERT INTO analysis_worker_runs(id,job_id,attempt_id,entry_id,studio_id,kind,unit_name,state) VALUES(?,?,?,?,?,?,?,'prepared')").run(id, a?.jobId ?? null, attemptId, a?.entryId ?? null, db.studioId, kind, `studio-analysis-${db.studioId}-${id}.service`);
+        c.prepare("INSERT INTO analysis_worker_runs(id,job_id,attempt_id,entry_id,studio_id,kind,unit_name,state,allocated_ms) VALUES(?,?,?,?,?,?,?,'prepared',?)").run(id, a?.jobId ?? null, attemptId, a?.entryId ?? null, db.studioId, kind, `studio-analysis-${db.studioId}-${id}.service`,allocation);
         return worker(c.prepare('SELECT * FROM analysis_worker_runs WHERE id=?').get(id)!);
       });
     },

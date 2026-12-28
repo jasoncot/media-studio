@@ -18,7 +18,8 @@ export async function withRetainedInput<T>(ctx: OriginalContext, entryId: string
     if (!row) throw new StudioError(410, 'media_withdrawn');
     if (row.physical_state !== 'live' || !row.metadata_json) throw new StudioError(507, 'media_storage_corrupt');
     if (owner.kind === 'analysis' && !c.prepare(`SELECT 1 FROM analysis_attempts a JOIN analysis_jobs j ON j.id=a.job_id
-      WHERE a.id=? AND a.entry_id=? AND j.active_attempt_id=a.id AND j.state IN ('processing','publishing')`).get(owner.id, entryId)) throw new StudioError(409, 'analysis_attempt_conflict');
+      JOIN analysis_active_attempts l ON l.attempt_id=a.id AND l.job_id=a.job_id AND l.entry_id=a.entry_id AND l.work_item_id=a.work_item_id
+      WHERE a.id=? AND a.entry_id=? AND a.fingerprint=j.fingerprint AND j.state IN ('processing','publishing')`).get(owner.id, entryId)) throw new StudioError(409, 'analysis_attempt_conflict');
     return row;
   }
   const initial = current();
@@ -47,9 +48,9 @@ export async function reconcileAnalysisPins(ctx: OriginalContext, jobId: string)
   const c = ctx.db.connection;
   const stopped = (): void => { if (c.prepare("SELECT 1 FROM analysis_worker_runs WHERE job_id=? AND state!='stopped'").get(jobId)) throw new StudioError(409, 'media_in_use'); };
   stopped();
-  const pins = c.prepare("SELECT p.id,p.sha256 FROM source_pins p JOIN analysis_attempts a ON a.id=p.owner_id JOIN analysis_jobs j ON j.id=a.job_id WHERE p.kind='analysis' AND a.job_id=? AND j.active_attempt_id IS NOT a.id").all(jobId);
+  const pins = c.prepare("SELECT p.id,p.sha256 FROM source_pins p JOIN analysis_attempts a ON a.id=p.owner_id WHERE p.kind='analysis' AND a.job_id=? AND NOT EXISTS(SELECT 1 FROM analysis_active_attempts l WHERE l.attempt_id=a.id)").all(jobId);
   for (const pin of pins) await ctx.withBlob(String(pin.sha256), () => {
     stopped();
-    if (!ctx.activeSourcePins.has(String(pin.id))) c.prepare("DELETE FROM source_pins WHERE id=? AND kind='analysis' AND owner_id IN(SELECT a.id FROM analysis_attempts a JOIN analysis_jobs j ON j.id=a.job_id WHERE a.job_id=? AND j.active_attempt_id IS NOT a.id)").run(pin.id, jobId);
+    if (!ctx.activeSourcePins.has(String(pin.id))) c.prepare("DELETE FROM source_pins WHERE id=? AND kind='analysis' AND owner_id IN(SELECT a.id FROM analysis_attempts a WHERE a.job_id=? AND NOT EXISTS(SELECT 1 FROM analysis_active_attempts l WHERE l.attempt_id=a.id))").run(pin.id, jobId);
   });
 }

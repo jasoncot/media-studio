@@ -31,7 +31,7 @@ export interface DerivedContext {
   activeInputPins: Set<string>;
   db: StudioDatabase; config: StudioConfig; files: DerivedFiles; authorizations: PilotAuthorizations; now: () => number;
   owner(owner: ArtifactOwner, active: boolean): void;
-  stopped(jobId: string): void;
+  stopped(jobId: string, attemptId?: string): void;
   artifact(id: string): Artifact & { state: string; committed: boolean };
   permitForRef(row: Record<string, unknown>): { entryId: string; purpose: Purpose; generation: number; grantId: string };
 }

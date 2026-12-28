@@ -23,11 +23,16 @@ export async function openDerivedStore(deps: { config: StudioConfig; db: StudioD
   }
   const owner = (value: ArtifactOwner, active: boolean): void => {
     requireUuid(value.jobId, 'invalid_analysis_id'); requireUuid(value.attemptId, 'invalid_attempt_id'); requireUuid(value.entryId, 'invalid_entry_id');
-    const row = c.prepare(`SELECT j.state,j.active_attempt_id,a.id FROM analysis_attempts a JOIN analysis_jobs j ON j.id=a.job_id
+    const row = c.prepare(`SELECT j.state,l.attempt_id,a.id FROM analysis_attempts a JOIN analysis_jobs j ON j.id=a.job_id
+      LEFT JOIN analysis_active_attempts l ON l.attempt_id=a.id AND l.job_id=a.job_id AND l.entry_id=a.entry_id AND l.work_item_id=a.work_item_id
       WHERE a.id=? AND a.job_id=? AND a.entry_id=? AND a.fingerprint=j.fingerprint`).get(value.attemptId, value.jobId, value.entryId);
-    if (!row || active && (row.active_attempt_id !== value.attemptId || !['processing', 'publishing'].includes(String(row.state)))) throw new StudioError(409, 'analysis_attempt_conflict');
+    if (!row || active && (row.attempt_id !== value.attemptId || !['processing', 'publishing'].includes(String(row.state)))) throw new StudioError(409, 'analysis_attempt_conflict');
   };
-  const stopped = (jobId: string): void => { if (c.prepare("SELECT 1 FROM analysis_worker_runs WHERE job_id=? AND state!='stopped'").get(jobId)) throw new StudioError(409, 'media_in_use'); };
+  const stopped = (jobId: string, attemptId?: string): void => {
+    const running = attemptId ? c.prepare("SELECT 1 FROM analysis_worker_runs WHERE job_id=? AND attempt_id=? AND state!='stopped'").get(jobId, attemptId)
+      : c.prepare("SELECT 1 FROM analysis_worker_runs WHERE job_id=? AND state!='stopped'").get(jobId);
+    if (running) throw new StudioError(409, 'media_in_use');
+  };
   const artifact = (id: string): Artifact & { state: string; committed: boolean } => {
     requireUuid(id, 'invalid_artifact_id'); const row = c.prepare('SELECT * FROM derived_artifacts WHERE id=?').get(id);
     if (!row) throw new StudioError(404, 'derivative_not_found');

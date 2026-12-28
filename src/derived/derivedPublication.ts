@@ -7,7 +7,7 @@ export async function publishDerived(ctx: DerivedContext, owner: ArtifactOwner, 
   const c = ctx.db.connection;
   if (!uses.length || uses.length > 128) throw new StudioError(422, 'invalid_derivative_uses');
   function validate(): void {
-    ctx.owner(owner, true); ctx.stopped(owner.jobId);
+    ctx.owner(owner, true); ctx.stopped(owner.jobId, owner.attemptId);
     const permits = JSON.parse(String(c.prepare('SELECT permits_json FROM analysis_attempts WHERE id=?').get(owner.attemptId)!.permits_json)) as Permit[];
     for (const use of uses) {
       const artifact = ctx.artifact(use.artifactId);

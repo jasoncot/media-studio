@@ -16,6 +16,7 @@ export async function derivedFixture() {
   const permits = [auth.requirePermit(j.entry.id, 'crop_review'), auth.requirePermit(j.entry.id, 'exclusion_review')];
   f.db.connection.prepare(`INSERT INTO analysis_attempts VALUES(?,?,?,?,1,'storage-test',?,120000,3600000,?)`).run(attemptId, jobId, workId, j.entry.id, JSON.stringify(permits), f.now());
   const owner = { jobId, attemptId, entryId: j.entry.id };
+  f.db.connection.prepare('INSERT INTO analysis_active_attempts VALUES(?,?,?,?,?)').run(attemptId,jobId,workId,j.entry.id,f.now());
   const derived = await openDerivedStore({ config: f.config, db: f.db, authorizations: auth, now: f.now });
   registerCleanup(() => derived.close());
   const bytes = await sharp({ create: { width: 2, height: 1, channels: 3, background: '#ff0000' } }).webp().toBuffer();

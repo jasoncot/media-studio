@@ -390,6 +390,38 @@ CREATE TABLE grouping_separations(
 );
 ` }, { version: 26, sql: `
 CREATE INDEX analysis_active_worker_lookup ON analysis_worker_runs(job_id,id) WHERE state!='stopped';
+` }, { version: 27, sql: `
+DROP INDEX analysis_single_active_job;
+CREATE TABLE analysis_active_attempts(
+ attempt_id TEXT PRIMARY KEY REFERENCES analysis_attempts(id) ON DELETE CASCADE,
+ job_id TEXT NOT NULL REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+ work_item_id TEXT NOT NULL UNIQUE REFERENCES analysis_work_items(id) ON DELETE CASCADE,
+ entry_id TEXT NOT NULL UNIQUE REFERENCES import_entries(id),created_at INTEGER NOT NULL
+);
+CREATE INDEX analysis_active_attempt_jobs ON analysis_active_attempts(job_id);
+INSERT INTO analysis_active_attempts SELECT a.id,j.id,a.work_item_id,a.entry_id,a.started_at
+ FROM analysis_jobs j JOIN analysis_attempts a ON a.id=j.active_attempt_id
+ WHERE j.state IN ('processing','publishing');
+CREATE TRIGGER analysis_active_pointer_insert AFTER INSERT ON analysis_active_attempts BEGIN
+ UPDATE analysis_jobs SET active_attempt_id=(SELECT attempt_id FROM analysis_active_attempts
+  WHERE job_id=NEW.job_id ORDER BY created_at,attempt_id LIMIT 1) WHERE id=NEW.job_id;
+END;
+CREATE TRIGGER analysis_active_pointer_delete AFTER DELETE ON analysis_active_attempts BEGIN
+ UPDATE analysis_jobs SET active_attempt_id=(SELECT attempt_id FROM analysis_active_attempts
+  WHERE job_id=OLD.job_id ORDER BY created_at,attempt_id LIMIT 1) WHERE id=OLD.job_id;
+END;
+CREATE TRIGGER analysis_end_job_attempts AFTER UPDATE OF state ON analysis_jobs
+ WHEN NEW.state NOT IN ('processing','publishing') BEGIN
+ DELETE FROM analysis_active_attempts WHERE job_id=NEW.id;
+ UPDATE analysis_jobs SET active_attempt_id=NULL WHERE id=NEW.id;
+END;
+ALTER TABLE analysis_worker_runs ADD COLUMN allocated_ms INTEGER CHECK(allocated_ms>0 AND allocated_ms<=120000);
+CREATE TABLE analysis_attempt_cleanup(
+ attempt_id TEXT PRIMARY KEY REFERENCES analysis_attempts(id) ON DELETE CASCADE,
+ job_id TEXT NOT NULL REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+ created_at INTEGER NOT NULL,reason_code TEXT
+);
+CREATE INDEX analysis_cleanup_jobs ON analysis_attempt_cleanup(job_id);
 ` }];
 
 export function applyStudioMigrations(

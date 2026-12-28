@@ -2,8 +2,12 @@ import { StudioError } from '../errors';
 import type { DerivedContext } from './derivedTypes';
 
 export async function cleanupDerived(ctx: DerivedContext, jobId: string, attemptId?: string): Promise<void> {
-  ctx.stopped(jobId); const c = ctx.db.connection;
-  for (const pin of c.prepare('SELECT p.id FROM derived_job_pins p JOIN analysis_jobs j ON j.id=p.job_id WHERE p.job_id=? AND j.active_attempt_id IS NOT p.attempt_id').all(jobId)) {
+  ctx.stopped(jobId, attemptId); const c = ctx.db.connection;
+  const pins = c.prepare(`SELECT p.id FROM derived_job_pins p WHERE p.job_id=?
+    AND (? IS NULL OR p.attempt_id=?)
+    AND NOT EXISTS(SELECT 1 FROM analysis_active_attempts l WHERE l.attempt_id=p.attempt_id)`)
+    .all(jobId, attemptId ?? null, attemptId ?? null);
+  for (const pin of pins) {
     if (!ctx.activeInputPins.has(String(pin.id))) c.prepare('DELETE FROM derived_job_pins WHERE id=?').run(pin.id);
   }
   const artifacts = (attemptId ? c.prepare('SELECT id FROM derived_artifacts WHERE job_id=? AND attempt_id=?').all(jobId, attemptId) : c.prepare('SELECT id FROM derived_artifacts WHERE job_id=?').all(jobId)).map(row => String(row.id));
