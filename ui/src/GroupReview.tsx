@@ -6,6 +6,7 @@ import { requestKey } from './requestKey';
 import { usePrivateMedia } from './usePrivateMedia';
 import { useModelProfiles } from './useModelProfiles';
 import { RecordChoice } from './RecordSelect';
+import GroupingAutomation from './GroupingAutomation';
 
 function Face({face,session,onReady}:{face:GroupingFacePreview;session:Session;onReady:(ready:boolean)=>void}) {
   const media=usePrivateMedia(face.preview,'crop_review',session);
@@ -24,11 +25,12 @@ export default function GroupReview({api,session,onClose}:{api:ReviewApi;session
   const [pending,setPending]=useState<{face:GroupingFaceDTO;decision:'accept'|'reject'|'detach'|'label';key:string;profileRef?:string}|null>(null);
   const [labels,setLabels]=useState<Record<string,string>>({});
   const [saving,setSaving]=useState(false),[ready,setReady]=useState<Record<string,boolean>>({});
+  const [settings,setSettings]=useState(false),[automationEnabled,setAutomationEnabled]=useState(false);
   function name(ref:string|null) {return ref?profiles.models.find(model=>model.ref===ref)?.name??'Assigned model':'Anonymous group';}
   useEffect(()=>{
     const controller=new AbortController();setLoading(true);setError('');setReady({});
     void request<GroupingFacePage>('/api/v1/analysis/grouping/faces?limit=50',controller.signal)
-      .then(page=>{if(!controller.signal.aborted){setItems(page.items);setAfter(page.nextAfter);}})
+      .then(page=>{if(!controller.signal.aborted){setItems(page.items);setAfter(page.nextAfter);setAutomationEnabled(page.automationEnabled);}})
       .catch(()=>{if(!controller.signal.aborted)setError('Could not load face groups.');})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
@@ -58,13 +60,15 @@ export default function GroupReview({api,session,onClose}:{api:ReviewApi;session
   }
   return <main aria-label="Face groups">
     <header><h1>Face groups</h1><button disabled={saving} onClick={onClose}>Back to images</button></header>
-    <p>Review suggested likenesses and the model attached to each group. Automatic assignments are currently disabled.</p>
+    <p>Review suggested likenesses and the model attached to each group. Automatic assignments are {automationEnabled?'enabled under a validated policy':'currently disabled'}.</p>
+    <button disabled={saving} onClick={()=>setSettings(value=>!value)}>Automatic matching settings</button>
+    {settings&&<GroupingAutomation session={session} onChanged={()=>setRevision(value=>value+1)}/>}
     <button disabled={saving||loading} onClick={()=>{setPending(null);setRevision(value=>value+1);}}>Refresh groups</button>
     {error&&<p role="alert">{error}</p>}
     {pending&&<button disabled={saving} onClick={()=>void save(pending)}>Retry decision</button>}
     {!loading&&!items.length&&<p>No extracted faces are available yet. Recognition backfill must run before groups appear here.</p>}
     {items.map(face=><section key={face.embeddingId} style={{border:'1px solid #777',padding:16,marginBlock:16}}>
-      <h2>{name(face.profileRef)}</h2><p>{face.reviewed?'Reviewed reference':'Awaiting confirmation'}</p>
+      <h2>{name(face.profileRef)}</h2><p>{face.reviewed?'Reviewed reference':face.automatic?'Automatic match — awaiting confirmation':'Awaiting confirmation'}</p>
       <Face key={`${face.embeddingId}:${revision}`} face={face} session={session} onReady={value=>setReady(previous=>({...previous,[face.embeddingId]:value}))}/>
       <RecordChoice label="Group model" value={labels[face.groupId]??face.profileRef??''}
         options={profiles.models.map(model=>({id:model.ref,label:model.name??'Unnamed model'}))}
@@ -77,7 +81,7 @@ export default function GroupReview({api,session,onClose}:{api:ReviewApi;session
         <button disabled={loading||saving||!!pending||!ready[face.embeddingId]||!ready[`${face.embeddingId}:reference`]} onClick={()=>void save({face,decision:'accept',key:requestKey()})}>Same person — join group</button>
         <button disabled={loading||saving||!!pending||!ready[face.embeddingId]||!ready[`${face.embeddingId}:reference`]} onClick={()=>void save({face,decision:'reject',key:requestKey()})}>Different people</button>
       </>}
-      {face.membershipRevision>0&&<button disabled={loading||saving||!!pending} onClick={()=>void save({face,decision:'detach',key:requestKey()})}>Undo group match</button>}
+      {(face.membershipRevision>0||face.automatic)&&<button disabled={loading||saving||!!pending} onClick={()=>void save({face,decision:'detach',key:requestKey()})}>Undo group match</button>}
     </section>)}
     {loading&&<p role="status">Loading face groups…</p>}
     {after!==null&&<button disabled={loading||saving||!!pending} onClick={()=>void more()}>Load more faces</button>}

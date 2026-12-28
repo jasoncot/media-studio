@@ -19,6 +19,16 @@ import { readAnalysisRuntime } from '../runtimeInventory';
 import type { StudioDatabase } from '../../storage/storageTypes';
 import type { AnalysisJournal } from '../analysisTypes';
 import { createGroupingProposals, type GroupingCandidate } from './groupingProposals';
+import { createGroupingPolicies, type CandidateSettings, type EvaluationCase, type EvaluationLimits } from './groupingPolicies';
+
+export async function recordStoredEvaluation(config:StudioConfig,input:{candidate:CandidateSettings;cases:EvaluationCase[];referenceIds:string[];limits:EvaluationLimits}) {
+  const db=await openStudioDatabase(config),now=Date.now;
+  try {
+    const authorizations=createPilotAuthorizations({db,now}),eligibility=createGroupingEligibility({db,now});
+    const reports=createAnalysisReports({db,authorizations,now}),store=createGroupingStore({db,eligibility,reports,now});
+    return createGroupingPolicies({db,store,now}).record(input.candidate,input.cases,input.referenceIds,input.limits);
+  }finally{await db.close();}
+}
 
 /** Produces review suggestions on a copy; never applies candidate policy automatically. */
 export async function suggestStoredFaces(config:StudioConfig,candidate:GroupingCandidate) {

@@ -320,6 +320,21 @@ CREATE TABLE grouping_membership_reviews(
  UNIQUE(embedding_id,revision)
 );
 ALTER TABLE face_groups ADD COLUMN label_revision INTEGER NOT NULL DEFAULT 0;
+` }, { version: 19, sql: `
+CREATE TABLE grouping_policies(
+ id TEXT PRIMARY KEY,model_digest TEXT NOT NULL,candidate_json TEXT NOT NULL,report_json TEXT NOT NULL,
+ inputs_json TEXT NOT NULL,inputs_digest TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 0,
+ active INTEGER NOT NULL DEFAULT 0 CHECK(active IN (0,1)),approval_evidence TEXT,created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX grouping_active_policy ON grouping_policies(model_digest) WHERE active=1;
+CREATE TABLE grouping_auto_memberships(
+ embedding_id TEXT PRIMARY KEY REFERENCES grouping_embeddings(id) ON DELETE CASCADE,
+ proposal_id TEXT NOT NULL REFERENCES grouping_match_proposals(id) ON DELETE CASCADE,
+ anchor_id TEXT NOT NULL REFERENCES grouping_embeddings(id) ON DELETE CASCADE,
+ reference_id TEXT NOT NULL REFERENCES grouping_embeddings(id) ON DELETE CASCADE,
+ policy_id TEXT NOT NULL REFERENCES grouping_policies(id),
+ group_id TEXT NOT NULL REFERENCES face_groups(id),score REAL NOT NULL,created_at INTEGER NOT NULL
+);
 ` }];
 
 export function applyStudioMigrations(

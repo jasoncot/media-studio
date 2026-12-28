@@ -19,6 +19,7 @@ export function createGroupingProposals({db,store,now}: {
   db:StudioDatabase;store:ReturnType<typeof createGroupingStore>;now:()=>number;
 }) {
   const c=db.connection;
+  const snapshotDigests=new WeakMap<ReturnType<typeof store.references>,string>();
   function canonical(candidate:GroupingCandidate):GroupingCandidate {
     validateMatchingPolicy(candidate);
     if(!Number.isFinite(candidate.minimumFacePixels) || candidate.minimumFacePixels<=0 ||
@@ -37,24 +38,26 @@ export function createGroupingProposals({db,store,now}: {
   }
   function context(embeddingId:string,candidate:GroupingCandidate,snapshot?:ReturnType<typeof store.references>) {
     const references=snapshot??store.references(candidate.modelDigest);
+    let referenceSetDigest=snapshotDigests.get(references);
+    if(!referenceSetDigest){referenceSetDigest=digest(references.filter(face=>face.trusted));snapshotDigests.set(references,referenceSetDigest);}
     const query=references.find(row=>row.id===embeddingId);
     if(!query)throw new StudioError(409,'grouping_embedding_unavailable');
     const rejected=new Set(c.prepare(`SELECT group_id FROM grouping_membership_reviews
       WHERE embedding_id=? AND decision='reject'`).all(embeddingId).map(row=>String(row.group_id)));
-    const gallery=references.filter(row=>row.id!==embeddingId && !rejected.has(row.groupId))
+    const gallery=references.filter(row=>row.id!==embeddingId && row.trusted && !rejected.has(row.groupId))
       .map(row=>({...row,qualityAccepted:quality(row,candidate)}));
     // The whole gallery binds runner-up ambiguity, labels and permission, not just the winner.
-    return {query,gallery,galleryDigest:digest({query,gallery}),candidateDigest:digest(candidate)};
+    return {query,gallery,galleryDigest:digest({query,referenceSetDigest,rejected:[...rejected].sort()}),candidateDigest:digest(candidate)};
   }
   function read(row:Record<string,unknown>):GroupingSuggestion {
     return {id:String(row.id),embeddingId:String(row.embedding_id),decision:JSON.parse(String(row.decision_json)) as FaceMatch,
       candidateDigest:String(row.candidate_digest),galleryDigest:String(row.gallery_digest),automationApplied:false};
   }
   return {
-    assess(embeddingId:string,input:GroupingCandidate):GroupingSuggestion {
+    assess(embeddingId:string,input:GroupingCandidate,snapshot?:ReturnType<typeof store.references>):GroupingSuggestion {
       const candidate=canonical(input);
       // Permission pruning occurs before starting the decision transaction.
-      const {query,gallery,galleryDigest,candidateDigest}=context(embeddingId,candidate);
+      const {query,gallery,galleryDigest,candidateDigest}=context(embeddingId,candidate,snapshot);
       const decision=matchFace({...query,qualityAccepted:quality(query,candidate)},gallery,candidate);
       return db.transaction(()=>{
         store.assertBasis(query.basis);

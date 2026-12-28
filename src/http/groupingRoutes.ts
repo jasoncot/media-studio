@@ -7,19 +7,25 @@ import type { createGroupingMemberships } from '../analysis/grouping/groupingMem
 import type { AnalysisReports } from '../analysis/analysisTypes';
 import type { GroupingFacePage } from '../../shared/analysisDtos';
 import pins from '../../runtime/models.lock.json';
+import type {createGroupingPolicies} from '../analysis/grouping/groupingPolicies';
+import type {createGroupingAutomation} from '../analysis/grouping/groupingAutomation';
+import {StudioError} from '../errors';
 
-export function createGroupingRoutes({db,store,proposals,memberships,reports}: {
+export function createGroupingRoutes({db,store,proposals,memberships,reports,policies,automation}: {
   db:StudioDatabase;store:ReturnType<typeof createGroupingStore>;proposals:ReturnType<typeof createGroupingProposals>;
   memberships:ReturnType<typeof createGroupingMemberships>;reports:Pick<AnalysisReports,'entry'>;
+  policies?:ReturnType<typeof createGroupingPolicies>;automation?:ReturnType<typeof createGroupingAutomation>;
 }):OperatorRoutes {
   return {async handle(request,response,signal) {
     const url=new URL(request.url??'/','http://studio.invalid');
     if(url.pathname==='/api/v1/analysis/grouping/faces' && request.method==='GET') {
       const {after,limit}=operatorPage(url),references=store.references(pins.sface.sha256);
-      const page:GroupingFacePage={items:[],nextAfter:null,automationEnabled:false};
+      const projected=new Map((automation?.current(pins.sface.sha256)??references).map(face=>[face.id,face]));
+      const page:GroupingFacePage={items:[],nextAfter:null,automationEnabled:!!policies?.active(pins.sface.sha256)};
       const rows=db.connection.prepare('SELECT id,rowid seq FROM grouping_embeddings WHERE model_digest=? AND rowid>? ORDER BY rowid').iterate(pins.sface.sha256,after);
       for(const row of rows) {
-        const face=references.find(item=>item.id===row.id);
+        const face=projected.get(String(row.id));
+        const original=references.find(item=>item.id===row.id);
         if(!face)continue;
         if(page.items.length===limit)break;
         const report=reports.entry(face.basis.entryId,'crop_review');
@@ -29,9 +35,10 @@ export function createGroupingRoutes({db,store,proposals,memberships,reports}: {
         const referenceReport=reference?reports.entry(reference.basis.entryId,'crop_review'):null;
         page.items.push({embeddingId:face.id,entryId:face.basis.entryId,groupId:face.groupId,profileRef:face.profileRef,
           reviewed:face.trusted,membershipRevision:face.membershipRevision,groupRevision:face.groupRevision,box:face.basis.box,
+          automatic:face.groupId!==original?.groupId,
           uprightWidth:face.basis.uprightWidth,uprightHeight:face.basis.uprightHeight,
           preview:report.media.find(media=>media.kind==='preview')??null,
-          suggestion:proposal&&match&&reference&&referenceReport?.status==='available'&&match.groupId!==face.groupId?{id:proposal.id,groupId:match.groupId,
+          suggestion:proposal&&match&&reference&&referenceReport?.status==='available'&&match.groupId!==original?.groupId?{id:proposal.id,groupId:match.groupId,
             profileRef:match.profileRef,score:match.score,reference:{box:reference.basis.box,uprightWidth:reference.basis.uprightWidth,
               uprightHeight:reference.basis.uprightHeight,preview:referenceReport.media.find(media=>media.kind==='preview')??null}}:null});
         page.nextAfter=Number(row.seq);
@@ -40,6 +47,24 @@ export function createGroupingRoutes({db,store,proposals,memberships,reports}: {
       sendOperatorJson(response,200,page);return true;
     }
     const review=/^\/api\/v1\/analysis\/grouping\/faces\/([^/]+)\/membership$/.exec(url.pathname);
+    if(url.pathname==='/api/v1/analysis/grouping/policies'&&request.method==='GET') {
+      sendOperatorJson(response,200,{items:policies?.list()??[]});return true;
+    }
+    const policyAction=/^\/api\/v1\/analysis\/grouping\/policies\/([^/]+)\/(approve|disable)$/.exec(url.pathname);
+    if(policyAction&&request.method==='POST') {
+      if(!policies)throw new StudioError(503,'grouping_unavailable');
+      if(policyAction[2]==='approve') {
+        const body=await operatorBody(request,signal,['expectedRevision','evidence']);
+        sendOperatorJson(response,200,policies.approve(policyAction[1],body.expectedRevision as number,body.evidence as string,
+          request.headers['idempotency-key']?.toString()??''));
+      }else {await operatorBody(request,signal,[]);policies.disable(policyAction[1]);sendOperatorJson(response,200,{disabled:true});}
+      return true;
+    }
+    if(url.pathname==='/api/v1/analysis/grouping/automation/run'&&request.method==='POST') {
+      if(!automation)throw new StudioError(503,'grouping_unavailable');
+      const body=await operatorBody(request,signal,['limit','after']);
+      sendOperatorJson(response,200,automation.run(pins.sface.sha256,body.limit as number,body.after as number));return true;
+    }
     const label=/^\/api\/v1\/analysis\/grouping\/groups\/([^/]+)\/label$/.exec(url.pathname);
     if(label && request.method==='POST') {
       const body=await operatorBody(request,signal,['profileRef','expectedRevision']);

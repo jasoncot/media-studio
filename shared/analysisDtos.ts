@@ -91,9 +91,15 @@ export type GroupingPairDecision = 'same' | 'different' | 'unsure';
 export interface GroupingFacePreview {box:Rect;uprightWidth:number;uprightHeight:number;preview:DerivedReferenceDTO|null}
 export interface GroupingFaceDTO {
   embeddingId:string;entryId:string;groupId:string;profileRef:string|null;reviewed:boolean;
+  automatic?:boolean;
   membershipRevision:number;groupRevision:number;box:Rect;uprightWidth:number;uprightHeight:number;preview:DerivedReferenceDTO|null;
   suggestion:{id:string;groupId:string;profileRef:string|null;score:number;reference:GroupingFacePreview}|null;
 }
-export interface GroupingFacePage {items:GroupingFaceDTO[];nextAfter:number|null;automationEnabled:false}
+export interface GroupingFacePage {items:GroupingFaceDTO[];nextAfter:number|null;automationEnabled:boolean}
+export interface GroupingPolicyDTO {
+  id:string;modelDigest:string;revision:number;active:boolean;current:boolean;
+  report:{passed:boolean;counts:{samples:number;matched:number;falseAssociations:number};
+    bounds:{falseAssociation:number;missedMatch:number;manualReview:number}};
+}
 
 export interface AnalysisEntryOutcome { entryId:string; ordinal:number; state:string; prepared:boolean; completeness:'proposed'|'incomplete'|null; reasonCodes:string[] }

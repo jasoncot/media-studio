@@ -53,3 +53,11 @@ it('remounts previews after refresh so their readiness can be established again'
   fireEvent.click(screen.getByRole('button',{name:'Refresh groups'}));
   await waitFor(()=>expect(view.container.querySelector('image')).not.toBe(first));
 });
+it('keeps correction controls available for provisional automatic matches',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockImplementation(()=>Promise.resolve(new Response(JSON.stringify({items:[{...face,automatic:true,profileRef:'model-a'}],nextAfter:null,automationEnabled:true}),{status:200}))));
+  render(<GroupReview api={api} session={session} onClose={()=>undefined}/>);
+  await screen.findByText('Automatic match — awaiting confirmation');
+  expect(screen.getByRole('button',{name:'Undo group match'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Same person — join group'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Different people'})).toBeTruthy();
+});
