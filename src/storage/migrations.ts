@@ -388,6 +388,8 @@ CREATE TABLE grouping_separations(
  first_group_id TEXT NOT NULL REFERENCES face_groups(id),second_group_id TEXT NOT NULL REFERENCES face_groups(id),
  created_at INTEGER NOT NULL,PRIMARY KEY(first_group_id,second_group_id),CHECK(first_group_id!=second_group_id)
 );
+` }, { version: 26, sql: `
+CREATE INDEX analysis_active_worker_lookup ON analysis_worker_runs(job_id,id) WHERE state!='stopped';
 ` }];
 
 export function applyStudioMigrations(

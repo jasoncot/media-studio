@@ -66,7 +66,7 @@ export function createLinuxAnalysisRunner({ config, journal, authorizeRecognitio
     return packagePromise;
   }
   function valid(run: AnalysisWorkerRun): void {
-    const stored = journal.workers().find(row => row.id === run.id);
+    const stored = journal.getWorker(run.id);
     if (run.studioId !== config.studioId || run.unitName !== `studio-analysis-${config.studioId}-${run.id}.service` || !/^[a-f0-9-]{36}$/.test(run.id) || !stored || stored.unitName !== run.unitName || stored.studioId !== run.studioId || stored.kind !== run.kind || stored.jobId !== run.jobId || stored.attemptId !== run.attemptId || stored.entryId !== run.entryId) throw new StudioError(409, 'invalid_worker_identity');
   }
   function stop(run: AnalysisWorkerRun): Promise<AnalysisWorkerExit> {

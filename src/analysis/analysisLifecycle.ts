@@ -36,7 +36,7 @@ export function createAnalysisLifecycle(deps: { db: StudioDatabase; authorizatio
         const jobs = c.prepare('SELECT job_id,permits_json FROM analysis_work_items WHERE entry_id=?').all(entryId)
           .filter(item => (JSON.parse(String(item.permits_json)) as Permit[]).some(permit => permit.purpose === purpose && permit.generation === generation && permit.grantId === grantId)).map(item => String(item.job_id));
         for (const id of new Set(jobs)) await coordinator.cancel(id);
-        const stopped = await runner.recover(journal.workers().filter(run => run.jobId !== null && jobs.includes(run.jobId)));
+        const stopped = await runner.recover(journal.workers(undefined,true).filter(run => run.jobId !== null && jobs.includes(run.jobId)));
         if (stopped.blockedRunIds.length) throw new StudioError(503, 'worker_stop_unconfirmed');
         for (const id of new Set(jobs)) await deps.originals.reconcileAnalysisPins(id);
         db.transaction(() => {
@@ -65,7 +65,7 @@ export function createAnalysisLifecycle(deps: { db: StudioDatabase; authorizatio
       } catch { /* Keep the durable generation intent and file charges for retry. */ }
     }
     for (const row of c.prepare("SELECT id FROM analysis_jobs WHERE cleanup_pending=1 AND state IN ('completed','completed_with_issues','cancelled','withdrawn')").all()) {
-      try { const stopped = await runner.recover(journal.workers(String(row.id))); if (stopped.blockedRunIds.length) continue; await deps.originals.reconcileAnalysisPins(String(row.id)); await derived.cleanupOwner(String(row.id)); c.prepare('UPDATE analysis_jobs SET cleanup_pending=0 WHERE id=?').run(row.id); }
+      try { const stopped = await runner.recover(journal.workers(String(row.id),true)); if (stopped.blockedRunIds.length) continue; await deps.originals.reconcileAnalysisPins(String(row.id)); await derived.cleanupOwner(String(row.id)); c.prepare('UPDATE analysis_jobs SET cleanup_pending=0 WHERE id=?').run(row.id); }
       catch { /* Unreferenced files remain charged until a later cleanup. */ }
     }
   }

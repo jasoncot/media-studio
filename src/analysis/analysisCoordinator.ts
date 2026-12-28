@@ -41,7 +41,7 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
     c.prepare('UPDATE analysis_jobs SET counts_json=?,updated_at=? WHERE id=?').run(JSON.stringify(count), now(), jobId);
     if (['queued', 'processing', 'publishing'].includes(job.state) && !c.prepare("SELECT 1 FROM analysis_work_items WHERE job_id=? AND state NOT IN ('complete','failed','skipped')").get(jobId)) c.prepare('UPDATE analysis_jobs SET state=?,active_attempt_id=NULL,updated_at=? WHERE id=?').run(count.failed || count.incomplete ? 'completed_with_issues' : 'completed', now(), jobId);
   }
-  async function stop(jobId?: string): Promise<boolean> { const result = await runner.recover(journal.workers(jobId)); if (result.blockedRunIds.length) blocked = true; return result.blockedRunIds.length === 0; }
+  async function stop(jobId?: string): Promise<boolean> { const result = await runner.recover(journal.workers(jobId,true)); if (result.blockedRunIds.length) blocked = true; return result.blockedRunIds.length === 0; }
   async function finishPendingCleanup(jobId: string): Promise<void> {
     if (!requireJob(jobId).cleanupPending) return;
     if (!await stop(jobId)) throw new StudioError(503, 'worker_stop_unconfirmed');

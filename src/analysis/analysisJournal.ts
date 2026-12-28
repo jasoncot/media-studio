@@ -25,29 +25,38 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
   const job = analysisJobFromRow;
   const get = (id: string): AnalysisJob | null => { const row = c.prepare('SELECT * FROM analysis_jobs WHERE id=?').get(id); return row ? job(row) : null; };
   function attempt(id: string): AnalysisAttempt {
-    const row = c.prepare('SELECT * FROM analysis_attempts WHERE id=?').get(id), current = row ? get(String(row.job_id)) : null;
-    if (!row || !current || current.activeAttemptId !== id || !['processing', 'publishing'].includes(current.state)) throw new StudioError(409, 'analysis_attempt_conflict');
+    const row = c.prepare('SELECT * FROM analysis_attempts WHERE id=?').get(id);
+    const current=row?c.prepare('SELECT id,kind,state,active_attempt_id,elapsed_ms FROM analysis_jobs WHERE id=?').get(String(row.job_id)):null;
+    if (!row || !current || current.active_attempt_id !== id || !['processing', 'publishing'].includes(String(current.state))) throw new StudioError(409, 'analysis_attempt_conflict');
     const permits = JSON.parse(String(row.permits_json)) as Permit[];
     if (!permits.length) throw new StudioError(409, 'analysis_attempt_conflict');
     for (const permit of permits) authorizations.assertCurrent(permit);
-    const checkpoint = c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(String(row.entry_id), analysisBudgetKey(db,current.id,String(row.fingerprint)));
-    return { id, jobId: current.id, workItemId: String(row.work_item_id), entryId: String(row.entry_id), number: Number(row.number), fingerprint: String(row.fingerprint), permits, remainingImageMs: current.kind === 'render' ? 120_000 : Math.max(0, 120_000 - Number(checkpoint?.elapsed_ms ?? 0)), remainingJobMs: Math.max(0, 3_600_000 - current.elapsedMs) };
+    const checkpoint = c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(String(row.entry_id), analysisBudgetKey(db,String(current.id),String(row.fingerprint)));
+    return { id, jobId: String(current.id), workItemId: String(row.work_item_id), entryId: String(row.entry_id), number: Number(row.number), fingerprint: String(row.fingerprint), permits, remainingImageMs: current.kind === 'render' ? 120_000 : Math.max(0, 120_000 - Number(checkpoint?.elapsed_ms ?? 0)), remainingJobMs: Math.max(0, 3_600_000 - Number(current.elapsed_ms)) };
   }
   function worker(row: Row): AnalysisWorkerRun {
     const kind = row.kind as AnalysisWorkerRun['kind'];
     let budgetMs: number = analysisStageBudgets[kind];
     if (row.attempt_id !== null) {
       const a = c.prepare('SELECT entry_id,fingerprint FROM analysis_attempts WHERE id=?').get(String(row.attempt_id));
-      const j = get(String(row.job_id));
+      const j = c.prepare('SELECT kind,elapsed_ms FROM analysis_jobs WHERE id=?').get(String(row.job_id));
       if (!a || !j) throw new Error('analysis_worker_integrity_failure');
       const used = c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(a.entry_id, analysisBudgetKey(db,String(row.job_id),String(a.fingerprint)));
-      budgetMs = Math.min(budgetMs, 3_600_000 - j.elapsedMs, j.kind === 'render' ? 120_000 : 120_000 - Number(used?.elapsed_ms ?? 0));
+      budgetMs = Math.min(budgetMs, 3_600_000 - Number(j.elapsed_ms), j.kind === 'render' ? 120_000 : 120_000 - Number(used?.elapsed_ms ?? 0));
     }
     return { id: String(row.id), studioId: String(row.studio_id), jobId: row.job_id === null ? null : String(row.job_id), attemptId: row.attempt_id === null ? null : String(row.attempt_id), entryId: row.entry_id === null ? null : String(row.entry_id), kind, unitName: String(row.unit_name), cgroupPath: row.cgroup_path === null ? null : String(row.cgroup_path), state: row.state as AnalysisWorkerRun['state'], budgetMs: Math.max(0, budgetMs) };
   }
-  const workers = (id?: string): AnalysisWorkerRun[] => (id ? c.prepare('SELECT * FROM analysis_worker_runs WHERE job_id=? ORDER BY id').all(id) : c.prepare('SELECT * FROM analysis_worker_runs ORDER BY id').all()).map(worker);
+  function workers(jobId?:string,activeOnly=false):AnalysisWorkerRun[] {
+    const conditions:string[]=[],values:string[]=[];
+    if(jobId){conditions.push('job_id=?');values.push(jobId);}
+    if(activeOnly)conditions.push("state!='stopped'");
+    return c.prepare(`SELECT * FROM analysis_worker_runs${conditions.length?' WHERE '+conditions.join(' AND '):''} ORDER BY id`).all(...values).map(worker);
+  }
+  function getWorker(id:string):AnalysisWorkerRun|null {
+    const row=c.prepare('SELECT * FROM analysis_worker_runs WHERE id=?').get(id);return row?worker(row):null;
+  }
   return {
-    get, attempt, workers,
+    get, attempt, workers,getWorker,
     start(input, fingerprint, key, recognition=false) {
       requireUuid(input.submissionId, 'invalid_submission_id'); requireUuid(key, 'invalid_idempotency_key');
       if (!/^[a-f0-9]{64}$/.test(fingerprint)) throw new StudioError(400, 'invalid_analysis_fingerprint');
@@ -143,7 +152,7 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
       });
     },
     validateInput(run, input): AnalysisSource | null {
-      const stored = workers().find(row => row.id === run.id);
+      const stored = getWorker(run.id);
       if (!stored || stored.state === 'stopped' || stored.studioId !== run.studioId || stored.jobId !== run.jobId || stored.attemptId !== run.attemptId || stored.entryId !== run.entryId || stored.kind !== run.kind || stored.unitName !== run.unitName || input.kind !== run.kind) throw new StudioError(409, 'invalid_worker_identity');
       if (!Number.isSafeInteger(input.remainingMs) || input.remainingMs <= 0 || input.remainingMs > stored.budgetMs) throw new StudioError(409, 'invalid_worker_input');
       if (input.kind === 'probe') { if (input.runtime !== 'node' && input.runtime !== 'python' || input.probeInput !== undefined && input.probeInput !== 'none' && input.probeInput !== 'model') throw new StudioError(409, 'invalid_worker_input'); return null; }

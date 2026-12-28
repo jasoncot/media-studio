@@ -15,7 +15,7 @@ export function createMeasuredEvaluationRunner(native: AnalysisRunner,journal: A
     const began=performance.now(),record:EvaluationStageResources={runId:run.id,stage:run.kind,detector:input.kind==='vision'&&input.payload.evaluationDetector==='blazeface'?'blazeface':input.kind==='vision'?'yunet':null,elapsedMs:0,kernelMemoryPeakBytes:null,processTreeRssSamplePeakBytes:null,rssSampleCount:0,cpuUsageMicros:null,sampleIntervalMs:20,measurementIncomplete:false,confirmedStopped:false,terminalResultObserved:false,releaseSent:false,lastFrame:null,modelTimingsMs:null};stages.push(record);
     let session:Awaited<ReturnType<AnalysisRunner['start']>>;
     try { session=await native.start(run,input); } catch(error) { record.elapsedMs=performance.now()-began;record.measurementIncomplete=true;throw error; }
-    const path=journal.workers(run.jobId??undefined).find(value=>value.id===run.id)?.cgroupPath;
+    const path=journal.getWorker(run.id)?.cgroupPath;
     let root:string|null=null;try { if(path)root=cgroupRoot(path,run); } catch { record.measurementIncomplete=true; }
     let tail=Promise.resolve();
     async function sample():Promise<void> {

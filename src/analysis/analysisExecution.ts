@@ -40,7 +40,7 @@ export async function executeAnalysisEntry(deps: AnalysisExecutionDeps, attempt:
   const machine: MachineRun = { id: vision.faceRegions[0]?.runId ?? vision.personRegions[0]?.runId ?? randomUUID(), entryId: attempt.entryId, preparedId: preparation.prepared.id, fingerprint: attempt.fingerprint, faceRegions: vision.faceRegions, personRegions: vision.personRegions, maskArtifactId: generation?.artifacts[0].id ?? null, completeness: vision.completeness, reasonCodes: vision.reasonCodes };
   function commit(): undefined {
     signal.throwIfAborted(); journal.attempt(attempt.id);
-    if (journal.workers(attempt.jobId).some(run => run.state !== 'stopped')) throw new StudioError(503, 'worker_stop_unconfirmed');
+    if (journal.workers(attempt.jobId,true).length) throw new StudioError(503, 'worker_stop_unconfirmed');
     c.prepare('INSERT INTO analysis_machine_runs VALUES(?,?,?,?,?,?)').run(machine.id, attempt.entryId, machine.preparedId, attempt.fingerprint, JSON.stringify(machine), now());
     for (const permit of attempt.permits) c.prepare('INSERT INTO machine_run_uses VALUES(?,?,?,?)').run(machine.id, permit.purpose, permit.generation, permit.grantId);
     c.prepare('UPDATE analysis_work_items SET checkpoint_json=? WHERE id=?').run(JSON.stringify({ ...checkpoint, machineRunId: machine.id, completed: true, completeness: machine.completeness }), attempt.workItemId);

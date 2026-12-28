@@ -96,7 +96,8 @@ export interface AnalysisJournal {
   checkpoint(attemptId: string, change: AnalysisCheckpoint): void;
   prepareWorker(attemptId: string | null, kind: AnalysisWorkerRun['kind']): AnalysisWorkerRun;
   updateWorker(runId: string, change: { state?: AnalysisWorkerRun['state']; cgroupPath?: string | null }): void;
-  workers(jobId?: string): AnalysisWorkerRun[];
+  getWorker(runId:string):AnalysisWorkerRun|null;
+  workers(jobId?: string,activeOnly?:boolean): AnalysisWorkerRun[];
   validateInput(run: AnalysisWorkerRun, input: AnalysisWorkerInput): AnalysisSource | null;
   invalidate(entryId: string, purpose: Purpose, generation: number): void;
   recoverable(): AnalysisJob[];

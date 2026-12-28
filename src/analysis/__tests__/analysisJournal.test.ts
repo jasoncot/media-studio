@@ -1,8 +1,40 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it,vi } from 'vitest';
 import { analysisFixture } from './analysisFixtures';
 
 describe('analysis job and worker ownership', () => {
+  it('looks up one worker and lists active workers without discarding historical audit records',async()=>{
+    const f=await analysisFixture();f.journal.start(f.request,'a'.repeat(64),randomUUID());
+    const attempt=f.journal.claimNext()!;
+    for(let i=0;i<64;i++){const worker=f.journal.prepareWorker(attempt.id,'vision');f.journal.updateWorker(worker.id,{state:'stopped'});}
+    const active=f.journal.prepareWorker(attempt.id,'prepare');
+    expect(f.journal.getWorker(active.id)).toEqual(active);
+    expect(f.journal.getWorker(randomUUID())).toBeNull();
+    expect(f.journal.workers(undefined,true)).toEqual([active]);
+    expect(f.journal.workers(attempt.jobId,true)).toEqual([active]);
+    expect(f.journal.workers(randomUUID(),true)).toEqual([]);
+    expect(f.journal.workers(attempt.jobId)).toHaveLength(65);
+  });
+  it('checks attempt ownership and budgets without parsing the archive-sized job request',async()=>{
+    const f=await analysisFixture();const job=f.journal.start(f.request,'a'.repeat(64),randomUUID()),attempt=f.journal.claimNext()!;
+    const raw=String(f.db.connection.prepare('SELECT request_json FROM analysis_jobs WHERE id=?').get(job.id)!.request_json);
+    const parse=vi.spyOn(JSON,'parse');
+    try{expect(f.journal.attempt(attempt.id).remainingImageMs).toBe(120000);
+      expect(parse.mock.calls.some(([input])=>input===raw)).toBe(false);
+    }finally{parse.mockRestore();}
+  });
+  it('bounds input validation work independently of stopped worker history',async()=>{
+    const f=await analysisFixture();f.journal.start(f.request,'a'.repeat(64),randomUUID());const attempt=f.journal.claimNext()!;
+    for(let i=0;i<64;i++){const run=f.journal.prepareWorker(attempt.id,'prepare');f.journal.updateWorker(run.id,{state:'stopped'});}
+    await f.store.withRetainedInput(attempt.entryId,{kind:'analysis',id:attempt.id},source=>{
+      const run=f.journal.prepareWorker(attempt.id,'prepare'),queries=vi.spyOn(f.db.connection,'prepare');
+      try{
+        expect(f.journal.validateInput(run,{kind:'prepare',sourcePinId:source.pinId,payload:{},remainingMs:25000,fingerprint:'a'.repeat(64)})).toMatchObject({bytes:3,artifactKind:'source'});
+        expect(queries.mock.calls.length).toBeLessThan(32);
+      }finally{queries.mockRestore();f.journal.updateWorker(run.id,{state:'stopped'});}
+      return Promise.resolve();
+    });
+  });
   it('foreignAttemptCannotPublish', async () => {
     const f = await analysisFixture(); const job = f.journal.start(f.request, 'a'.repeat(64), randomUUID());
     const attempt = f.journal.claimNext()!;
