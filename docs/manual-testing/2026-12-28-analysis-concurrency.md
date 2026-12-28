@@ -24,7 +24,7 @@ Both runs verified:
 
 The first harness upload exceeded the existing four-MiB PATCH limit and received 413; the harness now uses one-MiB chunks. The next comparison caught startup configuration revalidation dropping the new concurrency setting: the four-slot service reported one. A subprocess/HTTP regression reproduced that failure and passed after the service's configuration projection was fixed. Both batches above were rerun after that correction. A subsequent run-deletion race was reproduced and corrected with a separate real lifecycle regression: finishing a sibling can no longer erase the durable cleanup intent for a deleted superseded run.
 
-Final automated checks passed after the lifecycle correction: server/UI/browser typechecks, lint, 566 server tests, 144 UI tests, 17 Python tests, build and Compose contract checks. Independent review and integration are pending.
+Final automated checks passed after the lifecycle correction: server/UI/browser typechecks, lint, 571 server tests, 144 UI tests, 17 Python tests, build and Compose contract checks. The independent review found three important lifecycle issues. Gated regressions reproduced each before correction: permission expiry during cleanup now interrupts only its job; late recognition cannot save after abort or lease loss; deleted superseded files are cleaned per stopped attempt even when their job waits for space. All focused regressions and the full checks passed after correction. Integration remains pending. A deferred status issue can temporarily show a capacity-blocked job as processing with zero active images until the next external/timer wake (at most 60 seconds).
 
 Pending operator checks:
 

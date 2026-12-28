@@ -6,7 +6,7 @@ import { actionDigest, readAction, recordAnalysisAction } from './analysisAction
 import { emptyAnalysisCounts,analysisBudgetKey } from './analysisJournal';
 import { executeAnalysisEntry, readEntryCheckpoint } from './analysisExecution';
 import type { AnalysisExecutionDeps, EntryCheckpoint } from './analysisExecution';
-import type { AnalysisAttempt, AnalysisCoordinator, Permit } from './analysisTypes';
+import type { AnalysisAttempt, AnalysisCheckpoint, AnalysisCoordinator, Permit } from './analysisTypes';
 import { executeRenderEntry } from './renderExecution';
 import { createAttemptCleanup } from './analysisAttemptCleanup';
 
@@ -56,9 +56,17 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
     c.prepare('UPDATE analysis_jobs SET cleanup_pending=0 WHERE id=?').run(jobId);
   }
   function interrupt(jobId:string,reason:string):void {
+    interruptions.delete(jobId);
     c.prepare("UPDATE analysis_jobs SET state='interrupted',reason_code=?,updated_at=? WHERE id=? AND state NOT IN ('cancel_requested','cancelled','withdrawn')").run(reason,now(),jobId);
     for(const item of active.values())if(item.attempt.jobId===jobId)item.controller.abort(new Error(reason));
     failedRender(jobId);
+  }
+  function checkpointAttempt(attempt:AnalysisAttempt,change:AnalysisCheckpoint):boolean {
+    try{journal.checkpoint(attempt.id,change);return true;}
+    catch(error){
+      if(!(error instanceof StudioError&&error.status===403))throw error;
+      interrupt(attempt.jobId,'purpose_ended');return false;
+    }
   }
   async function execute(attempt: AnalysisAttempt, controller: AbortController): Promise<void> {
     let error: unknown, failed = false;
@@ -73,9 +81,9 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
     const clean = await cleanup(attempt), job = requireJob(attempt.jobId);
     if (!journal.isActiveAttempt(attempt.id) || terminal(job.state) || job.state === 'cancel_requested') { settle(job.id); return; }
     const code = !clean ? 'derived_cleanup_pending' : controller.signal.aborted ? 'service_interrupted' : error instanceof StudioError ? error.code : 'analysis_io_failed';
-    if (!failed && clean) { journal.checkpoint(attempt.id, { workState: 'complete', reasonCode: null }); settle(job.id);if(job.kind==='analysis')deps.onAnalysisCompleted?.(attempt.entryId); return; }
+    if (!failed && clean) { if(!checkpointAttempt(attempt, { workState: 'complete', reasonCode: null }))return; settle(job.id);if(job.kind==='analysis')deps.onAnalysisCompleted?.(attempt.entryId); return; }
     if (!clean) { interrupt(job.id,code); settle(job.id); return; }
-    if (error instanceof StudioError && ['derived_quota_exceeded', 'derived_storage_unavailable'].includes(error.code)) { capacityWaits.add(job.id); journal.checkpoint(attempt.id, { workState: 'queued', jobState: 'waiting_capacity', reasonCode: error.code }); settle(job.id); return; }
+    if (error instanceof StudioError && ['derived_quota_exceeded', 'derived_storage_unavailable'].includes(error.code)) { capacityWaits.add(job.id); if(!checkpointAttempt(attempt, { workState: 'queued', jobState: 'waiting_capacity', reasonCode: error.code }))return; settle(job.id); return; }
     try { journal.attempt(attempt.id); }
     catch { interrupt(job.id,'purpose_ended'); return; }
     const budgetKey=analysisBudgetKey(db,attempt.jobId,attempt.fingerprint);
@@ -85,7 +93,7 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
     else failedRender(job.id);
     const interrupted = transient.has(code) || job.elapsedMs >= 3_600_000 || controller.signal.aborted;
     if(interrupted&&!retry)interruptions.set(job.id,code);
-    journal.checkpoint(attempt.id, { workState: retry || interrupted ? 'queued' : 'failed', ...(retry ? {jobState:'queued' as const}:{}), reasonCode: code });
+    if(!checkpointAttempt(attempt, { workState: retry || interrupted ? 'queued' : 'failed', ...(retry ? {jobState:'queued' as const}:{}), reasonCode: code }))return;
     settle(job.id);
   }
   function schedule():void {

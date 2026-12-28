@@ -50,6 +50,7 @@ export function createRecognitionExecution({db,journal,store,reports,originals,w
         for(const basis of bases) {
           signal.throwIfAborted();store.assertBasis(basis);
           const result=await workers.recognize(journal.attempt(attempt.id),basis,prepared.rgbArtifactId,signal);
+          signal.throwIfAborted();journal.attempt(attempt.id);
           if(result.status==='embedded'){store.save(basis,result.observation);embedded++;}
           else {store.recordReview(basis,pins.sface.sha256,result.reason);review++;}
         }

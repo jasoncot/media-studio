@@ -64,6 +64,23 @@ export function createAnalysisLifecycle(deps: { db: StudioDatabase; authorizatio
         c.prepare("UPDATE analysis_invalidations SET state='complete' WHERE id=?").run(row.id);
       } catch { /* Keep the durable generation intent and file charges for retry. */ }
     }
+    // A completed attempt can release deleted files even while its job is
+    // processing siblings or waiting for the space those files occupy.
+    for(const row of c.prepare(`SELECT i.attempt_id,i.job_id,a.entry_id FROM analysis_attempt_cleanup i
+      JOIN analysis_attempts a ON a.id=i.attempt_id WHERE i.reason_code='run_deleted'
+      AND NOT EXISTS(SELECT 1 FROM analysis_active_attempts l WHERE l.attempt_id=i.attempt_id)
+      AND NOT EXISTS(SELECT 1 FROM analysis_worker_runs w WHERE w.attempt_id=i.attempt_id AND w.state!='stopped')`).all()){
+      try{
+        const jobId=String(row.job_id),attemptId=String(row.attempt_id);
+        await deps.originals.reconcileAnalysisPins(jobId,attemptId);
+        await derived.finishImage({jobId,attemptId,entryId:String(row.entry_id)});
+        db.transaction(()=>{
+          c.prepare("DELETE FROM analysis_attempt_cleanup WHERE attempt_id=? AND reason_code='run_deleted'").run(attemptId);
+          c.prepare("UPDATE analysis_jobs SET cleanup_pending=EXISTS(SELECT 1 FROM analysis_attempt_cleanup WHERE job_id=?) WHERE id=? AND state!='cancel_requested'").run(jobId,jobId);
+        });
+        coordinator.wake();
+      }catch{ /* Pins or failed file removal retain this attempt's charge and intent. */ }
+    }
     for (const row of c.prepare("SELECT id FROM analysis_jobs WHERE cleanup_pending=1 AND state IN ('completed','completed_with_issues','cancelled','withdrawn') AND NOT EXISTS(SELECT 1 FROM analysis_active_attempts l WHERE l.job_id=analysis_jobs.id)").all()) {
       try { const stopped = await runner.recover(journal.workers(String(row.id),true)); if (stopped.blockedRunIds.length) continue; await deps.originals.reconcileAnalysisPins(String(row.id)); await derived.cleanupOwner(String(row.id)); c.prepare('DELETE FROM analysis_attempt_cleanup WHERE job_id=?').run(row.id); c.prepare('UPDATE analysis_jobs SET cleanup_pending=0 WHERE id=?').run(row.id); }
       catch { /* Unreferenced files remain charged until a later cleanup. */ }

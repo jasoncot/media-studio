@@ -6,6 +6,8 @@ import {createGroupingStore} from '../grouping/groupingStore';
 import {createRecognitionExecution} from '../grouping/recognitionExecution';
 import {admitRecognitionEvaluation} from '../grouping/groupingBackfill';
 import pins from '../../../runtime/models.lock.json';
+import {deferred} from './coordinatorFixtures';
+import type {RecognitionResult} from '../grouping/groupingWorker';
 
 it('extracts current eligible faces without replacing image analysis or saved reviews',async()=>{
   const f=await reviewFixture(),eligibility=createGroupingEligibility({db:f.db,now:f.now});
@@ -41,4 +43,26 @@ it('keeps detector and recognition image budgets separate',async()=>{
   expect(f.journal.attempt(attempt.id).remainingImageMs).toBe(118500);
   expect(f.db.connection.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(f.entryId,f.caps.fingerprint)?.elapsed_ms).toBe(120000);
   await f.coordinator.cancel(job.id);
+});
+
+it.each(['embedded','review'] as const)('rejects a late %s result after signal abort or lease loss',async status=>{
+  for(const ended of ['abort','lease'] as const){
+    const f=await reviewFixture(),eligibility=createGroupingEligibility({db:f.db,now:f.now});
+    eligibility.grantSubmission(f.original.job.submissionId,'release',randomUUID());
+    const store=createGroupingStore({db:f.db,eligibility,reports:f.reports,now:f.now});
+    const {job,attempt}=admitRecognitionEvaluation(f.db,f.journal,f.original.job.submissionId,f.entryId,f.caps.fingerprint);
+    await f.derived.reserve({jobId:job.id,attemptId:attempt.id,entryId:f.entryId},67108864);
+    const entered=deferred(),gate=deferred(),controller=new AbortController();let extracted=0;
+    const result:RecognitionResult=status==='review'?{status:'review',reason:'face_not_redetected'}:{status:'embedded',observation:{modelDigest:pins.sface.sha256,
+      workerFingerprint:f.caps.fingerprint,embedding:[1,...Array<number>(127).fill(0)],quality:{faceWidth:100,faceHeight:100,sharpness:50,clipped:false,detectorScore:.99}}};
+    const execute=createRecognitionExecution({db:f.db,journal:f.journal,store,reports:f.reports,originals:f.originals,
+      workers:{prepare:f.workers.prepare.bind(f.workers),recognize:async()=>{entered.resolve();await gate.promise;return result;}},onExtracted:()=>{extracted++;}});
+    const running=execute(attempt,controller.signal),rejected=expect(running).rejects.toThrow();
+    try{
+      await entered.promise;if(ended==='abort')controller.abort(new Error('cancelled'));else f.db.connection.prepare("UPDATE analysis_jobs SET state='interrupted' WHERE id=?").run(job.id);
+      gate.resolve();await rejected;
+      expect(f.db.connection.prepare('SELECT COUNT(*) n FROM grouping_embeddings').get()?.n).toBe(0);
+      expect(f.db.connection.prepare('SELECT COUNT(*) n FROM grouping_abstentions').get()?.n).toBe(0);expect(extracted).toBe(0);
+    }finally{gate.resolve();await running.catch(()=>undefined);await f.coordinator.cancel(job.id);}
+  }
 });

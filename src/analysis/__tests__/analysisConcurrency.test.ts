@@ -181,7 +181,7 @@ it('blocks further admissions and keeps cleanup intents when a worker cannot be 
   }finally{gate.resolve();f.setBlocked(false);}
 });
 
-it('keeps a deleted superseded run pending while a sibling image finishes',async()=>{
+it('cleans a deleted superseded run without disturbing an active sibling image',async()=>{
   const gate=deferred();
   const f=await coordinatorFixture({count:3,concurrency:4,infer:async(a)=>{if(a.entryId===f.entries[2].id)await gate.promise;return undefined;}});
   const drafts=createMaskDrafts(f),lifecycle=createAnalysisLifecycle({...f,drafts,streams:{abortEntry:()=>Promise.resolve(),close:()=>Promise.resolve()}});
@@ -192,10 +192,53 @@ it('keeps a deleted superseded run pending while a sibling image finishes',async
     const old=f.db.connection.prepare('SELECT id,prepared_id FROM analysis_machine_runs WHERE entry_id=?').get(f.entries[0].id)!;
     const next=await f.analysis.start({...f.request,entryIds:[f.entries[0].id]},randomUUID());await f.waitForJob(next.id);
     await lifecycle.deleteRun(f.entries[0].id,String(old.id),'crop_review',randomUUID());await lifecycle.sweep();
+    expect(f.journal.get(job.id)?.cleanupPending).toBe(false);
+    expect(f.db.connection.prepare('SELECT COUNT(*) n FROM analysis_active_attempts WHERE job_id=?').get(job.id)?.n).toBe(1);
     gate.resolve();await f.waitForJob(job.id);
-    expect(f.journal.get(job.id)?.cleanupPending).toBe(true);
     await lifecycle.sweep();expect(f.journal.get(job.id)?.cleanupPending).toBe(false);
     expect(f.db.connection.prepare('SELECT COUNT(*) n FROM derived_artifacts WHERE attempt_id IN(SELECT id FROM analysis_attempts WHERE job_id=? AND entry_id=?)').get(job.id,f.entries[0].id)?.n).toBe(0);
     expect(f.db.connection.prepare('SELECT COUNT(*) n FROM derived_refs WHERE prepared_id=?').get(old.prepared_id)?.n).toBe(0);
+  }finally{gate.resolve();}
+});
+
+it.each(['complete','capacity'] as const)('expires only the affected job when permission ends during %s cleanup',async mode=>{
+  const gate=deferred(),otherGate=deferred();let cleaning=false,otherEntered=false;
+  const f=await coordinatorFixture({count:2,concurrency:4,infer:async(a)=>{if(a.entryId===f.entries[1].id){otherEntered=true;await otherGate.promise;}return undefined;}});
+  const permit=f.authorizations.requirePermit(f.entries[0].id,'crop_review');
+  f.authorizations.revoke(permit.grantId,{expectedRevision:1,purposes:['crop_review'],entryIds:[f.entries[1].id]},randomUUID());
+  f.authorizations.grant({submissionId:f.request.submissionId,entryIds:[f.entries[1].id],purposes:['crop_review'],evidenceRef:'independent-current-grant',materialKind:'synthetic',expiresAt:null},randomUUID());
+  const finish=f.derived.finishImage.bind(f.derived),reserve=f.derived.reserve.bind(f.derived);
+  f.derived.finishImage=async owner=>{if(owner.entryId===f.entries[0].id){cleaning=true;await gate.promise;}await finish(owner);};
+  if(mode==='capacity')f.derived.reserve=(owner,bytes)=>owner.entryId===f.entries[0].id?Promise.reject(new StudioError(507,'derived_quota_exceeded')):reserve(owner,bytes);
+  try{
+    const job=await f.analysis.start({...f.request,entryIds:[f.entries[0].id]},randomUUID());await expect.poll(()=>cleaning).toBe(true);
+    const other=await f.analysis.start({...f.request,entryIds:[f.entries[1].id]},randomUUID());await expect.poll(()=>otherEntered).toBe(true);
+    f.db.connection.prepare('UPDATE pilot_grants SET expires_at=? WHERE id=?').run(f.now()+1,permit.grantId);f.advance(2);gate.resolve();
+    await f.waitForJob(job.id,'interrupted');expect(f.journal.get(job.id)?.reasonCode).toBe('purpose_ended');
+    expect(f.coordinator.availability()).toEqual({ready:true,reasonCode:null});
+    otherGate.resolve();await f.waitForJob(other.id);
+  }finally{gate.resolve();otherGate.resolve();}
+});
+
+it('releases a deleted run to unblock a job waiting for derived space',async()=>{
+  const gate=deferred();let fail=true;
+  const f=await coordinatorFixture({count:2,concurrency:4,infer:async(a)=>{
+    if(a.entryId===f.entries[1].id&&fail){await gate.promise;fail=false;throw new StudioError(507,'derived_quota_exceeded');}return undefined;
+  }});
+  const drafts=createMaskDrafts(f),lifecycle=createAnalysisLifecycle({...f,drafts,streams:{abortEntry:()=>Promise.resolve(),close:()=>Promise.resolve()}});
+  registerCleanup(()=>lifecycle.close());
+  try{
+    const job=await f.analysis.start(f.request,randomUUID());
+    await expect.poll(()=>f.db.connection.prepare('SELECT COUNT(*) n FROM analysis_machine_runs').get()?.n).toBe(1);
+    const old=f.db.connection.prepare('SELECT id,prepared_id FROM analysis_machine_runs WHERE entry_id=?').get(f.entries[0].id)!;
+    const next=await f.analysis.start({...f.request,entryIds:[f.entries[0].id]},randomUUID());await f.waitForJob(next.id);
+    gate.resolve();await f.waitForJob(job.id,'waiting_capacity');
+    const oldBytes=Number(f.db.connection.prepare("SELECT SUM(json_extract(a.metadata_json,'$.bytes')) n FROM derived_artifacts a JOIN analysis_attempts t ON t.id=a.attempt_id WHERE t.job_id=? AND t.entry_id=?").get(job.id,f.entries[0].id)?.n);
+    f.config.derivedQuotaBytes=67108864+f.derived.capacity().chargedBytes-oldBytes;
+    f.coordinator.wake();await expect.poll(()=>f.db.connection.prepare('SELECT COUNT(*) n FROM analysis_attempts WHERE job_id=? AND entry_id=?').get(job.id,f.entries[1].id)?.n).toBe(2);
+    await f.waitForJob(job.id,'waiting_capacity');
+    await lifecycle.deleteRun(f.entries[0].id,String(old.id),'crop_review',randomUUID());await lifecycle.sweep();
+    expect(f.db.connection.prepare('SELECT COUNT(*) n FROM derived_artifacts WHERE attempt_id IN(SELECT id FROM analysis_attempts WHERE job_id=? AND entry_id=?)').get(job.id,f.entries[0].id)?.n).toBe(0);
+    await f.waitForJob(job.id);expect(f.journal.get(job.id)?.cleanupPending).toBe(false);
   }finally{gate.resolve();}
 });

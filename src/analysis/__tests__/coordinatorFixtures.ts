@@ -39,7 +39,7 @@ export async function coordinatorFixture(options: { count?: number; concurrency?
   authorizations.grant({ submissionId: original.job.submissionId, entryIds: null, purposes: ['crop_review', 'exclusion_review'], evidenceRef: 'controlled-worker-boundary', materialKind: 'synthetic', expiresAt: null }, randomUUID());
   const config={...f.config,analysisConcurrency:options.concurrency??1};
   const journal = createAnalysisJournal({ db: f.db, authorizations, now: f.now,concurrency:config.analysisConcurrency });
-  const derived = await openDerivedStore({ config: f.config, db: f.db, authorizations, now: f.now }); registerCleanup(() => derived.close());
+  const derived = await openDerivedStore({ config, db: f.db, authorizations, now: f.now }); registerCleanup(() => derived.close());
   const capability = { available: true, reasonCode: null } as const;
   const caps: AnalysisCapabilities = { fingerprint: 'a'.repeat(64), stages: { prepare: capability, face: capability, person: capability, segment: capability, render: capability } };
   let blocked = false;
