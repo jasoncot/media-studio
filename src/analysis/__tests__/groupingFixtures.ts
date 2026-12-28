@@ -28,7 +28,7 @@ export async function groupingFixture() {
         quality:{faceWidth:100,faceHeight:100,sharpness:50,clipped:false,detectorScore:.99}}));
     }
   }
-  const policies=createGroupingPolicies({db:f.db,store,now:f.now}),proposals=createGroupingProposals({db:f.db,store,now:f.now});
+  const policies=createGroupingPolicies({db:f.db,store,now:f.now}),proposals=createGroupingProposals({db:f.db,store,now:f.now,currentPolicy:model=>policies.active(model)});
   const automation=createGroupingAutomation({db:f.db,store,policies,proposals,now:f.now});
   const cases=[{embeddingId:saved[1].id,expectedGroupId:saved[0].groupId,stratum:'ordinary'},
     {embeddingId:saved[2].id,expectedGroupId:null,stratum:'ordinary'}];

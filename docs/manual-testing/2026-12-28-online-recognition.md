@@ -24,6 +24,14 @@ group identities appear in image reports, model filters and assignment queues.
 They do not overwrite saved crop review snapshots. Automatic results remain
 provisional until reviewed. Fully matched images leave face confirmation.
 
+Under an approved policy, a qualifying unmatched face can seed a provisional
+anonymous group. New faces must match that original seed directly. Automatic
+members never become additional reference targets. A later competing seed can
+make an earlier match ambiguous, so new seeds schedule another matching pass.
+Naming a seed requires viewing that reference, or explicitly confirming its
+likeness first; an automatic member cannot silently name an unseen reference.
+Splits preserve separation constraints during subsequent matching passes.
+
 The **Continue remaining with current build** action is an explicit migration
 for interrupted detection jobs whose runtime differs. It creates a child job
 containing unfinished work; completed images and saved reviews remain intact.
@@ -48,7 +56,8 @@ Pending manual checks:
   Evaluate measured settings; no production threshold or real policy is enabled.
 - Verify the original detection continuation against the copied archive before
   selecting it on the live deployment.
-- Automatic expansion of unreviewed anonymous groups with safeguards against
-  transitive weak matches remains separate implementation work.
+- Validate provisional anonymous grouping on the copied archive, including a
+  mistaken early seed, near-ties, a split followed by another matching pass,
+  naming a reference, and revocation of unrelated policy evaluation evidence.
 
 No live deployment was rebuilt, restarted or reprocessed for these checks.

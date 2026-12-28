@@ -380,6 +380,14 @@ ALTER TABLE grouping_face_decisions ADD COLUMN target_json TEXT;
 DROP TRIGGER grouping_correct_embeddings;
 DROP TRIGGER grouping_correct_abstentions;
 ${preserveGroupingAppearances}
+` }, { version: 24, sql: `
+ALTER TABLE grouping_auto_memberships ADD COLUMN kind TEXT NOT NULL DEFAULT 'match'
+ CHECK(kind IN ('match','seed','provisional_match'));
+` }, { version: 25, sql: `
+CREATE TABLE grouping_separations(
+ first_group_id TEXT NOT NULL REFERENCES face_groups(id),second_group_id TEXT NOT NULL REFERENCES face_groups(id),
+ created_at INTEGER NOT NULL,PRIMARY KEY(first_group_id,second_group_id),CHECK(first_group_id!=second_group_id)
+);
 ` }];
 
 export function applyStudioMigrations(

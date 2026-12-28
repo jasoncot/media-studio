@@ -79,11 +79,11 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
     const pairs = createGroupingPairReviews({ db, eligibility: grouping, now });
     const groupStore=createGroupingStore({db,eligibility:grouping,reports:basisReports,now});
     recognitionStore=groupStore;
-    const groupProposals=createGroupingProposals({db,store:groupStore,now});
-    const memberships=createGroupingMemberships({db,store:groupStore,proposals:groupProposals,now});
     const groupPolicies=createGroupingPolicies({db,store:groupStore,now});
+    const groupProposals=createGroupingProposals({db,store:groupStore,now,currentPolicy:model=>groupPolicies.active(model)});
+    const memberships=createGroupingMemberships({db,store:groupStore,proposals:groupProposals,now});
     const automation=createGroupingAutomation({db,store:groupStore,policies:groupPolicies,proposals:groupProposals,now});
-    const groupCorrections=createGroupingCorrections({db,store:groupStore,now});
+    const groupCorrections=createGroupingCorrections({db,store:groupStore,now,faces:model=>automation.current(model)});
     matchJobs=createGroupingMatchJobs({db,automation,policies:groupPolicies,now});
     const recognitionRunner=releaseEvaluationResults(runner,journal);
     const recognitionDerivatives=createDerivativeWorkers({runner:recognitionRunner,journal,originals:core.originals,derived,authorizations});

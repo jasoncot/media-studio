@@ -4,6 +4,7 @@ import { StudioError } from '../../errors';
 import type { createGroupingStore, RecognitionObservation } from './groupingStore';
 import { matchFace, validateMatchingPolicy, type MatchingPolicy, type FaceMatch } from './groupingMatcher';
 import {canonicalGroupId} from './groupingGroupIds';
+import type {createGroupingPolicies} from './groupingPolicies';
 
 export interface GroupingCandidate extends MatchingPolicy {
   minimumFacePixels:number; minimumSharpness:number; minimumDetectorScore:number;
@@ -16,11 +17,16 @@ const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value))
 
 /** Evaluates and persists suggestions only. The candidate's enabled flag controls
  * evaluation of the matcher; it grants no authority to apply assignments. */
-export function createGroupingProposals({db,store,now}: {
+export function createGroupingProposals({db,store,now,currentPolicy}: {
   db:StudioDatabase;store:ReturnType<typeof createGroupingStore>;now:()=>number;
+  currentPolicy?:(model:string)=>ReturnType<ReturnType<typeof createGroupingPolicies>['active']>;
 }) {
   const c=db.connection;
   const snapshotDigests=new WeakMap<ReturnType<typeof store.references>,string>();
+  const snapshotPolicies=new WeakMap<ReturnType<typeof store.references>,ReturnType<NonNullable<typeof currentPolicy>>|null>();
+  const evidence=(face:ReturnType<typeof store.references>[number])=>{
+    const {groupRevision,...appearance}=face;void groupRevision;return appearance;
+  };
   function canonical(candidate:GroupingCandidate):GroupingCandidate {
     validateMatchingPolicy(candidate);
     if(!Number.isFinite(candidate.minimumFacePixels) || candidate.minimumFacePixels<=0 ||
@@ -39,16 +45,29 @@ export function createGroupingProposals({db,store,now}: {
   }
   function context(embeddingId:string,candidate:GroupingCandidate,snapshot?:ReturnType<typeof store.references>) {
     const references=snapshot??store.references(candidate.modelDigest);
+    // Only original, quality-qualified seeds may extend an anonymous group.
+    // Joined automatic members never enter the reference set.
+    if(!snapshotPolicies.has(references))snapshotPolicies.set(references,currentPolicy?.(candidate.modelDigest)??null);
+    const policy=snapshotPolicies.get(references);
+    const seedIds=new Set(policy?.candidate.evaluationDigest===candidate.evaluationDigest?
+      c.prepare(`SELECT embedding_id FROM grouping_auto_memberships WHERE kind='seed'
+        AND embedding_id=anchor_id AND embedding_id=reference_id AND policy_id=?`).all(policy.id).map(row=>String(row.embedding_id)):[]);
+    const seeds=references.filter(face=>seedIds.has(face.id)&&!face.trusted&&face.profileRef===null&&face.membershipRevision===0);
     let referenceSetDigest=snapshotDigests.get(references);
-    if(!referenceSetDigest){referenceSetDigest=digest(references.filter(face=>face.trusted));snapshotDigests.set(references,referenceSetDigest);}
+    if(!referenceSetDigest){referenceSetDigest=digest(references.filter(face=>face.trusted).map(evidence));snapshotDigests.set(references,referenceSetDigest);}
     const query=references.find(row=>row.id===embeddingId);
     if(!query)throw new StudioError(409,'grouping_embedding_unavailable');
     const rejected=new Set(c.prepare(`SELECT group_id FROM grouping_membership_reviews
       WHERE embedding_id=? AND decision='reject'`).all(embeddingId).map(row=>canonicalGroupId(db,String(row.group_id))));
-    const gallery=references.filter(row=>row.id!==embeddingId && row.trusted && !rejected.has(row.groupId))
-      .map(row=>({...row,qualityAccepted:quality(row,candidate)}));
+    const queryGroup=canonicalGroupId(db,query.groupId);
+    for(const separation of c.prepare('SELECT * FROM grouping_separations').all()) {
+      const first=canonicalGroupId(db,String(separation.first_group_id)),second=canonicalGroupId(db,String(separation.second_group_id));
+      if(first!==second){if(first===queryGroup)rejected.add(second);if(second===queryGroup)rejected.add(first);}
+    }
+    const gallery=references.filter(row=>row.id!==embeddingId && (row.trusted||seeds.some(seed=>seed.id===row.id)) && !rejected.has(row.groupId))
+      .map(row=>({...row,trusted:true,qualityAccepted:quality(row,candidate)}));
     // The whole gallery binds runner-up ambiguity, labels and permission, not just the winner.
-    return {query,gallery,galleryDigest:digest({query,referenceSetDigest,rejected:[...rejected].sort()}),candidateDigest:digest(candidate)};
+    return {query,gallery,galleryDigest:digest({query:evidence(query),referenceSetDigest,seeds:seeds.map(evidence),rejected:[...rejected].sort()}),candidateDigest:digest(candidate)};
   }
   function read(row:Record<string,unknown>):GroupingSuggestion {
     return {id:String(row.id),embeddingId:String(row.embedding_id),decision:JSON.parse(String(row.decision_json)) as FaceMatch,

@@ -48,7 +48,7 @@ export default function GroupReview({api,session,onClose}:{api:ReviewApi;session
     setSaving(true);setPending(action);setError('');
     try {
       if(action.decision==='label')await request(`/api/v1/analysis/grouping/groups/${encodeURIComponent(action.face.groupId)}/label`,undefined,'POST',
-        {profileRef:action.profileRef,expectedRevision:action.face.groupRevision},action.key);
+        {profileRef:action.profileRef,expectedRevision:action.face.groupRevision,reviewedFaceId:action.face.embeddingId},action.key);
       else await request(`/api/v1/analysis/grouping/faces/${encodeURIComponent(action.face.embeddingId)}/membership`,undefined,'POST',
         {expectedRevision:action.face.membershipRevision,proposalId:action.decision==='detach'?null:action.face.suggestion?.id??null,decision:action.decision},action.key);
       setPending(null);setRevision(value=>value+1);
@@ -79,8 +79,9 @@ export default function GroupReview({api,session,onClose}:{api:ReviewApi;session
         options={profiles.models.map(model=>({id:model.ref,label:model.name??'Unnamed model'}))}
         onChange={value=>setLabels(previous=>({...previous,[face.groupId]:value}))}
         disabled={loading||saving||!!pending||profiles.status!=='ready'}/>
-      <button disabled={loading||saving||!!pending||!ready[face.embeddingId]||!labels[face.groupId]}
+      <button disabled={loading||saving||!!pending||!ready[face.embeddingId]||!labels[face.groupId]||face.canLabel===false}
         onClick={()=>void save({face,decision:'label',profileRef:labels[face.groupId],key:requestKey()})}>Assign model to group</button>
+      {face.canLabel===false&&<p>Confirm the suggested likeness first, or assign the model while reviewing the group's reference face.</p>}
       {face.suggestion&&<><h3>Suggested likeness: {name(face.suggestion.profileRef)}</h3>
         <Face key={`${face.embeddingId}:reference:${revision}`} face={face.suggestion.reference} session={session} onReady={value=>setReady(previous=>({...previous,[`${face.embeddingId}:reference`]:value}))}/>
         <button disabled={loading||saving||!!pending||!ready[face.embeddingId]||!ready[`${face.embeddingId}:reference`]} onClick={()=>void save({face,decision:'accept',key:requestKey()})}>Same person — join group</button>

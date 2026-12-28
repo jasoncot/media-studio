@@ -6,9 +6,10 @@ import {actionDigest,readAction,recordAnalysisAction} from '../analysisActions';
 import type {createGroupingStore} from './groupingStore';
 
 interface CorrectionReceipt {groupId:string;revision:number;inputIds:string[];replayed:boolean}
-export function createGroupingCorrections({db,store,now}:{db:StudioDatabase;store:ReturnType<typeof createGroupingStore>;now:()=>number}) {
+export function createGroupingCorrections({db,store,now,faces}:{db:StudioDatabase;store:ReturnType<typeof createGroupingStore>;now:()=>number;
+  faces?:(model:string)=>ReturnType<typeof store.references>}) {
   const c=db.connection;
-  function all() {return c.prepare('SELECT DISTINCT model_digest FROM grouping_embeddings').all().flatMap(row=>store.references(String(row.model_digest)));}
+  function all() {return c.prepare('SELECT DISTINCT model_digest FROM grouping_embeddings').all().flatMap(row=>faces?faces(String(row.model_digest)):store.references(String(row.model_digest)));}
   function version(id:string,expected:number) {
     if(!Number.isSafeInteger(expected)||expected<0)throw new StudioError(400,'invalid_revision');
     const row=c.prepare('SELECT * FROM face_groups WHERE id=?').get(id);
@@ -82,6 +83,7 @@ export function createGroupingCorrections({db,store,now}:{db:StudioDatabase;stor
         return face;
       });
       const selectedIds=new Set(selected.map(face=>face.id));
+      const otherFaces=faces.filter(face=>face.groupId===sourceId&&!selectedIds.has(face.id));
       const remaining=faces.filter(face=>face.groupId===sourceId&&!selectedIds.has(face.id)&&face.trusted);
       return db.transaction(()=>{
         version(sourceId,expectedRevision);
@@ -91,6 +93,8 @@ export function createGroupingCorrections({db,store,now}:{db:StudioDatabase;stor
         for(const face of remaining)materialize(face,sourceId);
         const groupId=randomUUID();
         c.prepare('INSERT INTO face_groups(id,profile_ref,created_at) VALUES(?,NULL,?)').run(groupId,now());
+        const separated=new Set([sourceId,...otherFaces.map(face=>String(c.prepare('SELECT group_id FROM face_memberships WHERE embedding_id=?').get(face.id)!.group_id))]);
+        for(const oldGroup of separated)c.prepare('INSERT OR IGNORE INTO grouping_separations VALUES(?,?,?)').run(oldGroup,groupId,now());
         for(const face of selected) {
           materialize(face,groupId);
           c.prepare('DELETE FROM grouping_auto_memberships WHERE embedding_id=? OR anchor_id=? OR reference_id=?').run(face.id,face.id,face.id);

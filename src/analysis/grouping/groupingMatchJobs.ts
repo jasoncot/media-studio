@@ -27,12 +27,13 @@ export function createGroupingMatchJobs({db,automation,policies,now,batchSize=25
       if(policy?.id!==job.policy_id)throw new StudioError(409,'grouping_policy_changed');
       c.prepare("UPDATE grouping_match_jobs SET state='running',updated_at=? WHERE id=?").run(now(),job.id);
       const page=automation.run(String(job.model_digest),batchSize,Number(job.cursor));
+      if(page.newGroups)c.prepare('UPDATE grouping_match_jobs SET rerun=1 WHERE id=?').run(job.id);
       const prior=JSON.parse(String(job.counts_json)) as ReturnType<typeof empty>;
       const counts={matched:prior.matched+page.matched,review:prior.review+page.review,
         newGroups:prior.newGroups+page.newGroups,unchanged:prior.unchanged+page.unchanged};
       if(page.nextAfter!==null)c.prepare("UPDATE grouping_match_jobs SET state='queued',cursor=?,counts_json=?,updated_at=? WHERE id=?")
         .run(page.nextAfter,JSON.stringify(counts),now(),job.id);
-      else if(job.rerun)c.prepare("UPDATE grouping_match_jobs SET state='queued',cursor=0,counts_json=?,rerun=0,pass=pass+1,updated_at=? WHERE id=?")
+      else if(c.prepare('SELECT rerun FROM grouping_match_jobs WHERE id=?').get(job.id)?.rerun)c.prepare("UPDATE grouping_match_jobs SET state='queued',cursor=0,counts_json=?,rerun=0,pass=pass+1,updated_at=? WHERE id=?")
         .run(JSON.stringify(empty()),now(),job.id);
       else c.prepare("UPDATE grouping_match_jobs SET state='complete',counts_json=?,updated_at=? WHERE id=?").run(JSON.stringify(counts),now(),job.id);
     }catch(error){c.prepare("UPDATE grouping_match_jobs SET state='failed',reason_code=?,updated_at=? WHERE id=?")

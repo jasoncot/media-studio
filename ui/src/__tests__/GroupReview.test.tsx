@@ -62,3 +62,11 @@ it('keeps correction controls available for provisional automatic matches',async
   expect(screen.getByRole('button',{name:'Same person — join group'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'Different people'})).toBeTruthy();
 });
+
+it('requires seed confirmation before an automatic member can name its group',async()=>{
+  vi.stubGlobal('fetch',()=>Promise.resolve(new Response(JSON.stringify({items:[{...face,automatic:true,canLabel:false}],nextAfter:null,automationEnabled:true}),{status:200})));
+  const view=render(<GroupReview api={api} session={session} onClose={()=>undefined}/>);
+  await screen.findByRole('option',{name:'Alex'});fireEvent.load(view.container.querySelector('image')!);
+  fireEvent.change(screen.getByLabelText('Group model'),{target:{value:'model-a'}});
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Assign model to group'}).disabled).toBe(true);
+});

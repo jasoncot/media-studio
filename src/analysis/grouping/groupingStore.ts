@@ -67,7 +67,8 @@ export function createGroupingStore({db,eligibility,reports,now}: {
     c.prepare(`DELETE FROM face_groups WHERE NOT EXISTS(SELECT 1 FROM face_memberships m WHERE m.group_id=face_groups.id)
       AND NOT EXISTS(SELECT 1 FROM grouping_membership_reviews v WHERE v.group_id=face_groups.id)
       AND NOT EXISTS(SELECT 1 FROM face_group_redirects r WHERE r.source_id=face_groups.id OR r.target_id=face_groups.id)
-      AND NOT EXISTS(SELECT 1 FROM grouping_auto_memberships a WHERE a.group_id=face_groups.id)`).run();
+      AND NOT EXISTS(SELECT 1 FROM grouping_auto_memberships a WHERE a.group_id=face_groups.id)
+      AND NOT EXISTS(SELECT 1 FROM grouping_separations s WHERE s.first_group_id=face_groups.id OR s.second_group_id=face_groups.id)`).run();
   }
   return {
     basis,

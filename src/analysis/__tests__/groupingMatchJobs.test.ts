@@ -15,10 +15,12 @@ it('finishes bounded batches on the server and replays a completed start without
   f.jobs.start();
   await expect.poll(()=>f.jobs.latest(modelDigest)?.state).toBe('complete');
   const completed=f.jobs.latest(modelDigest)!;
-  expect(completed.counts).toEqual({matched:2,review:0,newGroups:1,unchanged:0});
+  expect(completed.pass).toBe(2);
+  expect(Object.values(completed.counts).reduce((sum,n)=>sum+n,0)).toBe(3);
   expect(f.jobs.enqueue(modelDigest,key)?.id).toBe(job.id);
   expect(f.db.connection.prepare('SELECT COUNT(*) n FROM grouping_match_jobs').get()?.n).toBe(1);
   expect(f.automation.current(modelDigest).find(face=>face.id===f.saved[3].id)?.profileRef).toBe('model-a');
+  expect(f.automation.current(modelDigest).find(face=>face.id===f.saved[2].id)).toMatchObject({automatic:true,profileRef:null,trusted:false});
 });
 it('recovers a persisted running cursor and completes the same job after restart',async()=>{
   const f=await fixture(),job=f.jobs.enqueue(modelDigest)!,first=f.automation.run(modelDigest,1);

@@ -14,6 +14,7 @@ import type {createGroupingCorrections} from '../analysis/grouping/groupingCorre
 import type {FaceGroupPage} from '../../shared/analysisDtos';
 import type {createGroupingMatchJobs} from '../analysis/grouping/groupingMatchJobs';
 import type {createRecognitionQueue} from '../analysis/grouping/recognitionQueue';
+import {requireUuid} from '../submissions/validation';
 
 export function createGroupingRoutes({db,store,proposals,memberships,reports,policies,automation,corrections,matchJobs,recognitionQueue}: {
   db:StudioDatabase;store:ReturnType<typeof createGroupingStore>;proposals:ReturnType<typeof createGroupingProposals>;
@@ -52,9 +53,9 @@ export function createGroupingRoutes({db,store,proposals,memberships,reports,pol
         const proposal=proposals.current(face.id,references),match=proposal?.decision.kind==='match'?proposal.decision:null;
         const reference=match?references.find(item=>item.id===match.referenceId):null;
         const referenceReport=reference?reports.entry(reference.basis.entryId,'crop_review'):null;
-        page.items.push({embeddingId:face.id,entryId:face.basis.entryId,groupId:face.groupId,profileRef:face.profileRef,
+        page.items.push({embeddingId:face.id,entryId:face.basis.entryId,groupId:face.groupId,profileRef:face.profileRef,canLabel:original?.groupId===face.groupId,
           reviewed:face.trusted,membershipRevision:face.membershipRevision,groupRevision:face.groupRevision,box:face.basis.box,
-          automatic:face.groupId!==original?.groupId,
+          automatic:face.automatic,
           uprightWidth:face.basis.uprightWidth,uprightHeight:face.basis.uprightHeight,
           preview:report.media.find(media=>media.kind==='preview')??null,
           suggestion:proposal&&match&&reference&&referenceReport?.status==='available'&&match.groupId!==original?.groupId?{id:proposal.id,groupId:match.groupId,
@@ -129,9 +130,10 @@ export function createGroupingRoutes({db,store,proposals,memberships,reports,pol
     }
     const label=/^\/api\/v1\/analysis\/grouping\/groups\/([^/]+)\/label$/.exec(url.pathname);
     if(label && request.method==='POST') {
-      const body=await operatorBody(request,signal,['profileRef','expectedRevision']);
+      const body=await operatorBody(request,signal,['profileRef','expectedRevision','reviewedFaceId']);
+      requireUuid(body.reviewedFaceId as string,'invalid_embedding_id');
       sendOperatorJson(response,200,memberships.label(label[1],body.profileRef as string,body.expectedRevision as number,
-        request.headers['idempotency-key']?.toString()??''));matchJobs?.enqueue(pins.sface.sha256);return true;
+        request.headers['idempotency-key']?.toString()??'',body.reviewedFaceId as string));matchJobs?.enqueue(pins.sface.sha256);return true;
     }
     if(review && request.method==='POST') {
       const body=await operatorBody(request,signal,['expectedRevision','proposalId','decision']);

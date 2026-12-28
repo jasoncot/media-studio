@@ -94,6 +94,7 @@ export type GroupingPairDecision = 'same' | 'different' | 'unsure';
 
 export interface GroupingFacePreview {box:Rect;uprightWidth:number;uprightHeight:number;preview:DerivedReferenceDTO|null}
 export interface GroupingFaceDTO {
+  canLabel?:boolean;
   embeddingId:string;entryId:string;groupId:string;profileRef:string|null;reviewed:boolean;
   automatic?:boolean;
   membershipRevision:number;groupRevision:number;box:Rect;uprightWidth:number;uprightHeight:number;preview:DerivedReferenceDTO|null;

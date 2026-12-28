@@ -47,9 +47,8 @@ export default function GroupCorrections({face,session,models,onChanged}:{face:G
         disabled={loading||busy||!!pending}/>
       <button disabled={loading||busy||!!pending||!selected} onClick={()=>{if(selected)void save({kind:'merge',key:requestKey(),
         body:{targetGroupId:selected.id,expectedRevision:face.groupRevision,targetRevision:selected.revision}});}}>Merge groups</button>
-      <button disabled={loading||busy||!!pending||face.automatic} onClick={()=>void save({kind:'split',key:requestKey(),
+      <button disabled={loading||busy||!!pending} onClick={()=>void save({kind:'split',key:requestKey(),
         body:{expectedRevision:face.groupRevision,faces:[{embeddingId:face.embeddingId,expectedRevision:face.membershipRevision}]}})}>Move this face to a separate group</button>
-      {face.automatic&&<p>Use Undo group match to separate this automatic assignment.</p>}
       {pending&&<button disabled={busy} onClick={()=>void save(pending)}>Retry correction</button>}
       <button disabled={busy} onClick={()=>{setPending(null);setReload(value=>value+1);onChanged();}}>Refresh available groups</button>
       {loading&&<p role="status">Loading existing groups…</p>}{error&&<p role="alert">{error}</p>}

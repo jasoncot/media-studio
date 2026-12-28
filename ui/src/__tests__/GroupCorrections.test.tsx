@@ -23,10 +23,10 @@ it('loads all group pages and merges by name with both group revisions',async()=
   const call=fetcher.mock.calls.find(call=>String(call[0]).endsWith('/source/merge'))!;
   expect(JSON.parse((call[1] as {body:string}).body) as unknown).toEqual({targetGroupId:'target',expectedRevision:3,targetRevision:5});
 });
-it('splits one face with its exact membership revision',async()=>{
+it.each([false,true])('splits one face with its exact membership revision (automatic=%s)',async automatic=>{
   const fetcher=vi.fn().mockImplementation(()=>Promise.resolve(new Response(JSON.stringify({items:[],nextAfter:null}),{status:200})));
   vi.stubGlobal('fetch',fetcher);
-  render(<GroupCorrections face={face} session={{credential:'operator'} as Session} models={[]} onChanged={()=>undefined}/>);
+  render(<GroupCorrections face={{...face,automatic}} session={{credential:'operator'} as Session} models={[]} onChanged={()=>undefined}/>);
   fireEvent.click(screen.getByRole('button',{name:'Group corrections'}));
   const split=screen.getByRole<HTMLButtonElement>('button',{name:'Move this face to a separate group'});
   await waitFor(()=>expect(split.disabled).toBe(false));fireEvent.click(split);
