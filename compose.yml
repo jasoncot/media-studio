@@ -15,6 +15,7 @@ services:
       STUDIO_MEDIA_PORT: "8792"
       STUDIO_MEDIA_DATA_DIRECTORY: /var/lib/studio-media
       STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY: /opt/studio-analysis-runtime
+      STUDIO_MEDIA_ANALYSIS_CONCURRENCY: "${STUDIO_MEDIA_ANALYSIS_CONCURRENCY:-4}"
       STUDIO_MEDIA_WORKER_RUNTIME_DIRECTORY: /app/dist/workers
       STUDIO_MEDIA_REVIEW_UI_DIRECTORY: /app/dist/ui
     ports:
@@ -32,9 +33,9 @@ services:
       - /var/tmp:size=16m,mode=1777
       - /var/log:size=64m,mode=755
       - /var/lib/systemd:size=16m,mode=755
-    mem_limit: 8g
-    cpus: 4.0
-    pids_limit: 256
+    mem_limit: "${STUDIO_MEDIA_CONTAINER_MEMORY:-16g}"
+    cpus: "${STUDIO_MEDIA_CONTAINER_CPUS:-8.0}"
+    pids_limit: ${STUDIO_MEDIA_CONTAINER_TASKS:-512}
     stop_grace_period: 30s
     restart: unless-stopped
     networks: [studio-bridge]

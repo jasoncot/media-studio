@@ -16,6 +16,7 @@ export interface StudioConfig {
   workerRuntimeDirectory: string;
   derivedQuotaBytes: number;
   analysisRuntimeDirectory: string;
+  analysisConcurrency: number;
   reviewUiDirectory: string;
   allowedHosts: string[];
 }
@@ -65,8 +66,11 @@ export function parseStudioConfig(env: NodeJS.ProcessEnv): StudioConfig {
   if (!/^\d+$/.test(derivedValue) || !Number.isSafeInteger(derivedQuotaBytes) || derivedQuotaBytes < 67_108_864) throw new Error('invalid_derived_quota');
   const analysisRuntimeDirectory = env.STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY ?? fileURLToPath(new URL('../.analysis-runtime', import.meta.url));
   if (!isAbsolute(analysisRuntimeDirectory)) throw new Error('absolute_analysis_runtime_required');
+  const concurrencyValue=env.STUDIO_MEDIA_ANALYSIS_CONCURRENCY??'1';
+  const analysisConcurrency=Number(concurrencyValue);
+  if(!/^[1-8]$/.test(concurrencyValue))throw new Error('invalid_analysis_concurrency');
   const reviewUiDirectory = env.STUDIO_MEDIA_REVIEW_UI_DIRECTORY ?? fileURLToPath(new URL('../dist/ui', import.meta.url));
   if (!isAbsolute(reviewUiDirectory)) throw new Error('absolute_review_ui_required');
   const allowedHosts = parseAllowedHosts(env.STUDIO_MEDIA_ALLOWED_HOSTS);
-  return { studioId, dataDirectory, adminSecret, host, containerMode, port, intakeQuotaBytes, originalQuotaBytes, workerRuntimeDirectory, derivedQuotaBytes, analysisRuntimeDirectory, reviewUiDirectory, allowedHosts };
+  return { studioId, dataDirectory, adminSecret, host, containerMode, port, intakeQuotaBytes, originalQuotaBytes, workerRuntimeDirectory, derivedQuotaBytes, analysisRuntimeDirectory, analysisConcurrency, reviewUiDirectory, allowedHosts };
 }

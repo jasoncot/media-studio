@@ -61,7 +61,7 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
     })(); return closing;
   };
   try {
-    const authorizations = createPilotAuthorizations({ db, now }), journal = createAnalysisJournal({ db, authorizations, now });
+    const authorizations = createPilotAuthorizations({ db, now }), journal = createAnalysisJournal({ db, authorizations, now, concurrency:config.analysisConcurrency });
     derived = await openDerivedStore({ config, db, authorizations, now });
     const runner = createLinuxAnalysisRunner({ config, journal, now,authorizeRecognition:(entry,payload)=>{
       if(!recognitionStore)throw new StudioError(503,'recognition_unavailable');
@@ -73,7 +73,7 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
       recognition:(attempt,signal)=>{
         if(!recognitionExecution)throw new StudioError(503,'recognition_unavailable');return recognitionExecution(attempt,signal);
       },onAnalysisCompleted:()=>{if(!closing)recognitionQueue?.wake();} });
-    const analysis = createAnalysisService({ db, journal, coordinator, authorizations, runner, derived, now });
+    const analysis = createAnalysisService({ db, journal, coordinator, authorizations, runner, derived, now, concurrency:config.analysisConcurrency });
     const basisReports = createAnalysisReports({ db, authorizations, now }), drafts = createMaskDrafts({ db, authorizations, now });
     const grouping = createGroupingEligibility({ db, now });
     const pairs = createGroupingPairReviews({ db, eligibility: grouping, now });

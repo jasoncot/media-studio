@@ -16,7 +16,8 @@ const required = [
   'platform: linux/amd64', '${STUDIO_MEDIA_HOST_ADDR:-127.0.0.1}:${STUDIO_MEDIA_HOST_PORT:-8792}:8792',
   'studio-data:/var/lib/studio-media', '/sys/fs/cgroup:/sys/fs/cgroup:rw',
   'cgroup: host', 'privileged: true', 'read_only: true', 'studio-bridge:',
-  'mem_limit: 8g', 'cpus: 4.0', 'pids_limit: 256', 'healthcheck:',
+  '${STUDIO_MEDIA_ANALYSIS_CONCURRENCY:-4}', '${STUDIO_MEDIA_CONTAINER_MEMORY:-16g}',
+  '${STUDIO_MEDIA_CONTAINER_CPUS:-8.0}', '${STUDIO_MEDIA_CONTAINER_TASKS:-512}', 'healthcheck:',
 ];
 for (const entry of required) if (!source.includes(entry)) throw new Error(`compose_contract_missing:${entry}`);
 if (/^    internal:\s*true$/m.test(source)) throw new Error('compose_internal_network_blocks_loopback_publication');
@@ -34,7 +35,16 @@ const env = {
 };
 const hostEnv = { ...process.env };
 delete hostEnv.STUDIO_MEDIA_HOST_ADDR;
+for(const key of ['STUDIO_MEDIA_ANALYSIS_CONCURRENCY','STUDIO_MEDIA_CONTAINER_CPUS','STUDIO_MEDIA_CONTAINER_MEMORY','STUDIO_MEDIA_CONTAINER_TASKS'])delete hostEnv[key];
 try {
+  for(const [overrides,expected] of [[{},[4,8,17179869184,512]],[{STUDIO_MEDIA_ANALYSIS_CONCURRENCY:'8',STUDIO_MEDIA_CONTAINER_CPUS:'12',STUDIO_MEDIA_CONTAINER_MEMORY:'24g',STUDIO_MEDIA_CONTAINER_TASKS:'768'},[8,12,25769803776,768]]]){
+    const configured=spawnSync('docker',['compose','--env-file',environmentFile,'-f',new URL('../compose.yml',import.meta.url).pathname,'config','--format','json'],{encoding:'utf8',env:{...hostEnv,...env,...overrides},maxBuffer:1000000});
+    if(configured.error)throw configured.error;
+    if(configured.status!==0)throw new Error('compose_resource_config_invalid');
+    const service=JSON.parse(configured.stdout).services['studio-media'];
+    const actual=[Number(service.environment.STUDIO_MEDIA_ANALYSIS_CONCURRENCY),Number(service.cpus),Number(service.mem_limit),Number(service.pids_limit)];
+    if(JSON.stringify(actual)!==JSON.stringify(expected))throw new Error('compose_resource_limits_invalid');
+  }
   const check = spawnSync('docker', ['compose', '--env-file', environmentFile, '-f', new URL('../compose.yml', import.meta.url).pathname, 'config'], { encoding: 'utf8', env: { ...hostEnv, ...env }, maxBuffer: 1_000_000 });
   if (check.error) throw check.error;
   if (check.status !== 0) throw new Error((check.stderr || check.stdout || 'compose_config_invalid').trim());

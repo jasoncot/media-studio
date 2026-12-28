@@ -25,6 +25,7 @@ export default function StatusPage({ status, onRefresh }: { status: StudioStatus
         <Row label="Import" ok={status.imports?.available === true} reason={status.imports?.reasonCode ?? null} />
       </ul>
       <h2>Analysis</h2>
+      {status.imageWorkers&&<p>{status.imageWorkers.active} of {status.imageWorkers.limit} image workers</p>}
       <ul className="status-list" aria-label="Analysis stages">
         {ANALYSIS_STAGES.map(stage => <Row key={stage} label={STAGE_LABELS[stage]} ok={status.analysis?.[stage].available === true} reason={status.analysis?.[stage].reasonCode ?? null} />)}
       </ul>

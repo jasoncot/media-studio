@@ -1,4 +1,4 @@
-import type { AnalysisEntryOutcome, AnalysisJob, Capability, GrantReceipt, Purpose } from '../../shared/analysisDtos';
+import type { AnalysisEntryOutcome, AnalysisJob, Capability, GrantReceipt, ImageWorkerCapacity, Purpose } from '../../shared/analysisDtos';
 import type { BatchPage, BatchSummary, BatchUploadState, NamedRecord, NamedRecordPage } from '../../shared/batchDtos';
 import { createRequest, ReviewApiError } from './request';
 
@@ -14,6 +14,7 @@ export interface StudioStatus {
   intake: { limitBytes: number; availableBytes: number } | null;
   imports: Capability | null;
   analysis: Record<AnalysisStage, Capability> | null;
+  imageWorkers?:{active:number;limit:number};
 }
 export interface StudioApi {
   photographers(after?: number, signal?: AbortSignal): Promise<NamedRecordPage>;
@@ -82,12 +83,13 @@ export function createStudioApi(getCredential: () => string | null): StudioApi {
         healthy,
         part(request<{ limitBytes: number; availableBytes: number }>('/api/v1/intake/capacity', signal)),
         part(request<{ workers: Capability }>('/api/v1/import-capacity', signal)),
-        part(request<{ workers: { stages: Record<AnalysisStage, Capability> } }>('/api/v1/analysis/capacity', signal)),
+        part(request<{ workers: { stages: Record<AnalysisStage, Capability> } }&Partial<ImageWorkerCapacity>>('/api/v1/analysis/capacity', signal)),
       ]);
       return {
         healthy: ok,
         intake: typeof intake?.availableBytes === 'number' ? { limitBytes: intake.limitBytes, availableBytes: intake.availableBytes } : null,
         imports: imports?.workers ? { available: imports.workers.available, reasonCode: imports.workers.reasonCode } : null,
+        ...(typeof analysis?.concurrency==='number'&&typeof analysis.activeImages==='number'?{imageWorkers:{active:analysis.activeImages,limit:analysis.concurrency}}:{}),
         analysis: analysis?.workers?.stages ? Object.fromEntries(ANALYSIS_STAGES.map(stage => [stage, { available: analysis.workers.stages[stage]?.available ?? false, reasonCode: analysis.workers.stages[stage]?.reasonCode ?? 'analysis_stage_unknown' }])) as Record<AnalysisStage, Capability> : null,
       };
     },

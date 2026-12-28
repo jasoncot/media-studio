@@ -8,6 +8,13 @@ const validEnvironment = {
 };
 
 describe('studio configuration', () => {
+  it('defaults to one image worker and permits four or eight explicitly',()=>{
+    expect(parseStudioConfig(validEnvironment)).toMatchObject({analysisConcurrency:1});
+    for(const limit of [4,8])expect(parseStudioConfig({...validEnvironment,STUDIO_MEDIA_ANALYSIS_CONCURRENCY:String(limit)})).toMatchObject({analysisConcurrency:limit});
+  });
+  it.each(['0','-1','1.5','9','4oops',''])('rejects invalid analysis concurrency %s',value=>{
+    expect(()=>parseStudioConfig({...validEnvironment,STUDIO_MEDIA_ANALYSIS_CONCURRENCY:value})).toThrow('invalid_analysis_concurrency');
+  });
   it('bounds derived storage and preserves explicit analysis runtime and UI paths', () => {
     expect(parseStudioConfig(validEnvironment)).toMatchObject({ derivedQuotaBytes: 21_474_836_480 });
     expect(parseStudioConfig({ ...validEnvironment, STUDIO_MEDIA_DERIVED_QUOTA_BYTES: '67108864', STUDIO_MEDIA_ANALYSIS_RUNTIME_DIRECTORY: '/tmp/analysis-runtime', STUDIO_MEDIA_REVIEW_UI_DIRECTORY: '/tmp/review-ui' }))

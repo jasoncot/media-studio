@@ -1,4 +1,4 @@
-import type { AnalysisAvailability, AnalysisCapabilities, AnalysisCounts, AnalysisJob, AnalysisRequest, AnalysisState, ArtifactKind, CropReviewInput, DerivedCapacity, EntryAnalysisReport, EntryFilter, EntryPage, ExclusionReviewInput, GrantPage, GrantReceipt, InvalidationReceipt, MachineRun, MaskChunkReceipt, MaskDraftDTO, MaskDraftInput, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RenderReceipt, ReviewReceipt, RevocationInput } from '../../shared/analysisDtos';
+import type { AnalysisAvailability, AnalysisCapabilities, AnalysisCounts, AnalysisJob, AnalysisRequest, AnalysisState, ArtifactKind, CropReviewInput, DerivedCapacity, EntryAnalysisReport, EntryFilter, EntryPage, ExclusionReviewInput, GrantPage, GrantReceipt, ImageWorkerCapacity, InvalidationReceipt, MachineRun, MaskChunkReceipt, MaskDraftDTO, MaskDraftInput, MaskOperation, PilotGrantInput, PreparedImage, Purpose, RenderReceipt, ReviewReceipt, RevocationInput } from '../../shared/analysisDtos';
 import type { Rect } from '../../shared/geometryTypes';
 import type { RetainedInput } from '../originals/retainedInputs';
 
@@ -46,7 +46,7 @@ export interface AnalysisCoordinator {
   availability(): AnalysisAvailability;
   close(): Promise<void>;
 }
-export interface AnalysisCapacity { workers: AnalysisCapabilities; derived: DerivedCapacity; availability: AnalysisAvailability; activeJobs: number; queuedJobs: number }
+export interface AnalysisCapacity extends ImageWorkerCapacity { workers: AnalysisCapabilities; derived: DerivedCapacity; availability: AnalysisAvailability; activeJobs: number; queuedJobs: number }
 export interface AnalysisService {
   start(request: AnalysisRequest, key: string): Promise<AnalysisJob & { replayed: boolean }>;
   get(jobId: string): AnalysisJob | null;

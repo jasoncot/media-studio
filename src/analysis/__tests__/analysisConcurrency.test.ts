@@ -15,6 +15,7 @@ it('fills four slots and completes a short image without stopping its three sibl
   try{
     const job=await f.analysis.start(f.request,randomUUID());
     await expect.poll(()=>entered.length).toBe(4);
+    expect(await f.analysis.capacity()).toMatchObject({concurrency:4,activeImages:4});
     expect(f.journal.workers(job.id,true)).toHaveLength(4);
     gates[0].resolve();await expect.poll(()=>entered.length).toBe(5);
     expect(f.journal.workers(job.id,true)).toHaveLength(4);

@@ -1,6 +1,7 @@
 import type { Matrix3, Point, Rect } from './geometryTypes';
 
 export type Purpose = 'crop_review' | 'exclusion_review';
+export interface ImageWorkerCapacity {concurrency:number;activeImages:number}
 export interface PilotGrantInput {
   submissionId: string; entryIds: string[] | null; purposes: Purpose[];
   evidenceRef: string; materialKind: 'synthetic' | 'authorized_pilot'; expiresAt: number | null;

@@ -75,7 +75,7 @@ export async function coordinatorFixture(options: { count?: number; concurrency?
   };
   const coordinator = createAnalysisCoordinator({ config, db: f.db, journal, authorizations, originals: f.store, derived, workers, runner, now: f.now,
     recognition:options.recognition }); registerCleanup(() => coordinator.close());
-  const analysis = createAnalysisService({ db: f.db, journal, coordinator, authorizations, runner, derived, now: f.now });
+  const analysis = createAnalysisService({ db: f.db, journal, coordinator, authorizations, runner, derived, now: f.now, concurrency:config.analysisConcurrency });
   if (options.recover !== false) await coordinator.recover({ deferWake: true });
   const request: AnalysisRequest = { submissionId: original.job.submissionId, entryIds: null, purposes: ['crop_review'], mode: 'automatic' };
   const waitForJob = async (id: string, state = 'completed'): Promise<void> => { await expect.poll(() => journal.get(id)?.state).toBe(state); };

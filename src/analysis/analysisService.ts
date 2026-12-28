@@ -8,7 +8,7 @@ import { actionDigest, readAction, recordAnalysisAction } from './analysisAction
 import { emptyAnalysisCounts } from './analysisJournal';
 import type { AnalysisCoordinator, AnalysisJournal, AnalysisRunner, AnalysisService, PilotAuthorizations } from './analysisTypes';
 
-export function createAnalysisService({ db, journal, coordinator, authorizations, runner, derived, now }: { db: StudioDatabase; journal: AnalysisJournal; coordinator: AnalysisCoordinator; authorizations: PilotAuthorizations; runner: AnalysisRunner; derived: DerivedStore; now: () => number }): AnalysisService {
+export function createAnalysisService({ db, journal, coordinator, authorizations, runner, derived, now, concurrency=1 }: { db: StudioDatabase; journal: AnalysisJournal; coordinator: AnalysisCoordinator; authorizations: PilotAuthorizations; runner: AnalysisRunner; derived: DerivedStore; now: () => number; concurrency?:number }): AnalysisService {
   const c = db.connection;
   const available = (): void => { const status = coordinator.availability(); if (!status.ready) throw new StudioError(503, status.reasonCode ?? 'analysis_unavailable'); };
   const requireJob = (id: string): AnalysisJob => { requireUuid(id, 'invalid_analysis_id'); const job = journal.get(id); if (!job) throw new StudioError(404, 'analysis_not_found'); return job; };
@@ -63,7 +63,7 @@ export function createAnalysisService({ db, journal, coordinator, authorizations
       }); coordinator.wake(); return result;
     },
     async capacity() {
-      return { workers: await runner.capabilities(), derived: derived.capacity(), availability: coordinator.availability(), activeJobs: Number(c.prepare("SELECT COUNT(*) AS n FROM analysis_jobs WHERE state IN ('processing','publishing','cancel_requested')").get()?.n), queuedJobs: Number(c.prepare("SELECT COUNT(*) AS n FROM analysis_jobs WHERE state IN ('queued','waiting_capacity')").get()?.n) };
+      return { workers: await runner.capabilities(), derived: derived.capacity(), availability: coordinator.availability(), concurrency, activeImages:Number(c.prepare('SELECT COUNT(*) n FROM analysis_active_attempts').get()?.n), activeJobs: Number(c.prepare("SELECT COUNT(*) AS n FROM analysis_jobs WHERE state IN ('processing','publishing','cancel_requested')").get()?.n), queuedJobs: Number(c.prepare("SELECT COUNT(*) AS n FROM analysis_jobs WHERE state IN ('queued','waiting_capacity')").get()?.n) };
     },
   };
 }
