@@ -193,8 +193,8 @@ export function createLinuxAnalysisRunner({ config, journal, authorizeRecognitio
             if (!(await session.stop()).confirmedStopped) throw new Error('worker_stop_unconfirmed');
           }
           const node = pack.node.derivative ? { available: true, reasonCode: null } : no('derivative_bundle_missing');
-          const stage = (role: 'yunet' | 'person' | 'segment'): Capability => !pack.pythonPrograms.vision ? no('vision_worker_missing') : pack.python.availability[role];
-          cached = { fingerprint, stages: { prepare: node, render: node, face: stage('yunet'), person: stage('person'), segment: stage('segment') } };
+          const stage = (role: 'yunet' | 'person' | 'segment' | 'sface'): Capability => !pack.pythonPrograms.vision ? no('vision_worker_missing') : pack.python.availability[role];
+          cached = { fingerprint, stages: { prepare: node, render: node, face: stage('yunet'), person: stage('person'), segment: stage('segment') },recognition:stage('sface') };
           return cached;
         } catch { return { fingerprint, stages: { prepare: no('analysis_isolation_unavailable'), render: no('analysis_isolation_unavailable'), face: no('analysis_isolation_unavailable'), person: no('analysis_isolation_unavailable'), segment: no('analysis_isolation_unavailable') } }; }
       })();

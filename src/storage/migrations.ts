@@ -1,6 +1,24 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 export interface StudioMigration { version: number; sql: string; rebuildsReferencedTables?: boolean }
+// A review is an image snapshot. Keep unchanged per-face evidence and corrections
+// while invalidating any appearance whose geometry, disposition or label changed.
+const preserveGroupingAppearances=['grouping_embeddings','grouping_abstentions'].map(table=>`
+CREATE TRIGGER grouping_correct_${table==='grouping_embeddings'?'embeddings':'abstentions'} AFTER INSERT ON crop_reviews BEGIN
+ DELETE FROM ${table} WHERE entry_id=NEW.entry_id AND (
+  json_extract(basis_json,'$.preparedId') IS NOT NEW.prepared_id OR json_extract(basis_json,'$.runId') IS NOT NEW.basis_run_id
+  OR EXISTS(SELECT 1 FROM json_each(NEW.data_json,'$.crops') crop WHERE json_extract(crop.value,'$.proposalId')=region_id AND (
+    json_extract(crop.value,'$.disposition')!='accepted' OR json_extract(basis_json,'$.reviewed')!=1
+    OR json_extract(crop.value,'$.profileRef') IS NOT json_extract(basis_json,'$.profileRef')
+    OR ${['x','y','width','height'].map(key=>`json_extract(crop.value,'$.box.${key}') IS NOT json_extract(basis_json,'$.box.${key}')`).join(' OR ')}))
+  OR (NOT EXISTS(SELECT 1 FROM json_each(NEW.data_json,'$.crops') crop WHERE json_extract(crop.value,'$.proposalId')=region_id)
+    AND (json_extract(basis_json,'$.cropId') IS NOT NULL OR json_extract(basis_json,'$.reviewed')!=0))
+ );
+ UPDATE ${table} SET basis_json=json_set(basis_json,'$.reviewId',NEW.id,'$.cropId',
+   (SELECT json_extract(crop.value,'$.id') FROM json_each(NEW.data_json,'$.crops') crop WHERE json_extract(crop.value,'$.proposalId')=region_id))${table==='grouping_embeddings'?',review_id=NEW.id':''}
+ WHERE entry_id=NEW.entry_id;
+END;
+`).join('\n');
 export const studioMigrations: readonly StudioMigration[] = [{ version: 1, sql: `
 CREATE TABLE workspace_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1), studio_id TEXT NOT NULL);
 ` }, { version: 2, sql: `
@@ -340,6 +358,28 @@ CREATE TABLE face_group_redirects(
  source_id TEXT PRIMARY KEY REFERENCES face_groups(id),target_id TEXT NOT NULL REFERENCES face_groups(id),
  created_at INTEGER NOT NULL,CHECK(source_id!=target_id)
 );
+` }, { version: 21, sql: `
+CREATE TABLE grouping_match_jobs(
+ id TEXT PRIMARY KEY,model_digest TEXT NOT NULL,policy_id TEXT NOT NULL REFERENCES grouping_policies(id),
+ state TEXT NOT NULL CHECK(state IN ('queued','running','complete','failed','cancelled')),
+ cursor INTEGER NOT NULL DEFAULT 0,counts_json TEXT NOT NULL,rerun INTEGER NOT NULL DEFAULT 0,
+ pass INTEGER NOT NULL DEFAULT 1,reason_code TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX grouping_one_match_job ON grouping_match_jobs(model_digest) WHERE state IN ('queued','running');
+` }, { version: 22, sql: `
+CREATE TABLE grouping_recognition_queue(
+ id INTEGER PRIMARY KEY CHECK(id=1),enabled INTEGER NOT NULL DEFAULT 0,
+ state TEXT NOT NULL DEFAULT 'stopped',cursor INTEGER NOT NULL DEFAULT 0,
+ pending_cursor INTEGER NOT NULL DEFAULT 0,pending_checked INTEGER NOT NULL DEFAULT 0,
+ checked INTEGER NOT NULL DEFAULT 0,pass INTEGER NOT NULL DEFAULT 0,rerun INTEGER NOT NULL DEFAULT 0,
+ job_id TEXT REFERENCES analysis_jobs(id),reason_code TEXT
+);
+INSERT INTO grouping_recognition_queue(id) VALUES(1);
+` }, { version: 23, sql: `
+ALTER TABLE grouping_face_decisions ADD COLUMN target_json TEXT;
+DROP TRIGGER grouping_correct_embeddings;
+DROP TRIGGER grouping_correct_abstentions;
+${preserveGroupingAppearances}
 ` }];
 
 export function applyStudioMigrations(

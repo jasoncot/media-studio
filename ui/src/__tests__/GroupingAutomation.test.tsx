@@ -20,16 +20,18 @@ it('requires operator validation evidence before approving a measured policy',as
   const call=fetcher.mock.calls.find(call=>String(call[0]).endsWith('/policy/approve'))!;
   expect(JSON.parse((call[1] as {body:string}).body) as unknown).toEqual({expectedRevision:0,evidence:'Reviewed holdout archive sample'});
 });
-it('continues through all matching batches and reports progress without asking the user to restart',async()=>{
-  const changed=vi.fn();let batches=0;
-  const fetcher=vi.fn().mockImplementation((url:string)=>Promise.resolve(new Response(JSON.stringify(url.endsWith('/run')?
-    {matched:50,review:50,newGroups:0,unchanged:0,nextAfter:++batches===1?321:null}:{items:[{...policy,active:true}]}),{status:200})));
+it('starts one persistent background run and reports the progress saved by the server',async()=>{
+  const changed=vi.fn();let started=false;
+  const job={id:'job',pass:1,state:'complete',counts:{matched:100,review:100,newGroups:0,unchanged:0},reasonCode:null};
+  const fetcher=vi.fn().mockImplementation((url:string,init:RequestInit)=>{
+    if(init.method==='POST')started=true;
+    return Promise.resolve(new Response(JSON.stringify(url.endsWith('/jobs')?{job:started?job:null}:{items:[{...policy,active:true}]}),{status:200}));
+  });
   vi.stubGlobal('fetch',fetcher);
   render(<GroupingAutomation session={session} onChanged={changed}/>);
   const run=screen.getByRole<HTMLButtonElement>('button',{name:'Apply automatic matches to extracted faces'});
   await waitFor(()=>expect(run.disabled).toBe(false));fireEvent.click(run);
-  await screen.findByText('200 faces processed — finished.');
-  expect(changed).toHaveBeenCalledOnce();
-  const calls=fetcher.mock.calls.filter(call=>String(call[0]).endsWith('/run'));
-  expect(calls.map(call=>(JSON.parse((call[1] as {body:string}).body) as {after:number}).after)).toEqual([0,321]);
+  await screen.findByText('Pass 1 · 200 faces processed — finished.');
+  await waitFor(()=>expect(changed).toHaveBeenCalledOnce());
+  expect(fetcher.mock.calls.filter(call=>String(call[0]).endsWith('/jobs')&&(call[1] as RequestInit).method==='POST')).toHaveLength(1);
 });

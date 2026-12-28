@@ -54,8 +54,19 @@ export function createGroupingPolicies({db,store,now}:{db:StudioDatabase;store:R
       const {groupRevision,...face}=record;void groupRevision;return face;
     });
   }
+  function inputDigest(input:ReturnType<typeof snapshot>,referenceIds:string[]) {
+    const gallery=new Set(referenceIds);
+    return hash(input.map(face=>gallery.has(face.id)?{...face,profileRef:null}:face));
+  }
   function current(row:Record<string,unknown>):boolean {
-    try {return hash(snapshot(String(row.model_digest),JSON.parse(String(row.inputs_json)) as string[]))===row.inputs_digest;}
+    try {
+      const scope=JSON.parse(String(row.inputs_json)) as string[]|{ids:string[];referenceIds:string[]};
+      if(Array.isArray(scope))return hash(snapshot(String(row.model_digest),scope).map(face=>{
+        const {automatic,...legacy}=face;void automatic;return legacy;
+      }))===row.inputs_digest;
+      if(!Array.isArray(scope.ids)||!Array.isArray(scope.referenceIds))return false;
+      return inputDigest(snapshot(String(row.model_digest),scope.ids),scope.referenceIds)===row.inputs_digest;
+    }
     catch(error) {if(error instanceof StudioError)return false;throw error;}
   }
   return {
@@ -101,7 +112,7 @@ export function createGroupingPolicies({db,store,now}:{db:StudioDatabase;store:R
       const policy={...candidate,evaluationDigest:hash({report,quality:candidate}),enabled:true};
       const id=randomUUID();
       c.prepare('INSERT INTO grouping_policies(id,model_digest,candidate_json,report_json,inputs_json,inputs_digest,created_at) VALUES(?,?,?,?,?,?,?)')
-        .run(id,candidate.modelDigest,JSON.stringify(policy),JSON.stringify(report),JSON.stringify(ids),hash(input),now());
+        .run(id,candidate.modelDigest,JSON.stringify(policy),JSON.stringify(report),JSON.stringify({ids,referenceIds}),inputDigest(input,referenceIds),now());
       return {id,report,revision:0,active:false};
     },
     approve(id:string,expectedRevision:number,evidence:string,key:string) {

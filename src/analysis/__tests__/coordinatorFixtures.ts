@@ -20,7 +20,8 @@ function maskPng(): Buffer {
   const chunk = (type: string, bytes: Buffer): Buffer => { const body = Buffer.concat([Buffer.from(type), bytes]), out = Buffer.alloc(bytes.length + 12); out.writeUInt32BE(bytes.length); body.copy(out, 4); out.writeUInt32BE(crc32(body), out.length - 4); return out; };
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0])), chunk('IDAT', deflateSync(Buffer.from([0, 0]))), chunk('IEND', Buffer.alloc(0))]);
 }
-export async function coordinatorFixture(options: { count?: number; recover?: boolean; infer?: (attempt: AnalysisAttempt) => Promise<VisionResult | undefined> } = {}) {
+export async function coordinatorFixture(options: { count?: number; recover?: boolean; infer?: (attempt: AnalysisAttempt) => Promise<VisionResult | undefined>;
+  recognition?:(attempt:AnalysisAttempt,signal:AbortSignal)=>Promise<void> } = {}) {
   const f = await storeFixture(), original = f.job(), entries = [original.entry];
   await f.store.reserve(original.job.id, 3 * (options.count ?? 1));
   const header = original.entry.header; if (!header) throw new Error('missing fixture header');
@@ -71,7 +72,8 @@ export async function coordinatorFixture(options: { count?: number; recover?: bo
       return { artifacts: [...artifacts].reverse(), cropArtifacts: artifacts.map((artifact, i) => ({ artifactId: artifact.id, cropId: targets[i].cropId })), uses: artifacts.map((artifact, i) => ({ artifactId: artifact.id, permit: a.permits.find(p => p.purpose === 'crop_review')!, preparedId: prepared.id, reviewId: targets[i].reviewId, reviewRevision: targets[i].reviewRevision })) };
     },
   };
-  const coordinator = createAnalysisCoordinator({ config: f.config, db: f.db, journal, authorizations, originals: f.store, derived, workers, runner, now: f.now }); registerCleanup(() => coordinator.close());
+  const coordinator = createAnalysisCoordinator({ config: f.config, db: f.db, journal, authorizations, originals: f.store, derived, workers, runner, now: f.now,
+    recognition:options.recognition }); registerCleanup(() => coordinator.close());
   const analysis = createAnalysisService({ db: f.db, journal, coordinator, authorizations, runner, derived, now: f.now });
   if (options.recover !== false) await coordinator.recover({ deferWake: true });
   const request: AnalysisRequest = { submissionId: original.job.submissionId, entryIds: null, purposes: ['crop_review'], mode: 'automatic' };

@@ -3,7 +3,7 @@ import type { AnalysisCounts, AnalysisJob } from '../../shared/analysisDtos';
 import { StudioError } from '../errors';
 import { requireUuid } from '../submissions/validation';
 import { actionDigest, readAction, recordAnalysisAction } from './analysisActions';
-import { emptyAnalysisCounts } from './analysisJournal';
+import { emptyAnalysisCounts,analysisBudgetKey } from './analysisJournal';
 import { executeAnalysisEntry, readEntryCheckpoint } from './analysisExecution';
 import type { AnalysisExecutionDeps, EntryCheckpoint } from './analysisExecution';
 import type { AnalysisAttempt, AnalysisCoordinator, Permit } from './analysisTypes';
@@ -33,7 +33,7 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
       if (value.completeness === 'incomplete') result.incomplete++;
       if (row.state === 'failed') result.failed++;
     }
-    if (journal.get(jobId)?.kind === 'render') result.pendingReviews = 0;
+    if (journal.get(jobId)?.kind !== 'analysis') result.pendingReviews = 0;
     return result;
   }
   function settle(jobId: string): void {
@@ -64,19 +64,23 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
     try {
       if (!readEntryCheckpoint(deps, attempt).completed) await derived.reserve({ jobId: attempt.jobId, attemptId: attempt.id, entryId: attempt.entryId }, 67_108_864);
       if (journal.get(attempt.jobId)!.kind === 'render') await executeRenderEntry(deps, attempt, controller.signal);
-      else await executeAnalysisEntry(deps, attempt, controller.signal);
+      else if((JSON.parse(String(c.prepare('SELECT settings_json FROM analysis_jobs WHERE id=?').get(attempt.jobId)!.settings_json)) as {recognitionBackfill?:boolean}).recognitionBackfill) {
+        if(!deps.recognition)throw new StudioError(503,'recognition_unavailable');
+        await deps.recognition(attempt,controller.signal);
+      }else await executeAnalysisEntry(deps, attempt, controller.signal);
     } catch (value) { failed = true; error = value; }
     const clean = await cleanup(attempt), job = requireJob(attempt.jobId);
     if (job.activeAttemptId !== attempt.id || terminal(job.state) || job.state === 'cancel_requested') { settle(job.id); return; }
     const code = !clean ? 'derived_cleanup_pending' : controller.signal.aborted ? 'service_interrupted' : error instanceof StudioError ? error.code : 'analysis_io_failed';
-    if (!failed && clean) { journal.checkpoint(attempt.id, { workState: 'complete', reasonCode: null }); settle(job.id); return; }
+    if (!failed && clean) { journal.checkpoint(attempt.id, { workState: 'complete', reasonCode: null }); settle(job.id);if(job.kind==='analysis')deps.onAnalysisCompleted?.(attempt.entryId); return; }
     if (error instanceof StudioError && ['derived_quota_exceeded', 'derived_storage_unavailable'].includes(error.code)) { journal.checkpoint(attempt.id, { workState: 'queued', jobState: 'waiting_capacity', reasonCode: error.code }); settle(job.id); return; }
     if (!clean) { c.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL,reason_code=?,updated_at=? WHERE id=?").run(code, now(), job.id); failedRender(job.id); settle(job.id); return; }
     try { journal.attempt(attempt.id); }
     catch { c.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL,reason_code='purpose_ended',updated_at=? WHERE id=?").run(now(), job.id); failedRender(job.id); return; }
-    const checkpoint = c.prepare('SELECT retry_count,elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(attempt.entryId, attempt.fingerprint)!;
+    const budgetKey=analysisBudgetKey(db,attempt.jobId,attempt.fingerprint);
+    const checkpoint = c.prepare('SELECT retry_count,elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(attempt.entryId, budgetKey)!;
     const retry = transient.has(code) && Number(checkpoint.retry_count) < 2 && Number(checkpoint.elapsed_ms) < 120_000 && job.elapsedMs < 3_600_000 && !closed;
-    if (retry) c.prepare('UPDATE analysis_entry_checkpoints SET retry_count=retry_count+1 WHERE entry_id=? AND fingerprint=?').run(attempt.entryId, attempt.fingerprint);
+    if (retry) c.prepare('UPDATE analysis_entry_checkpoints SET retry_count=retry_count+1 WHERE entry_id=? AND fingerprint=?').run(attempt.entryId, budgetKey);
     else failedRender(job.id);
     const interrupted = transient.has(code) || job.elapsedMs >= 3_600_000 || controller.signal.aborted;
     journal.checkpoint(attempt.id, { workState: retry || interrupted ? 'queued' : 'failed', ...(retry || interrupted ? { jobState: retry ? 'queued' : 'interrupted' } : {}), reasonCode: code });
@@ -89,7 +93,7 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
       do {
         requested = false; const attemptedCapacity = new Set<string>(), caps = await runner.capabilities();
         while (available() && !cancellations.size) {
-          const next = c.prepare("SELECT * FROM analysis_jobs WHERE state IN ('processing','publishing','queued','waiting_capacity') ORDER BY CASE WHEN state IN ('processing','publishing') THEN 0 WHEN state='queued' THEN 1 ELSE 2 END,created_at,id LIMIT 1").get();
+          const next = c.prepare("SELECT * FROM analysis_jobs WHERE state IN ('processing','publishing','queued','waiting_capacity') ORDER BY CASE WHEN state IN ('processing','publishing') THEN 0 WHEN state='queued' THEN 1 ELSE 2 END,CASE WHEN kind='evaluation' AND json_extract(settings_json,'$.recognitionBackfill')=1 THEN 0 ELSE 1 END,created_at,id LIMIT 1").get();
           if (!next || attemptedCapacity.has(String(next.id))) break;
           if (next.fingerprint !== caps.fingerprint) { c.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL,reason_code='analysis_version_mismatch' WHERE id=?").run(next.id); failedRender(String(next.id)); continue; }
           if (Number(next.elapsed_ms) >= 3_600_000) { c.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL,reason_code='analysis_budget_exhausted' WHERE id=?").run(next.id); continue; }
@@ -103,6 +107,10 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
           if (!attempt) { settle(String(next.id)); break; }
           const controller = new AbortController(), done = execute(attempt, controller); current = { attempt, controller, done };
           try { await done; } finally { current = undefined; }
+          const justFinished=requireJob(attempt.jobId);
+          if(justFinished.kind==='analysis'&&justFinished.state==='processing'&&!justFinished.activeAttemptId&&
+            c.prepare("SELECT 1 FROM analysis_jobs WHERE state='queued' AND kind='evaluation' AND json_extract(settings_json,'$.recognitionBackfill')=1").get())
+            c.prepare("UPDATE analysis_jobs SET state='queued' WHERE id=?").run(justFinished.id);
           if (requireJob(attempt.jobId).state === 'waiting_capacity') attemptedCapacity.add(attempt.jobId);
         }
       } while (requested && available());

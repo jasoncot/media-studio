@@ -89,7 +89,7 @@ export type AnalysisWorkerInput = AnalysisInputBase & (
 export interface AnalysisCheckpoint { workState?: 'queued' | 'processing' | 'prepared' | 'complete' | 'failed' | 'skipped'; checkpoint?: Record<string, unknown>; jobState?: AnalysisState; reasonCode?: string | null; counts?: AnalysisCounts; cleanupPending?: boolean }
 export interface AnalysisSource { relativePath: string; bytes: number; sha256: string; artifactKind: ArtifactKind | 'source' }
 export interface AnalysisJournal {
-  start(request: AnalysisRequest, fingerprint: string, key: string): AnalysisJob & { replayed: boolean };
+  start(request: AnalysisRequest, fingerprint: string, key: string, recognition?:boolean): AnalysisJob & { replayed: boolean };
   get(jobId: string): AnalysisJob | null;
   claimNext(): AnalysisAttempt | null;
   attempt(attemptId: string): AnalysisAttempt;

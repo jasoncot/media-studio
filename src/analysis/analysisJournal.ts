@@ -11,6 +11,11 @@ import { parseEntrySelection, parsePurposes } from './pilotAuthorizations';
 type Row = Record<string, SQLOutputValue>;
 export const analysisStageBudgets = { prepare: 25_000, vision: 60_000, raster: 20_000, render: 15_000, probe: 10_000 } as const;
 export function emptyAnalysisCounts(): AnalysisCounts { return { entries: 0, prepared: 0, proposed: 0, incomplete: 0, failed: 0, pendingReviews: 0 }; }
+export function analysisBudgetKey(db:StudioDatabase,jobId:string,fingerprint:string):string {
+  const row=db.connection.prepare('SELECT kind,settings_json FROM analysis_jobs WHERE id=?').get(jobId);
+  return row?.kind==='evaluation'&&(JSON.parse(String(row.settings_json)) as {recognitionBackfill?:boolean}).recognitionBackfill
+    ?`${fingerprint}:recognition`:fingerprint;
+}
 export function analysisJobFromRow(row: Row): AnalysisJob {
   return { reasonCode:row.reason_code===null||row.reason_code===undefined?null:String(row.reason_code), id: String(row.id), kind: row.kind as AnalysisJob['kind'], request: JSON.parse(String(row.request_json)) as AnalysisRequest, fingerprint: String(row.fingerprint), parentContinuationId: row.parent_continuation_id === null ? null : String(row.parent_continuation_id), state: row.state as AnalysisJob['state'], activeAttemptId: row.active_attempt_id === null ? null : String(row.active_attempt_id), elapsedMs: Number(row.elapsed_ms), counts: { ...emptyAnalysisCounts(), ...JSON.parse(String(row.counts_json)) as AnalysisCounts }, cleanupPending: row.cleanup_pending === 1, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) };
 }
@@ -25,7 +30,7 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
     const permits = JSON.parse(String(row.permits_json)) as Permit[];
     if (!permits.length) throw new StudioError(409, 'analysis_attempt_conflict');
     for (const permit of permits) authorizations.assertCurrent(permit);
-    const checkpoint = c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(String(row.entry_id), String(row.fingerprint));
+    const checkpoint = c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(String(row.entry_id), analysisBudgetKey(db,current.id,String(row.fingerprint)));
     return { id, jobId: current.id, workItemId: String(row.work_item_id), entryId: String(row.entry_id), number: Number(row.number), fingerprint: String(row.fingerprint), permits, remainingImageMs: current.kind === 'render' ? 120_000 : Math.max(0, 120_000 - Number(checkpoint?.elapsed_ms ?? 0)), remainingJobMs: Math.max(0, 3_600_000 - current.elapsedMs) };
   }
   function worker(row: Row): AnalysisWorkerRun {
@@ -35,7 +40,7 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
       const a = c.prepare('SELECT entry_id,fingerprint FROM analysis_attempts WHERE id=?').get(String(row.attempt_id));
       const j = get(String(row.job_id));
       if (!a || !j) throw new Error('analysis_worker_integrity_failure');
-      const used = c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(a.entry_id, a.fingerprint);
+      const used = c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(a.entry_id, analysisBudgetKey(db,String(row.job_id),String(a.fingerprint)));
       budgetMs = Math.min(budgetMs, 3_600_000 - j.elapsedMs, j.kind === 'render' ? 120_000 : 120_000 - Number(used?.elapsed_ms ?? 0));
     }
     return { id: String(row.id), studioId: String(row.studio_id), jobId: row.job_id === null ? null : String(row.job_id), attemptId: row.attempt_id === null ? null : String(row.attempt_id), entryId: row.entry_id === null ? null : String(row.entry_id), kind, unitName: String(row.unit_name), cgroupPath: row.cgroup_path === null ? null : String(row.cgroup_path), state: row.state as AnalysisWorkerRun['state'], budgetMs: Math.max(0, budgetMs) };
@@ -43,12 +48,14 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
   const workers = (id?: string): AnalysisWorkerRun[] => (id ? c.prepare('SELECT * FROM analysis_worker_runs WHERE job_id=? ORDER BY id').all(id) : c.prepare('SELECT * FROM analysis_worker_runs ORDER BY id').all()).map(worker);
   return {
     get, attempt, workers,
-    start(input, fingerprint, key) {
+    start(input, fingerprint, key, recognition=false) {
       requireUuid(input.submissionId, 'invalid_submission_id'); requireUuid(key, 'invalid_idempotency_key');
       if (!/^[a-f0-9]{64}$/.test(fingerprint)) throw new StudioError(400, 'invalid_analysis_fingerprint');
       if (input.mode !== 'automatic' && input.mode !== 'manual') throw new StudioError(400, 'invalid_analysis_mode');
       const request: AnalysisRequest = { submissionId: input.submissionId, entryIds: parseEntrySelection(input.entryIds), purposes: parsePurposes(input.purposes), mode: input.mode };
-      const digest = actionDigest('analysis_start', { request, fingerprint });
+      if(recognition&&(request.mode!=='manual'||request.purposes.length!==1||request.purposes[0]!=='crop_review'))throw new StudioError(400,'invalid_recognition_request');
+      const operation=recognition?'recognition_start':'analysis_start';
+      const digest = actionDigest(operation, { request, fingerprint });
       return db.transaction(() => {
         const entries = request.entryIds ?? c.prepare("SELECT r.entry_id FROM media_refs r JOIN import_jobs j ON j.id=r.job_id WHERE j.submission_id=? AND r.kind='image' ORDER BY r.entry_id").all(request.submissionId).map(row => String(row.entry_id));
         if (!entries.length || entries.length > MAX_ARCHIVE_ENTRIES) throw new StudioError(409, 'submission_not_eligible');
@@ -56,19 +63,19 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
           if (!c.prepare('SELECT 1 FROM media_refs r JOIN import_jobs j ON j.id=r.job_id WHERE r.entry_id=? AND j.submission_id=?').get(entryId, request.submissionId)) throw new StudioError(409, 'entry_not_eligible');
           return request.purposes.map(purpose => authorizations.requirePermit(entryId, purpose));
         });
-        const previous = readAction<{ id: string }>(db, key, 'analysis_start', digest);
+        const previous = readAction<{ id: string }>(db, key, operation, digest);
         if (previous) {
           for (const row of c.prepare('SELECT permits_json FROM analysis_work_items WHERE job_id=?').all(previous.id)) for (const permit of JSON.parse(String(row.permits_json)) as Permit[]) authorizations.assertCurrent(permit);
           const result = get(previous.id); if (!result) throw new Error('analysis_action_integrity_failure'); return { ...result, replayed: true };
         }
         if (Number(c.prepare("SELECT COUNT(*) AS n FROM analysis_jobs WHERE state IN ('queued','waiting_capacity')").get()?.n) >= 4) throw new StudioError(409, 'analysis_queue_full');
-        const id = randomUUID(), stamp = now(), counts = { ...emptyAnalysisCounts(), entries: entries.length, pendingReviews: entries.length };
-        c.prepare(`INSERT INTO analysis_jobs(id,kind,submission_id,request_json,selection_json,settings_json,fingerprint,state,counts_json,created_at,updated_at) VALUES(?,'analysis',?,?,?,?,?,'queued',?,?,?)`).run(id, request.submissionId, JSON.stringify(request), JSON.stringify(entries), JSON.stringify({ policy: 1 }), fingerprint, JSON.stringify(counts), stamp, stamp);
+        const id = randomUUID(), stamp = now(), counts = { ...emptyAnalysisCounts(), entries: entries.length, pendingReviews: recognition?0:entries.length };
+        c.prepare(`INSERT INTO analysis_jobs(id,kind,submission_id,request_json,selection_json,settings_json,fingerprint,state,counts_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'queued',?,?,?)`).run(id,recognition?'evaluation':'analysis', request.submissionId, JSON.stringify(request), JSON.stringify(entries), JSON.stringify({ policy: 1,...(recognition?{recognitionBackfill:true}:{}) }), fingerprint, JSON.stringify(counts), stamp, stamp);
         for (const [index, entryId] of entries.entries()) {
           c.prepare("INSERT INTO analysis_work_items(id,job_id,entry_id,ordinal,permits_json,state) VALUES(?,?,?,?,?,'queued')").run(randomUUID(), id, entryId, index + 1, JSON.stringify(permits[index]));
-          c.prepare('INSERT OR IGNORE INTO analysis_entry_checkpoints(entry_id,fingerprint) VALUES(?,?)').run(entryId, fingerprint);
+          c.prepare('INSERT OR IGNORE INTO analysis_entry_checkpoints(entry_id,fingerprint) VALUES(?,?)').run(entryId,recognition?`${fingerprint}:recognition`: fingerprint);
         }
-        recordAnalysisAction(db, key, 'analysis_start', digest, { id }, { jobId: id });
+        recordAnalysisAction(db, key, operation, digest, { id }, { jobId: id });
         return { ...get(id)!, replayed: false };
       });
     },
@@ -77,12 +84,12 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
         if (c.prepare("SELECT 1 FROM analysis_worker_runs WHERE state!='stopped'").get()) return null;
         const active = c.prepare("SELECT * FROM analysis_jobs WHERE state IN ('processing','publishing') ORDER BY created_at,id LIMIT 1").get();
         if (active?.active_attempt_id) return null;
-        const next = active ?? c.prepare("SELECT * FROM analysis_jobs WHERE state IN ('queued','waiting_capacity') ORDER BY CASE state WHEN 'queued' THEN 0 ELSE 1 END,created_at,id LIMIT 1").get();
+        const next = active ?? c.prepare("SELECT * FROM analysis_jobs WHERE state IN ('queued','waiting_capacity') ORDER BY CASE state WHEN 'queued' THEN 0 ELSE 1 END,CASE WHEN kind='evaluation' AND json_extract(settings_json,'$.recognitionBackfill')=1 THEN 0 ELSE 1 END,created_at,id LIMIT 1").get();
         if (!next) return null;
         const work = c.prepare("SELECT * FROM analysis_work_items WHERE job_id=? AND state NOT IN ('complete','failed','skipped') ORDER BY ordinal LIMIT 1").get(next.id);
         if (!work) return null;
         for (const permit of JSON.parse(String(work.permits_json)) as Permit[]) authorizations.assertCurrent(permit);
-        const used = Number(c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(work.entry_id, next.fingerprint)?.elapsed_ms ?? 0);
+        const used = Number(c.prepare('SELECT elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(work.entry_id, analysisBudgetKey(db,String(next.id),String(next.fingerprint)))?.elapsed_ms ?? 0);
         if (next.kind !== 'render' && used >= 120_000 || Number(next.elapsed_ms) >= 3_600_000) throw new StudioError(409, 'analysis_budget_exhausted');
         const id = randomUUID(), number = Number(c.prepare('SELECT COALESCE(MAX(number),0)+1 AS n FROM analysis_attempts WHERE work_item_id=?').get(work.id)?.n);
         c.prepare('INSERT INTO analysis_attempts VALUES(?,?,?,?,?,?,?,?,?,?)').run(id, next.id, work.id, work.entry_id, number, next.fingerprint, work.permits_json, next.kind === 'render' ? 120_000 : 120_000 - used, 3_600_000 - Number(next.elapsed_ms), now());
@@ -127,7 +134,10 @@ export function createAnalysisJournal({ db, authorizations, now }: { db: StudioD
           c.prepare("UPDATE analysis_worker_runs SET state='stopped',stopped_at=?,charged_ms=? WHERE id=?").run(now(), elapsed, id);
           if (value.jobId && value.attemptId) {
             c.prepare('UPDATE analysis_jobs SET elapsed_ms=MIN(3600000,elapsed_ms+?),updated_at=? WHERE id=?').run(elapsed, now(), value.jobId);
-            if (get(value.jobId)?.kind !== 'render') c.prepare('UPDATE analysis_entry_checkpoints SET elapsed_ms=MIN(120000,elapsed_ms+?) WHERE entry_id=? AND fingerprint=(SELECT fingerprint FROM analysis_attempts WHERE id=?)').run(elapsed, value.entryId, value.attemptId);
+            if (get(value.jobId)?.kind !== 'render') {
+              const fingerprint=String(c.prepare('SELECT fingerprint FROM analysis_attempts WHERE id=?').get(value.attemptId)!.fingerprint);
+              c.prepare('UPDATE analysis_entry_checkpoints SET elapsed_ms=MIN(120000,elapsed_ms+?) WHERE entry_id=? AND fingerprint=?').run(elapsed,value.entryId,analysisBudgetKey(db,value.jobId,fingerprint));
+            }
           }
         }
       });

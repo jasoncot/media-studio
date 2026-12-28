@@ -17,7 +17,7 @@ export function createGroupingAutomation({db,store,policies,proposals,now}: {
       if(!policy)return faces;
       const byId=new Map(faces.map(face=>[face.id,face]));
       return faces.map(face=>{
-        if(face.trusted||face.membershipRevision>0)return face;
+        if(face.profileRef!==null||face.membershipRevision>0)return face;
         const automatic=c.prepare('SELECT * FROM grouping_auto_memberships WHERE embedding_id=? AND policy_id=?').get(face.id,policy.id);
         if(!automatic)return face;
         const proposal=proposals.current(face.id,faces);
@@ -26,7 +26,7 @@ export function createGroupingAutomation({db,store,policies,proposals,now}: {
         if(!anchor?.trusted||anchor.anchorId!==anchor.id||!reference?.trusted||reference.anchorId!==anchor.id||anchor.groupId!==automatic.group_id)
           return face;
         return {...face,groupId:anchor.groupId,profileRef:anchor.profileRef,groupRevision:anchor.groupRevision,
-          anchorId:anchor.id,trusted:false};
+          anchorId:anchor.id,trusted:false,automatic:true};
       });
     },
     run(modelDigest:string,limit:number,after=0) {
@@ -36,7 +36,7 @@ export function createGroupingAutomation({db,store,policies,proposals,now}: {
       const counts={matched:0,review:0,newGroups:0,unchanged:0};
       const faces=store.references(modelDigest),byId=new Map(faces.map(face=>[face.id,face]));
       const pending=c.prepare('SELECT id,rowid seq FROM grouping_embeddings WHERE model_digest=? AND rowid>? ORDER BY rowid').all(modelDigest,after)
-        .flatMap(row=>{const face=byId.get(String(row.id));return face&&!face.trusted&&face.membershipRevision===0?[{face,seq:Number(row.seq)}]:[];});
+        .flatMap(row=>{const face=byId.get(String(row.id));return face&&face.profileRef===null&&face.membershipRevision===0?[{face,seq:Number(row.seq)}]:[];});
       for(const {face:query} of pending.slice(0,limit)) {
         const suggestion=proposals.assess(query.id,policy.candidate,faces),match=suggestion.decision;
         if(match.kind!=='match') {

@@ -44,9 +44,12 @@ export function createGroupingStore({db,eligibility,reports,now}: {
     const review=report.review && 'crops' in report.review ? report.review : null;
     const crop=review?.crops.find(item=>item.proposalId===regionId);
     if (crop?.disposition === 'excluded') throw new StudioError(409,'grouping_face_excluded');
+    const box=crop?.box??region.box;
+    if(permit.authorizedBox&&['x','y','width','height'].some(key=>box[key as keyof Rect]!==permit.authorizedBox![key as keyof Rect]))
+      throw new StudioError(403,'grouping_not_authorized');
     return {entryId,regionId,runId:permit.runId,grantId:permit.grantId,generation:permit.generation,
       preparedId:report.prepared.id,reviewId:review?.id??null,cropId:crop?.id??null,
-      box:crop?.box??region.box,profileRef:crop?.profileRef??null,reviewed:crop?.disposition==='accepted',
+      box,profileRef:crop?.profileRef??null,reviewed:crop?.disposition==='accepted',
       uprightWidth:report.prepared.uprightWidth,uprightHeight:report.prepared.uprightHeight,
       analysisWidth:report.prepared.analysisWidth,analysisHeight:report.prepared.analysisHeight};
   }
@@ -72,6 +75,16 @@ export function createGroupingStore({db,eligibility,reports,now}: {
       const current=basis(expected.entryId,expected.regionId);
       if (!same(expected,current)) throw new StudioError(409,'grouping_basis_changed');
       return current;
+    },
+    isCompleted(expected:GroupingBasis,modelDigest:string) {
+      const current=basis(expected.entryId,expected.regionId);
+      if(!same(expected,current))throw new StudioError(409,'grouping_basis_changed');
+      for(const table of ['grouping_embeddings','grouping_abstentions'] as const) {
+        const row=c.prepare(`SELECT basis_json FROM ${table} WHERE entry_id=? AND region_id=? AND model_digest=?`)
+          .get(expected.entryId,expected.regionId,modelDigest);
+        if(row&&same(JSON.parse(String(row.basis_json)) as GroupingBasis,current))return true;
+      }
+      return false;
     },
     recordReview(expected:GroupingBasis,modelDigest:string,reason:string) {
       if(!/^[a-f0-9]{64}$/.test(modelDigest) || !['ambiguous_face','invalid_face','invalid_landmarks','face_not_redetected'].includes(reason))
@@ -137,7 +150,7 @@ export function createGroupingStore({db,eligibility,reports,now}: {
         const reviewed=row.source==='reviewed';
         result.push({id:String(row.id),groupId:String(row.group_id),profileRef:saved.profileRef??(group?.profile_ref?String(group.profile_ref):null),
           groupRevision:Number(group?.label_revision??0),trusted:reviewed,anchorId:reviewed?String(row.id):null,
-          membershipRevision:0,eligible:true as const,basis:saved,...observation});
+          membershipRevision:0,automatic:false,eligible:true as const,basis:saved,...observation});
       }
       // All bases are checked before resolving dependent reviews. An accepted
       // likeness uses the original independently reviewed anchor, never a chain.

@@ -9,6 +9,18 @@ import ImageWorkspace from '../ImageWorkspace';
 import { ReviewApiError } from '../api';
 afterEach(cleanup);
 describe('crop review corrections', () => {
+  it('lets a grouped face without a saved crop receive a model assignment',async()=>{
+    const value=report();value.autoConfirmed=true;value.groupIdentities=[{regionId:'proposal',runId:'run',preparedId:'prepared',groupId:'group',profileRef:null,source:'automatic'}];
+    const saveCrops=vi.fn().mockResolvedValue({revision:1});
+    const api={saveCrops,models:()=>Promise.resolve({items:[{ref:'model-a',name:'Model A'}],nextAfter:null})} as unknown as ReviewApi;
+    render(<CropEditor api={api} mode="assign" entryId="entry" report={value} onSaved={()=>{}}/>);
+    const choice=await screen.findByLabelText('Model for face 1');
+    await screen.findByRole('option',{name:'Model A'});
+    fireEvent.change(choice,{target:{value:'model-a'}});
+    fireEvent.click(screen.getByRole('button',{name:'Save assignments'}));
+    await waitFor(()=>expect(saveCrops).toHaveBeenCalled());
+    expect(saveCrops.mock.calls[0][1].changes[0]).toMatchObject({regionId:null,proposalId:'proposal',disposition:'accepted',profileRef:'model-a'});
+  });
   it('discarding a pinned draft loads the newer saved review even if preparation is unchanged',()=>{
     const value=report();value.review={id:'r1',revision:1,preparedId:'prepared',basisRunId:'run',createdAt:1,crops:[{id:'crop',proposalId:'proposal',box:{x:10,y:10,width:20,height:20},disposition:'accepted',profileRef:null}]};
     const selected={entryId:'entry',status:'available' as const,purpose:'crop_review' as const,seq:1,submissionId:'submission',projectId:'project',photographerId:'photographer',displayName:'Fixture',thumbnail:null,reviewState:'reviewed' as const,renderState:'ready' as const,hasNewProposals:false};

@@ -58,12 +58,13 @@ function initialDrafts(report: Props['report'], mode?: CropReviewMode): DraftCro
   const proposals =
     machine?.faceRegions.map((proposal) => {
       const crop = byProposal.get(proposal.id);
+      const grouped=report.groupIdentities?.find(identity=>identity.regionId===proposal.id);
       return {
         regionId: crop?.id ?? null,
         proposalId: proposal.id,
         box: crop ? crop.box : proposal.cropBox,
-        disposition: crop?.disposition ?? (mode === 'confirm' ? 'accepted' : 'excluded'),
-        profileRef: crop?.profileRef ?? ''
+        disposition: crop?.disposition ?? (mode === 'confirm'||mode==='assign'&&grouped ? 'accepted' : 'excluded'),
+        profileRef: crop?.profileRef ?? (mode==='assign'?grouped?.profileRef??'':'')
       } satisfies DraftCrop;
     }) ?? [];
   const existing = saved
@@ -163,7 +164,7 @@ export default function CropEditor({
       if (
         crop.proposalId &&
         (assigning
-          ? !crop.regionId || crop.disposition !== 'accepted'
+          ? crop.disposition !== 'accepted'
           : crop.disposition === 'excluded' && crop.box === null)
       )
         dismissed.add(crop.proposalId);
@@ -292,8 +293,13 @@ export default function CropEditor({
       )}
       {confirming && <p>Detector confidence estimates whether a face is present; it does not measure how closely the original box fits.</p>}
       {confirming && report.autoConfirmed && !dirty && (
-        <p role="status">No faces detected. This image was auto-confirmed and remains available for later scene analysis. Add a manual crop if a face was missed.</p>
+        <p role="status">{cropData(report)?.faceRegions.length
+          ?'All detected faces have current group confirmations. You can continue to the next image or correct a face here.'
+          :'No faces detected. This image was auto-confirmed and remains available for later scene analysis. Add a manual crop if a face was missed.'}</p>
       )}
+      {!!report.groupIdentities?.length&&<section aria-label="Matched face identities"><h3>Face identities</h3>
+        {report.groupIdentities.map(identity=><p key={identity.regionId}>Face {(cropData(report)?.faceRegions.findIndex(face=>face.id===identity.regionId)??-1)+1}: {identity.profileRef?models.models.find(model=>model.ref===identity.profileRef)?.name??'Assigned model':'Anonymous group'} · {identity.source==='automatic'?'automatic match':'reviewed group'}</p>)}
+      </section>}
       {assigning && (
         <>
           <label>
@@ -332,12 +338,12 @@ export default function CropEditor({
         const touchesEdge = !!box && !!report.prepared && (box.x <= 0.5 || box.y <= 0.5 || box.x + box.width >= report.prepared.uprightWidth - 0.5 || box.y + box.height >= report.prepared.uprightHeight - 0.5);
         if (assigning) {
           const { box, regionId, profileRef } = crop;
-          if (crop.disposition !== 'accepted' || !regionId || !box) return null;
+          if (crop.disposition !== 'accepted' || !box) return null;
           const options = models.models.filter(
             (model) => model.ref === profileRef || `${model.name ?? ''} ${model.ref}`.toLowerCase().includes(modelQuery)
           );
           return (
-            <fieldset disabled={editsLocked} key={regionId}>
+            <fieldset disabled={editsLocked} key={regionId??crop.proposalId??index}>
               <legend>Face {number}</legend>
               {previewUrl && report.prepared && (
                 <svg

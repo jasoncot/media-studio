@@ -1,22 +1,36 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import type {GroupingPolicyDTO} from '../../shared/analysisDtos';
+import type {GroupingPolicyDTO,GroupingMatchJobDTO} from '../../shared/analysisDtos';
 import type {Session} from './types';
 import {createRequest} from './request';
 import {requestKey} from './requestKey';
-interface MatchBatch {matched:number;review:number;newGroups:number;unchanged:number;nextAfter:number|null}
 
 export default function GroupingAutomation({session,onChanged}:{session:Session;onChanged:()=>void}) {
   const request=useMemo(()=>createRequest(()=>session.credential),[session.credential]);
   const [policies,setPolicies]=useState<GroupingPolicyDTO[]>([]),[revision,setRevision]=useState(0);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[evidence,setEvidence]=useState(''),[attested,setAttested]=useState(false);
-  const [status,setStatus]=useState(''),controller=useRef<AbortController|null>(null);
+  const [job,setJob]=useState<GroupingMatchJobDTO|null>(null),startKey=useRef<string|null>(null);
+  const changed=useRef(onChanged),completed=useRef(new Set<string>());changed.current=onChanged;
   useEffect(()=>{
     const abort=new AbortController();
     void request<{items:GroupingPolicyDTO[]}>('/api/v1/analysis/grouping/policies',abort.signal).then(page=>setPolicies(page.items))
       .catch(()=>{if(!abort.signal.aborted)setError('Could not load measured matching policies.');});
     return ()=>abort.abort();
   },[request,revision]);
-  useEffect(()=>()=>controller.current?.abort(),[]);
+  useEffect(()=>{
+    const abort=new AbortController();let loading=false;
+    async function poll() {
+      if(loading||abort.signal.aborted)return;loading=true;
+      try {
+        const result=await request<{job:GroupingMatchJobDTO|null}>('/api/v1/analysis/grouping/automation/jobs',abort.signal);
+        if(abort.signal.aborted)return;setJob(result.job??null);
+        if(result.job&&['complete','failed','cancelled'].includes(result.job.state)&&!completed.current.has(`${result.job.id}:${result.job.pass}:${result.job.state}`)) {
+          completed.current.add(`${result.job.id}:${result.job.pass}:${result.job.state}`);changed.current();
+        }
+      }catch{if(!abort.signal.aborted)setError('Could not refresh matching progress.');}finally{loading=false;}
+    }
+    void poll();const timer=window.setInterval(()=>void poll(),2000);
+    return ()=>{abort.abort();window.clearInterval(timer);};
+  },[request,revision]);
   async function policyAction(policy:GroupingPolicyDTO,action:'approve'|'disable') {
     setBusy(true);setError('');
     try {
@@ -27,22 +41,22 @@ export default function GroupingAutomation({session,onChanged}:{session:Session;
     finally{setBusy(false);}
   }
   async function run() {
-    const abort=new AbortController();controller.current=abort;setBusy(true);setError('');
-    let after:number|null=0,total=0;
+    setBusy(true);setError('');const key=startKey.current??requestKey();startKey.current=key;
     try {
-      while(after!==null) {
-        const page:MatchBatch=await request<MatchBatch>
-          ('/api/v1/analysis/grouping/automation/run',abort.signal,'POST',{limit:100,after},requestKey());
-        total+=page.matched+page.review+page.newGroups+page.unchanged;after=page.nextAfter;
-        setStatus(`${total} faces processed${after===null?' — finished':''}.`);
-      }
-      onChanged();
-    }catch{if(!abort.signal.aborted)setError('Matching stopped. Completed assignments are saved; you can run it again.');}
-    finally{controller.current=null;setBusy(false);}
+      const result=await request<{job:GroupingMatchJobDTO}>('/api/v1/analysis/grouping/automation/jobs',undefined,'POST',{},key);
+      setJob(result.job);startKey.current=null;setRevision(value=>value+1);
+    }catch{setError('Matching could not be started. Retry to recover the same run.');}
+    finally{setBusy(false);}
   }
+  async function stop() {
+    if(!job)return;setBusy(true);setError('');
+    try {await request(`/api/v1/analysis/grouping/automation/jobs/${encodeURIComponent(job.id)}/cancel`,undefined,'POST',{},requestKey());setRevision(value=>value+1);}
+    catch{setError('Could not stop this run. Refresh its progress.');}finally{setBusy(false);}
+  }
+  const processed=job?Object.values(job.counts).reduce((sum,n)=>sum+n,0):0;
   return <section aria-label="Automatic matching controls">
     <h2>Automatic matching</h2>
-    <p>A policy can be enabled after its measured error bounds pass and you confirm that the validation sample represents this archive.</p>
+    <p>A policy can be enabled after its measured error bounds pass and you confirm that the validation sample represents this archive. Matching runs on the server and continues when you close this page.</p>
     {!policies.length&&<p>No measured policies are available yet.</p>}
     <label>Validation evidence<input value={evidence} maxLength={512} disabled={busy} onChange={event=>setEvidence(event.target.value)}/></label>
     <label><input type="checkbox" checked={attested} disabled={busy} onChange={event=>setAttested(event.target.checked)}/> I reviewed the validation examples and confirm they represent the archive</label>
@@ -54,8 +68,10 @@ export default function GroupingAutomation({session,onChanged}:{session:Session;
         <button disabled={busy||!policy.current||!policy.report.passed||!attested||!evidence.trim()} onClick={()=>void policyAction(policy,'approve')}>Enable validated policy</button>}
     </article>)}
     <button disabled={busy||!policies.some(policy=>policy.active)} onClick={()=>void run()}>Apply automatic matches to extracted faces</button>
-    {busy&&controller.current&&<button onClick={()=>controller.current?.abort()}>Stop after current batch</button>}
+    {(job?.state==='queued'||job?.state==='running')&&<button disabled={busy} onClick={()=>void stop()}>Stop matching run</button>}
     <button disabled={busy} onClick={()=>setRevision(value=>value+1)}>Refresh policies</button>
-    {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}
+    {job&&<p role="status">Pass {job.pass} · {processed} faces processed — {job.state==='complete'?'finished':job.state}.</p>}
+    {job?.state==='failed'&&<p role="alert">Matching stopped because its policy or input data changed, or processing failed. Completed assignments remain saved and are shown only while their evidence is current.</p>}
+    {error&&<p role="alert">{error}</p>}
   </section>;
 }

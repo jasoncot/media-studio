@@ -42,6 +42,7 @@ RUN /opt/node/bin/node --version | grep -Fx v24.18.0
 
 FROM runtime-base AS build
 ARG UBUNTU_SNAPSHOT
+ARG STUDIO_MEDIA_RECOGNITION_EVALUATION=0
 RUN printf 'Acquire::https::Verify-Peer "false";\n' > /etc/apt/apt.conf.d/90snapshot-tls \
  && sed -i -e "s#^URIs: http://archive.ubuntu.com/ubuntu#URIs: http://snapshot.ubuntu.com/ubuntu/$UBUNTU_SNAPSHOT#" \
            -e "s#^URIs: http://security.ubuntu.com/ubuntu#URIs: http://snapshot.ubuntu.com/ubuntu/$UBUNTU_SNAPSHOT#" \
@@ -54,9 +55,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build && npm run runtime:analysis:provision -- --directory /opt/studio-analysis-runtime --private-build-deps \
+RUN case "$STUDIO_MEDIA_RECOGNITION_EVALUATION" in 0) recognition_flags=;; 1) recognition_flags=--recognition-evaluation;; *) exit 2;; esac \
+ && npm run build && npm run runtime:analysis:provision -- --directory /opt/studio-analysis-runtime --private-build-deps $recognition_flags \
  && npm run runtime:analysis:stage -- --directory /opt/studio-analysis-runtime \
- && npm run runtime:analysis:verify -- --directory /opt/studio-analysis-runtime
+ && npm run runtime:analysis:verify -- --directory /opt/studio-analysis-runtime $recognition_flags
 
 FROM runtime-base AS final
 WORKDIR /app

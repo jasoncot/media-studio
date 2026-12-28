@@ -2,6 +2,7 @@ import type { EntryFilter, Purpose } from '../../shared/analysisDtos';
 import type { StudioDatabase } from '../storage/storageTypes';
 import { StudioError } from '../errors';
 import { reviewTable } from './reviewScope';
+import type {GroupedFaceIdentity,MachineRun,CropReviewDTO} from '../../shared/analysisDtos';
 
 // Compute the authorized scope once. Only page members need a full report with
 // history and geometry. The saved basis takes precedence over newer proposals.
@@ -13,7 +14,8 @@ export function reviewQueue(
   clauses: string[],
   params: (number | string)[],
   after: number,
-  limit: number
+  limit: number,
+  grouped?:Map<string,GroupedFaceIdentity[]>
 ) {
   const queue = filter.queue ?? 'all',
     search = filter.search ?? '';
@@ -33,6 +35,8 @@ export function reviewQueue(
       SELECT e.rowid seq, e.id, j.submission_id, s.project_id, s.photographer_id,
         coalesce(json_extract(e.data_json,'$.displayPath'),json_extract(e.data_json,'$.header.name'),'Image') name,
         pp.generation, pp.grant_id, pp.purpose,
+        v.data_json review_data,
+        v.basis_run_id reviewed_run,
         coalesce(v.prepared_id, (
           SELECT p.id FROM prepared_images p JOIN prepared_uses u ON u.prepared_id=p.id
           WHERE p.entry_id=e.id AND u.purpose=pp.purpose AND u.generation=pp.generation AND u.grant_id=pp.grant_id
@@ -65,6 +69,10 @@ export function reviewQueue(
       WHERE j.kind='analysis' AND w.state IN ('failed','complete','skipped') AND json_extract(p.value,'$.purpose')=?
     )
     SELECT s.*, m.entry_id IS NOT NULL prepared,
+      (SELECT r.data_json FROM analysis_machine_runs r JOIN machine_run_uses u ON u.run_id=r.id
+        WHERE r.entry_id=s.id AND r.prepared_id=s.basis AND u.purpose=s.purpose
+          AND (s.reviewed_run IS NULL OR r.id=s.reviewed_run)
+          AND u.generation=s.generation AND u.grant_id=s.grant_id ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1) machine_data,
       (s.purpose='crop_review' AND NOT s.reviewed AND COALESCE((
         SELECT json_extract(r.data_json,'$.completeness')='proposed'
           AND json_array_length(r.data_json,'$.faceRegions')=0
@@ -93,6 +101,17 @@ export function reviewQueue(
   let matching = 0;
   const needle = search.toLowerCase();
   for (const row of rows) {
+    const machine=row.machine_data?JSON.parse(String(row.machine_data)) as MachineRun:null;
+    const identities=(grouped?.get(String(row.id))??[]).filter(face=>face.runId===machine?.id&&face.preparedId===row.basis);
+    const groupedConfirmed=!row.reviewed&&purpose==='crop_review'&&machine?.completeness==='proposed'&&!machine.reasonCodes.length&&
+      machine.faceRegions.every(face=>identities.some(identity=>identity.regionId===face.id));
+    if(groupedConfirmed)row.auto_confirmed=1;
+    if(queue==='unassigned'&&grouped) {
+      const review=row.review_data?JSON.parse(String(row.review_data)) as {crops:CropReviewDTO['crops']}:null;
+      row.assignable=review?.crops.some(crop=>crop.disposition==='accepted'&&crop.profileRef===null&&
+        !identities.some(identity=>identity.regionId===crop.proposalId&&identity.profileRef!==null))||
+        groupedConfirmed&&identities.some(identity=>identity.profileRef===null)?1:0;
+    } else if(queue==='confirmed'&&groupedConfirmed&&identities.length)row.assignable=1;
     const reviewed = Boolean(row.reviewed || row.auto_confirmed);
     progress.total++;
     if (row.prepared) progress.prepared++;

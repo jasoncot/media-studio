@@ -5,6 +5,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        STUDIO_MEDIA_RECOGNITION_EVALUATION: "${STUDIO_MEDIA_RECOGNITION_EVALUATION:-0}"
       platforms: [linux/amd64]
     env_file: ["${STUDIO_MEDIA_ENV_FILE:-.env}"]
     environment:

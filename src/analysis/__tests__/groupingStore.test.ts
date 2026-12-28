@@ -80,3 +80,30 @@ it('never embeds an excluded face and validates the fixed-length finite worker r
     changes:[{regionId:crop.id,proposalId:crop.proposalId,box:null,disposition:'excluded',profileRef:null}]},randomUUID());
   expect(()=>f.store.basis(f.entryId,f.proposals[0].id)).toThrow('grouping_face_excluded');
 });
+
+it('requires fresh selected-face permission when its crop moves to another target',async()=>{
+  const f=await fixture(false);f.eligibility.revoke(f.entryId);
+  f.eligibility.grant(f.entryId,'per-person releases','selected_faces');
+  const [a,b]=f.proposals;
+  f.eligibility.mark(f.entryId,f.basisRunId,a.id,'eligible','person A release');
+  f.reviews.saveCrops(f.entryId,{expectedRevision:0,preparedId:f.preparedId,basisRunId:f.basisRunId,
+    changes:[{regionId:null,proposalId:a.id,box:b.box,disposition:'accepted',profileRef:null}]},randomUUID());
+  expect(()=>f.store.basis(f.entryId,a.id)).toThrow('grouping_not_authorized');
+  f.eligibility.mark(f.entryId,f.basisRunId,a.id,'eligible','corrected target release');
+  expect(f.store.basis(f.entryId,a.id).box).toEqual(b.box);
+});
+
+it('preserves an unchanged appearance and its membership correction when a different crop is edited',async()=>{
+  const f=await fixture(),[a,b]=f.proposals;
+  const appearance=f.store.save(f.store.basis(f.entryId,a.id),observation);
+  f.db.connection.prepare("INSERT INTO grouping_membership_reviews VALUES(?,?,1,'detach',NULL,NULL,NULL,?)")
+    .run(randomUUID(),appearance.id,f.now());
+  const review=f.report().review;if(!review||!('crops' in review))throw Error('missing review');
+  const crop=review.crops.find(item=>item.proposalId===b.id)!;
+  f.reviews.saveCrops(f.entryId,{expectedRevision:review.revision,preparedId:f.preparedId,basisRunId:f.basisRunId,
+    changes:[{regionId:crop.id,proposalId:b.id,box:crop.box,disposition:'accepted',profileRef:'model-b'}]},randomUUID());
+  const retained=f.store.references(observation.modelDigest).find(face=>face.id===appearance.id);
+  expect(retained).toMatchObject({membershipRevision:1});
+  expect(f.db.connection.prepare('SELECT count(*) n FROM grouping_membership_reviews WHERE embedding_id=?').get(appearance.id)?.n).toBe(1);
+  expect(retained?.basis.reviewId).toBe(f.report().review?.id);
+});

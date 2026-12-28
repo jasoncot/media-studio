@@ -10,9 +10,10 @@ import { analysisJobFromRow } from './analysisJournal';
 import { currentReview, reviewBasis, reviewTable } from './reviewScope';
 import type { AnalysisReports, ArtifactSpec, Permit, PilotAuthorizations } from './analysisTypes';
 import type { CropReviewSnapshot, ExclusionReviewSnapshot } from './renderExecution';
+import type {GroupedFaceIdentity} from '../../shared/analysisDtos';
 type Row = Record<string, SQLOutputValue>;
 
-export function createAnalysisReports({ db, authorizations, now }: { now: () => number; db: StudioDatabase; authorizations: PilotAuthorizations }): AnalysisReports {
+export function createAnalysisReports({ db, authorizations, now,groupIdentities }: { now: () => number; db: StudioDatabase; authorizations: PilotAuthorizations;groupIdentities?:()=>Map<string,GroupedFaceIdentity[]> }): AnalysisReports {
   const c = db.connection;
   function refRow(row: Row): DerivedReferenceDTO {
     const spec = JSON.parse(String(row.metadata_json)) as ArtifactSpec;
@@ -66,8 +67,11 @@ export function createAnalysisReports({ db, authorizations, now }: { now: () => 
     const newest = latestPrepared && (String(latestPrepared.id) !== preparedId || (latestRun ? String(latestRun.id) : null) !== runId) ? workspace(permit, String(latestPrepared.id), latestRun ? String(latestRun.id) : null) : null;
     const history = c.prepare(`SELECT id,revision,prepared_id,basis_run_id,created_at FROM ${reviewTable(purpose)} WHERE entry_id=? AND generation=? AND grant_id=? ORDER BY revision DESC LIMIT 100`).all(entryId, permit.generation, permit.grantId).map(row => ({ id: String(row.id), revision: Number(row.revision), preparedId: String(row.prepared_id), basisRunId: row.basis_run_id === null ? null : String(row.basis_run_id), createdAt: Number(row.created_at) }));
     const reviewedMaskReady = purpose === 'exclusion_review' && current !== null && 'decision' in current && current.decision === 'reviewed' && current.acknowledgeFullImage && render.state === 'ready' && render.outputs.length === 1 && render.outputs[0].media.kind === 'effective_mask';
-    const autoConfirmed = purpose === 'crop_review' && current === null && selected.machine?.completeness === 'proposed' && selected.machine.reasonCodes.length === 0 && selected.machine.faceRegions.length === 0;
-    return { entryId, status: 'available', purpose, ...selected, review: current, newest, render, history, reviewedMaskReady, autoConfirmed };
+    const identities=purpose==='crop_review'?(groupIdentities?.().get(entryId)??[]).filter(face=>face.runId===runId&&face.preparedId===preparedId):[];
+    const autoConfirmed = purpose === 'crop_review' && current === null && selected.machine?.completeness === 'proposed' && selected.machine.reasonCodes.length === 0 &&
+      selected.machine.faceRegions.every(region=>identities.some(identity=>identity.regionId===region.id));
+    return { entryId, status: 'available', purpose, ...selected, review: current, newest, render, history, reviewedMaskReady, autoConfirmed,
+      ...(groupIdentities?{groupIdentities:identities}:{}) };
   }
   return {
     entry,
@@ -86,6 +90,7 @@ export function createAnalysisReports({ db, authorizations, now }: { now: () => 
       if (!Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new StudioError(400, 'invalid_page');
       if (Object.keys(filter).some(key => !['submissionId', 'projectId', 'photographerId', 'profileRef', 'reviewState', 'purpose', 'queue', 'search'].includes(key))) throw new StudioError(400, 'invalid_entry_filter');
       const purpose = filter.purpose ?? 'crop_review'; reviewTable(purpose);
+      const grouped=purpose==='crop_review'?groupIdentities?.():undefined;
       if (filter.profileRef && purpose !== 'crop_review' || filter.reviewState !== undefined && !['pending', 'reviewed'].includes(filter.reviewState)) throw new StudioError(400, 'invalid_entry_filter');
       const clauses = ['e.rowid>?', "m.kind='image'"], params: Array<string | number> = [];
       for (const [key, table, column] of [['submissionId', 'submissions', 's.id'], ['projectId', 'projects', 's.project_id'], ['photographerId', 'photographers', 's.photographer_id']] as const) {
@@ -93,10 +98,11 @@ export function createAnalysisReports({ db, authorizations, now }: { now: () => 
       }
       if (filter.profileRef !== undefined) {
         const ref = stableReference(filter.profileRef); if (!c.prepare("SELECT 1 FROM media_references WHERE kind='profile' AND ref=?").get(ref)) throw new StudioError(400, 'invalid_entry_filter');
-        clauses.push("EXISTS(SELECT 1 FROM crop_reviews cr JOIN pilot_purposes pp ON pp.entry_id=cr.entry_id AND pp.purpose='crop_review' AND pp.generation=cr.generation AND pp.grant_id=cr.grant_id, json_each(cr.data_json,'$.crops') x WHERE cr.entry_id=e.id AND pp.state='active' AND cr.revision=(SELECT MAX(v.revision) FROM crop_reviews v WHERE v.entry_id=cr.entry_id AND v.generation=cr.generation AND v.grant_id=cr.grant_id) AND json_extract(x.value,'$.profileRef')=? AND json_extract(x.value,'$.disposition')='accepted')"); params.push(ref);
+        const matching=grouped?[...grouped].filter(([,faces])=>faces.some(face=>face.profileRef===ref)).map(([id])=>id):[];
+        clauses.push("(EXISTS(SELECT 1 FROM crop_reviews cr JOIN pilot_purposes pp ON pp.entry_id=cr.entry_id AND pp.purpose='crop_review' AND pp.generation=cr.generation AND pp.grant_id=cr.grant_id, json_each(cr.data_json,'$.crops') x WHERE cr.entry_id=e.id AND pp.state='active' AND cr.revision=(SELECT MAX(v.revision) FROM crop_reviews v WHERE v.entry_id=cr.entry_id AND v.generation=cr.generation AND v.grant_id=cr.grant_id) AND json_extract(x.value,'$.profileRef')=? AND json_extract(x.value,'$.disposition')='accepted') OR e.id IN (SELECT value FROM json_each(?)))"); params.push(ref,JSON.stringify(matching));
       }
       if (filter.queue !== undefined || filter.search !== undefined) {
-        const { progress, matches, matching } = reviewQueue(db,filter,purpose,now(),clauses.slice(1),params,after,limit);
+        const { progress, matches, matching } = reviewQueue(db,filter,purpose,now(),clauses.slice(1),params,after,limit,grouped);
         const items: EntryListItem[] = [];
         for (const row of matches.slice(0,limit)) {
           const report = entry(String(row.id),purpose);

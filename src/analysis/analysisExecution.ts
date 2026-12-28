@@ -7,7 +7,8 @@ import type { DerivedStore } from '../derived/derivedTypes';
 import { StudioError } from '../errors';
 import type { AnalysisAttempt, AnalysisJournal, AnalysisRunner, AnalysisWorkers, PilotAuthorizations, StagedGeneration } from './analysisTypes';
 
-export interface AnalysisExecutionDeps { config: StudioConfig; db: StudioDatabase; journal: AnalysisJournal; authorizations: PilotAuthorizations; originals: OriginalStore; derived: DerivedStore; workers: AnalysisWorkers; runner: AnalysisRunner; now: () => number }
+export interface AnalysisExecutionDeps { config: StudioConfig; db: StudioDatabase; journal: AnalysisJournal; authorizations: PilotAuthorizations; originals: OriginalStore; derived: DerivedStore; workers: AnalysisWorkers; runner: AnalysisRunner; now: () => number;
+  recognition?:(attempt:AnalysisAttempt,signal:AbortSignal)=>Promise<void>;onAnalysisCompleted?:(entryId:string)=>void }
 export interface EntryCheckpoint { preparedId?: string; rgbArtifactId?: string; machineRunId?: string; completed?: boolean; completeness?: 'proposed' | 'incomplete'; manual?: boolean }
 export function readEntryCheckpoint(deps: AnalysisExecutionDeps, attempt: AnalysisAttempt): EntryCheckpoint {
   return JSON.parse(String(deps.db.connection.prepare('SELECT checkpoint_json FROM analysis_work_items WHERE id=?').get(attempt.workItemId)?.checkpoint_json ?? '{}')) as EntryCheckpoint;

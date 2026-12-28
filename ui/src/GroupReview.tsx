@@ -8,6 +8,7 @@ import { useModelProfiles } from './useModelProfiles';
 import { RecordChoice } from './RecordSelect';
 import GroupingAutomation from './GroupingAutomation';
 import GroupCorrections from './GroupCorrections';
+import RecognitionBackfill from './RecognitionBackfill';
 
 function Face({face,session,onReady}:{face:GroupingFacePreview;session:Session;onReady:(ready:boolean)=>void}) {
   const media=usePrivateMedia(face.preview,'crop_review',session);
@@ -27,6 +28,7 @@ export default function GroupReview({api,session,onClose}:{api:ReviewApi;session
   const [labels,setLabels]=useState<Record<string,string>>({});
   const [saving,setSaving]=useState(false),[ready,setReady]=useState<Record<string,boolean>>({});
   const [settings,setSettings]=useState(false),[automationEnabled,setAutomationEnabled]=useState(false);
+  const [recognition,setRecognition]=useState(false);
   function name(ref:string|null) {return ref?profiles.models.find(model=>model.ref===ref)?.name??'Assigned model':'Anonymous group';}
   useEffect(()=>{
     const controller=new AbortController();setLoading(true);setError('');setReady({});
@@ -62,6 +64,8 @@ export default function GroupReview({api,session,onClose}:{api:ReviewApi;session
   return <main aria-label="Face groups">
     <header><h1>Face groups</h1><button disabled={saving} onClick={onClose}>Back to images</button></header>
     <p>Review suggested likenesses and the model attached to each group. Automatic assignments are {automationEnabled?'enabled under a validated policy':'currently disabled'}.</p>
+    <button disabled={saving} onClick={()=>setRecognition(value=>!value)}>Archive recognition</button>
+    {recognition&&<RecognitionBackfill session={session}/>}
     <button disabled={saving} onClick={()=>setSettings(value=>!value)}>Automatic matching settings</button>
     {settings&&<GroupingAutomation session={session} onChanged={()=>setRevision(value=>value+1)}/>}
     <button disabled={saving||loading} onClick={()=>{setPending(null);setRevision(value=>value+1);}}>Refresh groups</button>

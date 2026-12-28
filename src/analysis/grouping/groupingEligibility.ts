@@ -3,6 +3,7 @@ import type { StudioDatabase } from '../../storage/storageTypes';
 import { StudioError } from '../../errors';
 import { requireUuid } from '../../submissions/validation';
 import type { MachineRun } from '../../../shared/analysisDtos';
+import type {Rect} from '../../../shared/geometryTypes';
 import { actionDigest, readAction, recordAnalysisAction } from '../analysisActions';
 
 export type GroupingScope = 'selected_faces' | 'all_visible_faces';
@@ -47,6 +48,17 @@ export function createGroupingEligibility({ db, now }: { db: StudioDatabase; now
     const row = c.prepare("SELECT * FROM grouping_grants WHERE entry_id=? AND state='active'").get(entryId);
     if (!row || !liveEntry(entryId)) throw new StudioError(403, 'grouping_not_authorized');
     return row;
+  }
+  function target(entryId:string,runId:string,regionId:string):Rect {
+    const run=c.prepare('SELECT data_json FROM analysis_machine_runs WHERE id=?').get(runId);
+    const face=(JSON.parse(String(run?.data_json)) as MachineRun).faceRegions.find(item=>item.id===regionId)!;
+    const saved=c.prepare(`SELECT cr.data_json FROM crop_reviews cr JOIN pilot_purposes p
+      ON p.entry_id=cr.entry_id AND p.purpose='crop_review' AND p.generation=cr.generation AND p.grant_id=cr.grant_id
+      JOIN pilot_grants g ON g.id=p.grant_id
+      WHERE cr.entry_id=? AND cr.basis_run_id=? AND p.state='active' AND (g.expires_at IS NULL OR g.expires_at>?)
+      ORDER BY cr.revision DESC LIMIT 1`).get(entryId,runId,now());
+    const crop=saved?(JSON.parse(String(saved.data_json)) as {crops:Array<{proposalId:string;box:Rect|null}>}).crops.find(item=>item.proposalId===regionId):null;
+    return crop?.box??face.box;
   }
   return {
     grantSubmission(submissionId: string, evidenceRef: string, key: string) {
@@ -123,7 +135,7 @@ export function createGroupingEligibility({ db, now }: { db: StudioDatabase; now
           return { ...replay, replayed: true };
         }
         const id = randomUUID();
-        c.prepare('INSERT INTO grouping_face_decisions VALUES(?,?,?,?,?,?,?)').run(id, grant.id, runId, regionId, state, ref, now());
+        c.prepare('INSERT INTO grouping_face_decisions(id,grant_id,run_id,region_id,state,evidence_ref,created_at,target_json) VALUES(?,?,?,?,?,?,?,?)').run(id, grant.id, runId, regionId, state, ref, now(),JSON.stringify(target(entryId,runId,regionId)));
         const result = { decisionId: id, replayed: false };
         recordAnalysisAction(db, key, 'grouping_face_decision', digest, result, { entryId });
         return result;
@@ -132,10 +144,19 @@ export function createGroupingEligibility({ db, now }: { db: StudioDatabase; now
     require(entryId: string, regionId: string) {
       requireUuid(entryId, 'invalid_entry_id'); requireUuid(regionId, 'invalid_region_id');
       const grant = activeGrant(entryId), runId = currentFace(entryId, regionId);
-      const decision = c.prepare('SELECT state,evidence_ref FROM grouping_face_decisions WHERE grant_id=? AND run_id=? AND region_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1').get(grant.id, runId, regionId);
+      const decision = c.prepare('SELECT state,evidence_ref,target_json FROM grouping_face_decisions WHERE grant_id=? AND run_id=? AND region_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1').get(grant.id, runId, regionId);
       if (decision ? decision.state !== 'eligible' : grant.scope !== 'all_visible_faces')
         throw new StudioError(403, 'grouping_not_authorized');
-      return { entryId, regionId, runId, grantId: String(grant.id), generation: Number(grant.generation), evidenceRef: String(decision?.evidence_ref ?? grant.evidence_ref) };
+      const restricted=grant.scope==='selected_faces'||!!c.prepare(`SELECT 1 FROM grouping_face_decisions d WHERE d.grant_id=? AND d.run_id=? AND d.state='ineligible'
+        AND d.rowid=(SELECT MAX(l.rowid) FROM grouping_face_decisions l WHERE l.grant_id=d.grant_id AND l.run_id=d.run_id AND l.region_id=d.region_id)`).get(grant.id,runId);
+      const run=c.prepare('SELECT data_json FROM analysis_machine_runs WHERE id=?').get(runId)!;
+      const original=(JSON.parse(String(run.data_json)) as MachineRun).faceRegions.find(face=>face.id===regionId)!.box;
+      const authorizedBox=restricted?(decision?.target_json?JSON.parse(String(decision.target_json)) as Rect:original):null;
+      const currentTarget=target(entryId,runId,regionId);
+      if(authorizedBox&&(['x','y','width','height'] as const).some(key=>authorizedBox[key]!==currentTarget[key]))
+        throw new StudioError(403,'grouping_not_authorized');
+      return { entryId, regionId, runId, grantId: String(grant.id), generation: Number(grant.generation), evidenceRef: String(decision?.evidence_ref ?? grant.evidence_ref),
+        authorizedBox };
     },
     revoke(entryId: string, key: string = randomUUID()) {
       requireUuid(entryId, 'invalid_entry_id');

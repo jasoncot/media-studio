@@ -47,8 +47,7 @@ export async function suggestStoredFaces(config:StudioConfig,candidate:GroupingC
 
 export function admitRecognitionEvaluation(db:StudioDatabase,journal:AnalysisJournal,submissionId:string,entryId:string,fingerprint:string) {
   const c=db.connection;
-  const job=journal.start({submissionId,entryIds:[entryId],purposes:['crop_review'],mode:'manual'},fingerprint,randomUUID());
-  c.prepare("UPDATE analysis_jobs SET kind='evaluation' WHERE id=?").run(job.id);
+  const job=journal.start({submissionId,entryIds:[entryId],purposes:['crop_review'],mode:'manual'},fingerprint,randomUUID(),true);
   try {
     const attempt=journal.claimNext();
     if(!attempt || attempt.jobId!==job.id) throw new StudioError(409,'grouping_queue_conflict');

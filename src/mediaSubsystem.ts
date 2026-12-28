@@ -26,11 +26,18 @@ import { createGroupingRoutes } from './http/groupingRoutes';
 import { createGroupingPolicies } from './analysis/grouping/groupingPolicies';
 import { createGroupingAutomation } from './analysis/grouping/groupingAutomation';
 import { createGroupingCorrections } from './analysis/grouping/groupingCorrections';
+import { createGroupingProjection } from './analysis/grouping/groupingProjection';
+import { createGroupingMatchJobs } from './analysis/grouping/groupingMatchJobs';
+import {createRecognitionQueue} from './analysis/grouping/recognitionQueue';
+import {createRecognitionExecution,releaseEvaluationResults} from './analysis/grouping/recognitionExecution';
+import {authorizeRecognitionRequest,recognizeAppearance} from './analysis/grouping/groupingWorker';
+import type {AnalysisAttempt} from './analysis/analysisTypes';
 import { createDerivedRoutes } from './http/derivedRoutes';
 import { createUiRoutes } from './http/uiRoutes';
 import { createImportRoutes } from './http/importRoutes';
 import { createMediaReferenceRoutes } from './http/mediaReferenceRoutes';
 import { StudioError } from './errors';
+import pins from '../runtime/models.lock.json';
 
 export interface MediaSubsystem { publicRoutes: OperatorRoutes[]; operatorRoutes: OperatorRoutes[]; close(): Promise<void> }
 export async function openMediaSubsystem(deps: { config: StudioConfig; db: StudioDatabase; intake: StudioIntake; uploadGuard: WithUploadGuard; now: () => number }): Promise<MediaSubsystem> {
@@ -41,8 +48,14 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
   let contribution: ReturnType<typeof createImportLifecycle> | undefined;
   let streams: ReturnType<typeof createDerivedRoutes>['streams'] | undefined;
   let closing: Promise<void> | undefined;
+  let matchJobs:ReturnType<typeof createGroupingMatchJobs>|undefined;
+  let recognitionQueue:ReturnType<typeof createRecognitionQueue>|undefined;
+  let recognitionExecution:((attempt:AnalysisAttempt,signal:AbortSignal)=>Promise<void>)|undefined;
+  let recognitionStore:ReturnType<typeof createGroupingStore>|undefined;
   const close = (): Promise<void> => {
     closing ??= (async () => {
+      matchJobs?.close();
+      await recognitionQueue?.close();
       try { await streams?.close(); }
       finally { try { await lifecycle?.close(); } finally { try { await contribution?.close(); } finally { try { await coordinator?.close(); } finally { try { await core.coordinator.close(); } finally { try { await derived?.close(); } finally { await core.close(); } } } } } }
     })(); return closing;
@@ -50,20 +63,37 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
   try {
     const authorizations = createPilotAuthorizations({ db, now }), journal = createAnalysisJournal({ db, authorizations, now });
     derived = await openDerivedStore({ config, db, authorizations, now });
-    const runner = createLinuxAnalysisRunner({ config, journal, now });
+    const runner = createLinuxAnalysisRunner({ config, journal, now,authorizeRecognition:(entry,payload)=>{
+      if(!recognitionStore)throw new StudioError(503,'recognition_unavailable');
+      authorizeRecognitionRequest(recognitionStore,entry,payload);
+    } });
     const derivatives = createDerivativeWorkers({ runner, journal, originals: core.originals, derived, authorizations });
     const workers = createAnalysisWorkers({ derivatives, runner, journal, derived, authorizations });
-    coordinator = createAnalysisCoordinator({ config, db, journal, authorizations, originals: core.originals, derived, workers, runner, now });
+    coordinator = createAnalysisCoordinator({ config, db, journal, authorizations, originals: core.originals, derived, workers, runner, now,
+      recognition:(attempt,signal)=>{
+        if(!recognitionExecution)throw new StudioError(503,'recognition_unavailable');return recognitionExecution(attempt,signal);
+      },onAnalysisCompleted:()=>{if(!closing)recognitionQueue?.wake();} });
     const analysis = createAnalysisService({ db, journal, coordinator, authorizations, runner, derived, now });
-    const reports = createAnalysisReports({ db, authorizations, now }), drafts = createMaskDrafts({ db, authorizations, now });
+    const basisReports = createAnalysisReports({ db, authorizations, now }), drafts = createMaskDrafts({ db, authorizations, now });
     const grouping = createGroupingEligibility({ db, now });
     const pairs = createGroupingPairReviews({ db, eligibility: grouping, now });
-    const groupStore=createGroupingStore({db,eligibility:grouping,reports,now});
+    const groupStore=createGroupingStore({db,eligibility:grouping,reports:basisReports,now});
+    recognitionStore=groupStore;
     const groupProposals=createGroupingProposals({db,store:groupStore,now});
     const memberships=createGroupingMemberships({db,store:groupStore,proposals:groupProposals,now});
     const groupPolicies=createGroupingPolicies({db,store:groupStore,now});
     const automation=createGroupingAutomation({db,store:groupStore,policies:groupPolicies,proposals:groupProposals,now});
     const groupCorrections=createGroupingCorrections({db,store:groupStore,now});
+    matchJobs=createGroupingMatchJobs({db,automation,policies:groupPolicies,now});
+    const recognitionRunner=releaseEvaluationResults(runner,journal);
+    const recognitionDerivatives=createDerivativeWorkers({runner:recognitionRunner,journal,originals:core.originals,derived,authorizations});
+    const recognitionDerived=derived;
+    recognitionExecution=createRecognitionExecution({db,journal,store:groupStore,reports:basisReports,originals:core.originals,
+      workers:{prepare:recognitionDerivatives.prepare.bind(recognitionDerivatives),recognize:(attempt,basis,rgbArtifactId,signal)=>
+        recognizeAppearance({store:groupStore,journal,runner:recognitionRunner,derived:recognitionDerived},attempt,basis,rgbArtifactId,signal)},
+      onExtracted:()=>{if(!closing)matchJobs?.enqueue(pins.sface.sha256);}});
+    recognitionQueue=createRecognitionQueue({db,journal,runner,coordinator,reports:basisReports,store:groupStore});
+    const reports=createAnalysisReports({db,authorizations,now,groupIdentities:createGroupingProjection({db,automation,now})});
     const reviews = createRegionReview({ db, authorizations, drafts, references: core.references, analysis, now });
     const media = createDerivedRoutes({ derived, authorizations, reports, pairs }); streams = media.streams;
     lifecycle = createAnalysisLifecycle({ db, authorizations, coordinator, runner, derived, originals: core.originals, streams, drafts, now });
@@ -78,13 +108,15 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
       for (const row of db.connection.prepare("SELECT submission_id FROM media_withdrawals WHERE state='pending'").all()) await lifecycle.withdrawSubmission(String(row.submission_id));
       await core.coordinator.recover({ deferWake: true }); await coordinator.recover({ deferWake: true });
       await lifecycle.recover(); await contribution.recover(); core.coordinator.wake(); coordinator.wake();
+      matchJobs.start();
+      recognitionQueue.start();
     }
     const importLifecycle = contribution, analysisLifecycle = lifecycle;
     return {
       publicRoutes: [createUiRoutes({ directory: config.reviewUiDirectory })],
       operatorRoutes: [
-        createGroupingRoutes({db,store:groupStore,proposals:groupProposals,memberships,reports,policies:groupPolicies,automation,corrections:groupCorrections}),
-        createAnalysisRoutes({ analysis, authorizations, lifecycle: { withdraw: (id,key) => importLifecycle.withdraw(id,key), revoke: (id,input,key) => analysisLifecycle.revoke(id,input,key), deleteRun: (entry,run,purpose,key) => analysisLifecycle.deleteRun(entry,run,purpose,key) }, reviews, reports, drafts, grouping, pairs }),
+        createGroupingRoutes({db,store:groupStore,proposals:groupProposals,memberships,reports,policies:groupPolicies,automation,corrections:groupCorrections,matchJobs,recognitionQueue}),
+        createAnalysisRoutes({ analysis, authorizations, lifecycle: { withdraw: (id,key) => importLifecycle.withdraw(id,key), revoke: (id,input,key) => analysisLifecycle.revoke(id,input,key), deleteRun: (entry,run,purpose,key) => analysisLifecycle.deleteRun(entry,run,purpose,key) }, reviews, reports, drafts, grouping, pairs,recognitionQueue }),
         { handle(request,response,signal) { if (!safe && /\/media(?:\/|\?|$)/.test(request.url ?? '')) throw new StudioError(503,'worker_stop_unconfirmed'); return media.handle(request,response,signal); } },
         createImportRoutes({ imports: core.imports, lifecycle: contribution, reports: core.reports, reviews: core.reviews, policy: core.policy }), createMediaReferenceRoutes(core.references),
       ], close,

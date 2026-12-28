@@ -11,6 +11,7 @@ import { operatorBody, operatorPage, sendOperatorJson } from './operatorRoutes';
 import type { OperatorRoutes } from './operatorRoutes';
 import type { createGroupingEligibility } from '../analysis/grouping/groupingEligibility';
 import type { createGroupingPairReviews, FaceKey, PairDecision } from '../analysis/grouping/groupingPairReviews';
+import type {createRecognitionQueue} from '../analysis/grouping/recognitionQueue';
 
 function purpose(value: string | null): Purpose {
   if (value === 'crop_review' || value === 'exclusion_review') return value;
@@ -38,8 +39,8 @@ function filterFrom(url: URL): EntryFilter {
   return filter;
 }
 
-export function createAnalysisRoutes(deps: { analysis: AnalysisService; authorizations: PilotAuthorizations; lifecycle: Pick<ImportLifecycle, 'withdraw'> & Pick<AnalysisLifecycle, 'revoke' | 'deleteRun'>; reviews: RegionReview; reports: AnalysisReports; drafts: MaskDrafts; grouping?: ReturnType<typeof createGroupingEligibility>; pairs?: ReturnType<typeof createGroupingPairReviews> }): OperatorRoutes {
-  const { analysis, authorizations, lifecycle, reviews, reports, drafts, grouping, pairs } = deps;
+export function createAnalysisRoutes(deps: { analysis: AnalysisService; authorizations: PilotAuthorizations; lifecycle: Pick<ImportLifecycle, 'withdraw'> & Pick<AnalysisLifecycle, 'revoke' | 'deleteRun'>; reviews: RegionReview; reports: AnalysisReports; drafts: MaskDrafts; grouping?: ReturnType<typeof createGroupingEligibility>; pairs?: ReturnType<typeof createGroupingPairReviews>;recognitionQueue?:Pick<ReturnType<typeof createRecognitionQueue>,'wake'|'invalidate'> }): OperatorRoutes {
+  const { analysis, authorizations, lifecycle, reviews, reports, drafts, grouping, pairs,recognitionQueue } = deps;
   return { async handle(request: IncomingMessage, response, signal) {
     const url = new URL(request.url ?? '/', 'http://studio.invalid'), path = url.pathname, method = request.method ?? 'GET';
     const key = request.headers['idempotency-key']?.toString() ?? '';
@@ -47,7 +48,8 @@ export function createAnalysisRoutes(deps: { analysis: AnalysisService; authoriz
       if (!grouping) throw new StudioError(503, 'grouping_unavailable');
       const body = await operatorBody(request, signal, ['submissionId','evidenceRef','scope']);
       if (body.scope !== 'all_visible_faces') throw new StudioError(400, 'invalid_grouping_scope');
-      sendOperatorJson(response, 201, grouping.grantSubmission(body.submissionId as string, body.evidenceRef as string, key)); return true;
+      const result=grouping.grantSubmission(body.submissionId as string, body.evidenceRef as string, key);
+      recognitionQueue?.wake();sendOperatorJson(response, 201,result); return true;
     }
     if (path === '/api/v1/analysis/grouping/pairs/next' && method === 'GET') {
       if (!pairs) throw new StudioError(503, 'grouping_unavailable');
@@ -63,11 +65,11 @@ export function createAnalysisRoutes(deps: { analysis: AnalysisService; authoriz
       sendOperatorJson(response, 201, pairs.record(body.first as FaceKey, body.second as FaceKey, body.decision as PairDecision, key)); return true;
     }
     const groupingGrant = /^\/api\/v1\/analysis\/entries\/([^/]+)\/grouping-grant$/.exec(path);
-    if (groupingGrant && method === 'POST') { if (!grouping) throw new StudioError(503, 'grouping_unavailable'); const body = await operatorBody(request, signal, ['evidenceRef','scope']); sendOperatorJson(response, 201, grouping.grant(groupingGrant[1], body.evidenceRef as string, body.scope as 'selected_faces' | 'all_visible_faces', key)); return true; }
+    if (groupingGrant && method === 'POST') { if (!grouping) throw new StudioError(503, 'grouping_unavailable'); const body = await operatorBody(request, signal, ['evidenceRef','scope']); const result=grouping.grant(groupingGrant[1], body.evidenceRef as string, body.scope as 'selected_faces' | 'all_visible_faces', key);recognitionQueue?.wake();sendOperatorJson(response, 201,result); return true; }
     const groupingRevoke = /^\/api\/v1\/analysis\/entries\/([^/]+)\/grouping-grant\/revocations$/.exec(path);
-    if (groupingRevoke && method === 'POST') { if (!grouping) throw new StudioError(503, 'grouping_unavailable'); await operatorBody(request, signal, []); sendOperatorJson(response, 202, grouping.revoke(groupingRevoke[1], key)); return true; }
+    if (groupingRevoke && method === 'POST') { if (!grouping) throw new StudioError(503, 'grouping_unavailable'); await operatorBody(request, signal, []); const result=grouping.revoke(groupingRevoke[1], key);await recognitionQueue?.invalidate(groupingRevoke[1]);sendOperatorJson(response, 202,result); return true; }
     const groupingFace = /^\/api\/v1\/analysis\/entries\/([^/]+)\/grouping-faces\/([^/]+)\/eligibility$/.exec(path);
-    if (groupingFace && method === 'POST') { if (!grouping) throw new StudioError(503, 'grouping_unavailable'); const body = await operatorBody(request, signal, ['runId','state','evidenceRef']); sendOperatorJson(response, 201, grouping.mark(groupingFace[1], body.runId as string, groupingFace[2], body.state as 'eligible' | 'ineligible', body.evidenceRef as string, key)); return true; }
+    if (groupingFace && method === 'POST') { if (!grouping) throw new StudioError(503, 'grouping_unavailable'); const body = await operatorBody(request, signal, ['runId','state','evidenceRef']); const result=grouping.mark(groupingFace[1], body.runId as string, groupingFace[2], body.state as 'eligible' | 'ineligible', body.evidenceRef as string, key);await recognitionQueue?.invalidate(groupingFace[1]);sendOperatorJson(response, 201,result); return true; }
     if(path==='/api/v1/analysis/grants'&&method==='GET'){const page=operatorPage(url);sendOperatorJson(response,200,authorizations.list(url.searchParams.get('submissionId')??'',page.after,page.limit));return true;}
     const remove = /^\/api\/v1\/analysis\/entries\/([^/]+)\/runs\/([^/]+)$/.exec(path);
     if (remove && method === 'DELETE') { await operatorBody(request,signal,[]);sendOperatorJson(response,202,await lifecycle.deleteRun(remove[1],remove[2],purpose(url.searchParams.get('purpose')),key));return true; }
@@ -80,7 +82,7 @@ export function createAnalysisRoutes(deps: { analysis: AnalysisService; authoriz
     if (entry) {
       requireUuid(entry[1], 'invalid_entry_id');
       if (!entry[2] && method === 'GET') { sendOperatorJson(response, 200, reports.entry(entry[1], purpose(url.searchParams.get('purpose')))); return true; }
-      if (entry[2] === 'crop-review' && method === 'PUT') { const body = await operatorBody(request, signal, ['expectedRevision', 'preparedId', 'basisRunId', 'changes']); sendOperatorJson(response, 200, reviews.saveCrops(entry[1], body as unknown as CropReviewInput, key)); return true; }
+      if (entry[2] === 'crop-review' && method === 'PUT') { const body = await operatorBody(request, signal, ['expectedRevision', 'preparedId', 'basisRunId', 'changes']); const result=reviews.saveCrops(entry[1], body as unknown as CropReviewInput, key);await recognitionQueue?.invalidate(entry[1]);sendOperatorJson(response, 200,result); return true; }
       if (entry[2] === 'exclusion-review' && method === 'PUT') { const body = await operatorBody(request, signal, ['expectedRevision', 'preparedId', 'basisRunId', 'draftId', 'decision', 'acknowledgeFullImage']); sendOperatorJson(response, 200, reviews.saveExclusions(entry[1], body as unknown as ExclusionReviewInput, key)); return true; }
       if (entry[2] === 'mask-drafts' && method === 'POST') { const body = await operatorBody(request, signal, ['preparedId', 'basisRunId', 'baseReviewRevision']); sendOperatorJson(response, 201, drafts.create(entry[1], body as never, key)); return true; }
     }

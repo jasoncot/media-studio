@@ -6,8 +6,9 @@ import { createRegionReview } from '../regionReview';
 import { createAnalysisReports } from '../analysisReports';
 import type { Purpose } from '../../../shared/analysisDtos';
 
-export async function reviewFixture(purposes: Purpose[] = ['crop_review'], count = 1, faceCount = 2) {
-  const f = await coordinatorFixture({ count }), references = createReferenceRegistry(f.db, f.now);
+export async function reviewFixture(purposes: Purpose[] = ['crop_review'], count = 1, faceCount = 2,
+  recognition?:NonNullable<Parameters<typeof coordinatorFixture>[0]>['recognition']) {
+  const f = await coordinatorFixture({ count,recognition }), references = createReferenceRegistry(f.db, f.now);
   references.register('profile', { ref: 'model-a', name: 'Explicit model A' }, randomUUID());
   references.register('profile', { ref: 'model-b', name: 'Explicit model B' }, randomUUID());
   const infer = f.workers.infer.bind(f.workers);

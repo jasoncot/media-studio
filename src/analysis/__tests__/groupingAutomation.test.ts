@@ -1,47 +1,38 @@
 import {randomUUID} from 'node:crypto';
 import {expect,it} from 'vitest';
-import {reviewFixture} from './reviewFixtures';
-import {createGroupingEligibility} from '../grouping/groupingEligibility';
-import {createGroupingStore} from '../grouping/groupingStore';
-import {createGroupingPolicies,binomialUpper} from '../grouping/groupingPolicies';
-import {createGroupingProposals} from '../grouping/groupingProposals';
-import {createGroupingAutomation} from '../grouping/groupingAutomation';
-import {createGroupingMemberships} from '../grouping/groupingMemberships';
+import {binomialUpper} from '../grouping/groupingPolicies';
 import {createGroupingRoutes} from '../../http/groupingRoutes';
 import {createServer} from 'node:http';
-import pins from '../../../runtime/models.lock.json';
-const modelDigest=pins.sface.sha256;
-const candidate={modelDigest,threshold:.95,minimumMargin:.1,minimumFacePixels:50,minimumSharpness:10,minimumDetectorScore:.9};
-const limits={confidence:.5,minimumMatches:1,minimumKnown:1,minimumNovel:1,maximumFalseAssociation:.99,maximumMissedMatch:.99,
-  maximumManualReview:.99,requiredStrata:['ordinary'],minimumPerStratum:2};
-async function fixture() {
-  const f=await reviewFixture(['crop_review'],3),eligibility=createGroupingEligibility({db:f.db,now:f.now});
-  eligibility.grantSubmission(f.original.job.submissionId,'release',randomUUID());
-  f.reviews.saveCrops(f.entryId,{expectedRevision:0,preparedId:f.preparedId,basisRunId:f.basisRunId,
-    changes:[{regionId:null,proposalId:f.proposals[0].id,box:f.proposals[0].box,disposition:'accepted',profileRef:'model-a'}]},randomUUID());
-  const store=createGroupingStore({db:f.db,eligibility,reports:f.reports,now:f.now}),saved:Array<{id:string;groupId:string}>=[];
-  for(const entry of f.entries) {
-    const report=f.reports.entry(entry.id,'crop_review');
-    if(report.status!=='available'||!report.machine)throw Error('missing machine');
-    for(const face of report.machine.faceRegions) {
-      if(saved.length>=4)continue;
-      const novel=saved.length===2;
-      saved.push(store.save(store.basis(entry.id,face.id),{modelDigest,workerFingerprint:'b'.repeat(64),
-        embedding:Array.from({length:128},(_,i)=>i===(novel?1:0)?1:0),
-        quality:{faceWidth:100,faceHeight:100,sharpness:50,clipped:false,detectorScore:.99}}));
-    }
-  }
-  const policies=createGroupingPolicies({db:f.db,store,now:f.now}),proposals=createGroupingProposals({db:f.db,store,now:f.now});
-  const automation=createGroupingAutomation({db:f.db,store,policies,proposals,now:f.now});
-  const cases=[{embeddingId:saved[1].id,expectedGroupId:saved[0].groupId,stratum:'ordinary'},
-    {embeddingId:saved[2].id,expectedGroupId:null,stratum:'ordinary'}];
-  const memberships=createGroupingMemberships({db:f.db,store,proposals,now:f.now});
-  return {...f,eligibility,store,saved,policies,automation,cases,memberships,proposals};
-}
+import {createHash} from 'node:crypto';
+import {groupingFixture as fixture,groupingModelDigest as modelDigest,groupingCandidate as candidate,groupingLimits as limits} from './groupingFixtures';
+it('retains policies recorded in the legacy input format when their evidence is unchanged',async()=>{
+  const f=await fixture(),policy=f.policies.record(candidate,f.cases,[f.saved[0].id],limits);
+  const ids=[f.saved[0].id,...f.cases.map(sample=>sample.embeddingId)];
+  const refs=new Map(f.store.references(modelDigest).map(face=>[face.id,face]));
+  const inputs=ids.map(id=>{const {automatic,groupRevision,...old}=refs.get(id)!;void automatic;void groupRevision;return old;});
+  f.db.connection.prepare('UPDATE grouping_policies SET inputs_json=?,inputs_digest=? WHERE id=?')
+    .run(JSON.stringify(ids),createHash('sha256').update(JSON.stringify(inputs)).digest('hex'),policy.id);
+  expect(f.policies.list()[0].current).toBe(true);
+  f.policies.approve(policy.id,0,'Synthetic legacy evidence',randomUUID());
+  expect(f.policies.active(modelDigest)).not.toBeNull();
+});
 it('uses exact one-sided binomial bounds rather than treating zero observed errors as certainty',()=>{
   expect(binomialUpper(0,10,.95)).toBeCloseTo(1-Math.pow(.05,.1));
   expect(binomialUpper(1,2,.95)).toBeCloseTo(Math.sqrt(.95));
   expect(binomialUpper(0,0,.95)).toBe(1);
+});
+it('can assign an identity after a face was confirmed without a model name',async()=>{
+  const f=await fixture(),report=f.reports.entry(f.entries[2].id,'crop_review');
+  if(report.status!=='available'||!report.prepared||!report.machine)throw Error('missing image');
+  const face=report.machine.faceRegions[0];
+  f.reviews.saveCrops(report.entryId,{expectedRevision:0,preparedId:report.prepared.id,basisRunId:report.machine.id,
+    changes:[{regionId:null,proposalId:face.id,box:face.box,disposition:'accepted',profileRef:null}]},randomUUID());
+  const target=f.store.save(f.store.basis(report.entryId,face.id),{modelDigest,workerFingerprint:'b'.repeat(64),
+    embedding:[1,...Array<number>(127).fill(0)],quality:{faceWidth:100,faceHeight:100,sharpness:50,clipped:false,detectorScore:.99}});
+  const policy=f.policies.record(candidate,f.cases,[f.saved[0].id],limits);
+  f.policies.approve(policy.id,0,'Synthetic validation fixture',randomUUID());f.automation.run(modelDigest,100);
+  expect(f.automation.current(modelDigest).find(item=>item.id===target.id)).toMatchObject({profileRef:'model-a',automatic:true,trusted:false});
+  expect(f.store.references(modelDigest).find(item=>item.id===target.id)?.profileRef).toBeNull();
 });
 it('requires a passing measured evaluation and explicit approval before automatic assignment',async()=>{
   const f=await fixture();

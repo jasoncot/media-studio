@@ -62,7 +62,7 @@ export interface DerivedReferenceDTO {
 }
 export interface EntryFilter { queue?: 'ready' | 'all' | 'awaiting' | 'reviewed' | 'attention' | 'confirmed' | 'unassigned'; search?: string; submissionId?: string; projectId?: string; photographerId?: string; profileRef?: string; reviewState?: 'pending' | 'reviewed'; purpose?: Purpose }
 export interface Capability { available: boolean; reasonCode: string | null }
-export interface AnalysisCapabilities { fingerprint: string; stages: Record<'prepare' | 'face' | 'person' | 'segment' | 'render', Capability> }
+export interface AnalysisCapabilities { fingerprint: string; stages: Record<'prepare' | 'face' | 'person' | 'segment' | 'render', Capability>;recognition?:Capability }
 export interface AnalysisAvailability { ready: boolean; reasonCode: string | null }
 export interface DerivedCapacity { limitBytes: number; reservedBytes: number; committedBytes: number; chargedBytes: number; freeBudgetBytes: number }
 export type PreparedGeometry = Omit<PreparedImage, 'sourceSha256' | 'previewId' | 'thumbnailId'>;
@@ -74,10 +74,14 @@ export interface ExclusionMachineDTO { id: string; preparedId: string; fingerpri
 export interface RenderStatusDTO { state: 'none' | 'pending' | 'queued' | 'ready' | 'failed'; reviewId: string | null; revision: number | null; outputs: Array<{ cropId: string | null; media: DerivedReferenceDTO }> }
 export interface AnalysisWorkspaceDTO { prepared: PreparedGeometry | null; media: DerivedReferenceDTO[]; machine: CropMachineDTO | ExclusionMachineDTO | null }
 export interface AvailableEntryAnalysis extends AnalysisWorkspaceDTO {
+  groupIdentities?:GroupedFaceIdentity[];
   entryId: string; status: 'available'; purpose: Purpose; review: CropReviewDTO | ExclusionReviewDTO | null;
   newest: AnalysisWorkspaceDTO | null; render: RenderStatusDTO; reviewedMaskReady: boolean; autoConfirmed: boolean;
   /** Latest 100 purpose-scoped summaries; the complete immutable history remains stored. */
   history: Array<{ id: string; revision: number; preparedId: string; basisRunId: string | null; createdAt: number }>;
+}
+export interface GroupedFaceIdentity {
+  regionId:string;runId:string;preparedId:string;groupId:string;profileRef:string|null;source:'reviewed'|'automatic';
 }
 export interface DeniedEntryAnalysis { entryId: string; status: 'denied'; reasonCode: string }
 export type EntryAnalysisReport = AvailableEntryAnalysis | DeniedEntryAnalysis;
@@ -103,5 +107,14 @@ export interface GroupingPolicyDTO {
 }
 export interface FaceGroupSummary {id:string;profileRef:string|null;revision:number;faces:number;seq:number}
 export interface FaceGroupPage {items:FaceGroupSummary[];nextAfter:number|null}
+export interface GroupingMatchJobDTO {
+  id:string;modelDigest:string;state:'queued'|'running'|'complete'|'failed'|'cancelled';pass:number;
+  counts:{matched:number;review:number;newGroups:number;unchanged:number};reasonCode:string|null;
+}
+export interface RecognitionBackfillDTO {
+  enabled:boolean;state:'stopped'|'idle'|'queued'|'running'|'paused';
+  checked:number;pass:number;embedded:number;needsReview:number;reasonCode:string|null;
+  runtime:{available:boolean;reasonCode:string|null};jobId:string|null;
+}
 
 export interface AnalysisEntryOutcome { entryId:string; ordinal:number; state:string; prepared:boolean; completeness:'proposed'|'incomplete'|null; reasonCodes:string[] }

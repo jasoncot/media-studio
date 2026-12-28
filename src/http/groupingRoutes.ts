@@ -12,15 +12,31 @@ import type {createGroupingAutomation} from '../analysis/grouping/groupingAutoma
 import {StudioError} from '../errors';
 import type {createGroupingCorrections} from '../analysis/grouping/groupingCorrections';
 import type {FaceGroupPage} from '../../shared/analysisDtos';
+import type {createGroupingMatchJobs} from '../analysis/grouping/groupingMatchJobs';
+import type {createRecognitionQueue} from '../analysis/grouping/recognitionQueue';
 
-export function createGroupingRoutes({db,store,proposals,memberships,reports,policies,automation,corrections}: {
+export function createGroupingRoutes({db,store,proposals,memberships,reports,policies,automation,corrections,matchJobs,recognitionQueue}: {
   db:StudioDatabase;store:ReturnType<typeof createGroupingStore>;proposals:ReturnType<typeof createGroupingProposals>;
   memberships:ReturnType<typeof createGroupingMemberships>;reports:Pick<AnalysisReports,'entry'>;
   policies?:ReturnType<typeof createGroupingPolicies>;automation?:ReturnType<typeof createGroupingAutomation>;
   corrections?:ReturnType<typeof createGroupingCorrections>;
+  matchJobs?:ReturnType<typeof createGroupingMatchJobs>;
+  recognitionQueue?:ReturnType<typeof createRecognitionQueue>;
 }):OperatorRoutes {
   return {async handle(request,response,signal) {
     const url=new URL(request.url??'/','http://studio.invalid');
+    if(url.pathname==='/api/v1/analysis/grouping/recognition') {
+      if(!recognitionQueue)throw new StudioError(503,'recognition_unavailable');
+      if(request.method==='GET'){sendOperatorJson(response,200,await recognitionQueue.status());return true;}
+      if(request.method==='POST'){
+        await operatorBody(request,signal,[]);await recognitionQueue.request(request.headers['idempotency-key']?.toString()??'');
+        sendOperatorJson(response,202,await recognitionQueue.status());return true;
+      }
+    }
+    if(url.pathname==='/api/v1/analysis/grouping/recognition/stop'&&request.method==='POST'){
+      if(!recognitionQueue)throw new StudioError(503,'recognition_unavailable');await operatorBody(request,signal,[]);
+      await recognitionQueue.stop();sendOperatorJson(response,200,await recognitionQueue.status());return true;
+    }
     if(url.pathname==='/api/v1/analysis/grouping/faces' && request.method==='GET') {
       const {after,limit}=operatorPage(url),references=store.references(pins.sface.sha256);
       const projected=new Map((automation?.current(pins.sface.sha256)??references).map(face=>[face.id,face]));
@@ -73,6 +89,7 @@ export function createGroupingRoutes({db,store,proposals,memberships,reports,pol
         const body=await operatorBody(request,signal,['expectedRevision','faces']);
         sendOperatorJson(response,200,corrections.split(correction[1],body.expectedRevision as number,body.faces as Array<{embeddingId:string;expectedRevision:number}>,key));
       }
+      matchJobs?.enqueue(pins.sface.sha256);
       return true;
     }
     if(url.pathname==='/api/v1/analysis/grouping/policies'&&request.method==='GET') {
@@ -85,8 +102,25 @@ export function createGroupingRoutes({db,store,proposals,memberships,reports,pol
         const body=await operatorBody(request,signal,['expectedRevision','evidence']);
         sendOperatorJson(response,200,policies.approve(policyAction[1],body.expectedRevision as number,body.evidence as string,
           request.headers['idempotency-key']?.toString()??''));
-      }else {await operatorBody(request,signal,[]);policies.disable(policyAction[1]);sendOperatorJson(response,200,{disabled:true});}
+        matchJobs?.enqueue(pins.sface.sha256);
+      }else {await operatorBody(request,signal,[]);policies.disable(policyAction[1]);
+        matchJobs?.cancelPolicy(policyAction[1]);sendOperatorJson(response,200,{disabled:true});}
       return true;
+    }
+    if(url.pathname==='/api/v1/analysis/grouping/automation/jobs') {
+      if(request.method==='GET'){sendOperatorJson(response,200,{job:matchJobs?.latest(pins.sface.sha256)??null});return true;}
+      if(request.method==='POST') {
+        await operatorBody(request,signal,[]);
+        if(!matchJobs)throw new StudioError(503,'grouping_unavailable');
+        const job=matchJobs.enqueue(pins.sface.sha256,request.headers['idempotency-key']?.toString());
+        if(!job)throw new StudioError(409,'grouping_automation_disabled');
+        sendOperatorJson(response,202,{job});return true;
+      }
+    }
+    const stop=/^\/api\/v1\/analysis\/grouping\/automation\/jobs\/([^/]+)\/cancel$/.exec(url.pathname);
+    if(stop&&request.method==='POST') {
+      await operatorBody(request,signal,[]);if(!matchJobs)throw new StudioError(503,'grouping_unavailable');
+      matchJobs.cancel(stop[1]);sendOperatorJson(response,200,{cancelled:true});return true;
     }
     if(url.pathname==='/api/v1/analysis/grouping/automation/run'&&request.method==='POST') {
       if(!automation)throw new StudioError(503,'grouping_unavailable');
@@ -97,12 +131,12 @@ export function createGroupingRoutes({db,store,proposals,memberships,reports,pol
     if(label && request.method==='POST') {
       const body=await operatorBody(request,signal,['profileRef','expectedRevision']);
       sendOperatorJson(response,200,memberships.label(label[1],body.profileRef as string,body.expectedRevision as number,
-        request.headers['idempotency-key']?.toString()??''));return true;
+        request.headers['idempotency-key']?.toString()??''));matchJobs?.enqueue(pins.sface.sha256);return true;
     }
     if(review && request.method==='POST') {
       const body=await operatorBody(request,signal,['expectedRevision','proposalId','decision']);
       sendOperatorJson(response,200,memberships.review(review[1],body.expectedRevision as number,body.proposalId as string|null,
-        body.decision as 'accept'|'reject'|'detach',request.headers['idempotency-key']?.toString()??''));return true;
+        body.decision as 'accept'|'reject'|'detach',request.headers['idempotency-key']?.toString()??''));matchJobs?.enqueue(pins.sface.sha256);return true;
     }
     return false;
   }};
