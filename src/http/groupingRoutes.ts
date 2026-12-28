@@ -15,6 +15,9 @@ import type {FaceGroupPage} from '../../shared/analysisDtos';
 import type {createGroupingMatchJobs} from '../analysis/grouping/groupingMatchJobs';
 import type {createRecognitionQueue} from '../analysis/grouping/recognitionQueue';
 import {requireUuid} from '../submissions/validation';
+import {actionDigest,readAction,recordAnalysisAction} from '../analysis/analysisActions';
+import type {CandidateSettings,EvaluationCase,EvaluationLimits} from '../analysis/grouping/groupingPolicies';
+import {validateMatchingPolicy} from '../analysis/grouping/groupingMatcher';
 
 export function createGroupingRoutes({db,store,proposals,memberships,reports,policies,automation,corrections,matchJobs,recognitionQueue}: {
   db:StudioDatabase;store:ReturnType<typeof createGroupingStore>;proposals:ReturnType<typeof createGroupingProposals>;
@@ -95,6 +98,27 @@ export function createGroupingRoutes({db,store,proposals,memberships,reports,pol
     }
     if(url.pathname==='/api/v1/analysis/grouping/policies'&&request.method==='GET') {
       sendOperatorJson(response,200,{items:policies?.list()??[]});return true;
+    }
+    if(url.pathname==='/api/v1/analysis/grouping/policies'&&request.method==='POST') {
+      if(!policies)throw new StudioError(503,'grouping_unavailable');
+      const body=await operatorBody(request,signal,['candidate','cases','referenceIds','limits'],2_097_152);
+      const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
+      const fields=['modelDigest','threshold','minimumMargin','minimumFacePixels','minimumSharpness','minimumDetectorScore'];
+      if(!object(body.candidate)||Object.keys(body.candidate).length!==fields.length||Object.keys(body.candidate).some(key=>!fields.includes(key))||!object(body.limits)||
+        !Array.isArray(body.cases)||!Array.isArray(body.referenceIds)||body.referenceIds.some(id=>typeof id!=='string')||
+        body.cases.some(sample=>!object(sample)||Object.keys(sample).sort().join(',')!=='embeddingId,expectedGroupId,stratum'||typeof sample.embeddingId!=='string'||
+          sample.expectedGroupId!==null&&typeof sample.expectedGroupId!=='string'||typeof sample.stratum!=='string'||!sample.stratum.trim()||sample.stratum.length>128))
+        throw new StudioError(400,'invalid_evaluation_manifest');
+      const key=request.headers['idempotency-key']?.toString()??'',operation='grouping_evaluation_record',digest=actionDigest(operation,body);
+      const candidate=body.candidate as unknown as CandidateSettings;
+      try{validateMatchingPolicy({...candidate,enabled:true,evaluationDigest:'0'.repeat(64)});}
+      catch{throw new StudioError(400,'invalid_evaluation_manifest');}
+      const result=db.transaction(()=>{
+        const old=readAction<ReturnType<typeof policies.record>>(db,key,operation,digest);
+        if(old){if(!policies.isCurrent(old.id))throw new StudioError(409,'evaluation_input_stale');return old;}
+        const saved=policies.record(candidate,body.cases as EvaluationCase[],body.referenceIds as string[],body.limits as EvaluationLimits);
+        recordAnalysisAction(db,key,operation,digest,saved);return saved;
+      });sendOperatorJson(response,201,result);return true;
     }
     const policyAction=/^\/api\/v1\/analysis\/grouping\/policies\/([^/]+)\/(approve|disable)$/.exec(url.pathname);
     if(policyAction&&request.method==='POST') {

@@ -67,9 +67,9 @@
 
 **Interfaces:** `assessAppearance(eligibleRegion, quality, embedding, policy)` returns `rejected | review | new_provisional_group | join_group`; group membership retains source, model digest, score, policy revision and trusted/provisional state.
 
-- [ ] Write failing tests for unique strong match, no match, near-tie, repeat processing, and non-transitive provisional references.
-- [ ] Add transactional group creation and matching. Only independently trusted references may cause automatic profile association; low-quality and ambiguous results enter review.
-- [ ] Run focused tests and commit.
+- [x] Write failing tests for unique strong match, no match, near-tie, repeat processing, and non-transitive provisional references.
+- [x] Add transactional group creation and matching. Only independently trusted references may cause automatic profile association; low-quality and ambiguous results enter review.
+- [x] Run focused tests and commit (`86a7cb4`, `586f8fe`; full 525 server tests / 139 UI tests pass).
 
 ### Task 5: Corrections and review workspace
 
@@ -77,9 +77,9 @@
 
 **Interfaces:** Versioned actions to reject a face, accept/reject a candidate membership, merge/split groups, and assign a studio profile. Reviewed decisions supersede machine proposals.
 
-- [ ] Write failing tests for corrections, stale revisions and replay; include reprocessing after correction.
-- [ ] Add a group review view showing provisional versus reviewed groups, uncertain faces, and separate detection/identity confidence.
-- [ ] Run focused tests and commit.
+- [x] Write failing tests for corrections, stale revisions and replay; include reprocessing after correction.
+- [x] Add a group review view showing provisional versus reviewed groups, uncertain faces, and separate detection/identity confidence.
+- [x] Run focused tests and commit (membership review, merge/split, current group projection and automatic-member corrections).
 
 ### Task 6: Lifecycle and rollout
 
@@ -87,6 +87,6 @@
 
 **Interfaces:** Withdrawal invalidates all eligible embeddings, memberships, indexes and cached counts for the affected permission generation; existing non-grouping image uses remain available.
 
-- [ ] Write failing tests for revocation during active work, restart and stale reference cleanup.
-- [ ] Implement bounded invalidation and verify contained workers stop before releasing data.
+- [x] Write failing tests for revocation during active work, restart and stale reference cleanup.
+- [x] Implement bounded invalidation and verify stop acknowledgement using controlled workers; native runtime acceptance is recorded separately.
 - [ ] Test against a consistent copy of the authorized archive, record quality and throughput, then enable automatic decisions only when the measured gate is met. Check Compose project and volume before any live update.

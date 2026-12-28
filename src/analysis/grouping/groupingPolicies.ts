@@ -70,6 +70,9 @@ export function createGroupingPolicies({db,store,now}:{db:StudioDatabase;store:R
     catch(error) {if(error instanceof StudioError)return false;throw error;}
   }
   return {
+    isCurrent(id:string) {
+      const row=c.prepare('SELECT * FROM grouping_policies WHERE id=?').get(id);return !!row&&current(row);
+    },
     list() {
       return c.prepare('SELECT * FROM grouping_policies ORDER BY created_at DESC,rowid DESC LIMIT 100').all().map(row=>({
         id:String(row.id),modelDigest:String(row.model_digest),revision:Number(row.revision),active:!!row.active&&current(row),
@@ -82,11 +85,15 @@ export function createGroupingPolicies({db,store,now}:{db:StudioDatabase;store:R
       if(!Number.isFinite(candidate.minimumFacePixels)||candidate.minimumFacePixels<=0||!Number.isFinite(candidate.minimumSharpness)||candidate.minimumSharpness<0||
         !Number.isFinite(candidate.minimumDetectorScore)||candidate.minimumDetectorScore<0||candidate.minimumDetectorScore>1)
         throw new StudioError(400,'invalid_grouping_quality_policy');
+      const limitFields=['confidence','minimumMatches','minimumKnown','minimumNovel','maximumFalseAssociation','maximumMissedMatch','maximumManualReview','requiredStrata','minimumPerStratum'];
+      if(!limits||typeof limits!=='object'||Array.isArray(limits)||Object.keys(limits).length!==limitFields.length||Object.keys(limits).some(key=>!limitFields.includes(key)))
+        throw new StudioError(400,'invalid_evaluation_limits');
       if(!Number.isFinite(limits.confidence)||limits.confidence<=0||limits.confidence>=1||
         [limits.minimumMatches,limits.minimumKnown,limits.minimumNovel,limits.minimumPerStratum].some(n=>!Number.isInteger(n)||n<1)||
         [limits.maximumFalseAssociation,limits.maximumMissedMatch,limits.maximumManualReview].some(n=>!Number.isFinite(n)||n<0||n>=1)||
-        !Array.isArray(limits.requiredStrata)||!limits.requiredStrata.length||limits.requiredStrata.some(s=>typeof s!=='string'||!s.trim())||
+        !Array.isArray(limits.requiredStrata)||!limits.requiredStrata.length||limits.requiredStrata.length>32||new Set(limits.requiredStrata).size!==limits.requiredStrata.length||limits.requiredStrata.some(s=>typeof s!=='string'||!s.trim()||s.length>64)||
         !cases.length||cases.length>10000||!referenceIds.length)throw new StudioError(400,'invalid_evaluation_limits');
+      if(cases.length*referenceIds.length>25000)throw new StudioError(400,'evaluation_work_limit');
       const ids=[...referenceIds,...cases.map(sample=>sample.embeddingId)];
       if(new Set(ids).size!==ids.length)throw new StudioError(400,'evaluation_reference_overlap');
       const input=snapshot(candidate.modelDigest,ids),byId=new Map(input.map(face=>[face.id,face]));

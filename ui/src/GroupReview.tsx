@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { GroupingFaceDTO, GroupingFacePage, GroupingFacePreview } from '../../shared/analysisDtos';
 import type { ReviewApi, Session } from './types';
 import { createRequest, ReviewApiError } from './request';
@@ -12,7 +12,7 @@ import RecognitionBackfill from './RecognitionBackfill';
 
 function Face({face,session,onReady}:{face:GroupingFacePreview;session:Session;onReady:(ready:boolean)=>void}) {
   const media=usePrivateMedia(face.preview,'crop_review',session);
-  useEffect(()=>{onReady(false);},[media.url]);
+  useLayoutEffect(()=>{onReady(false);},[media.url]);
   return media.url?<svg viewBox={`0 0 ${face.uprightWidth} ${face.uprightHeight}`} style={{width:'100%',height:220}} role="img" aria-label="Face for group review">
     <image href={media.url} width={face.uprightWidth} height={face.uprightHeight} onLoad={()=>onReady(true)} onError={()=>onReady(false)}/>
     <rect {...face.box} fill="none" stroke="#ffd400" strokeWidth={Math.max(face.uprightWidth/250,1)}/>
@@ -31,7 +31,7 @@ export default function GroupReview({api,session,onClose}:{api:ReviewApi;session
   const [recognition,setRecognition]=useState(false);
   function name(ref:string|null) {return ref?profiles.models.find(model=>model.ref===ref)?.name??'Assigned model':'Anonymous group';}
   useEffect(()=>{
-    const controller=new AbortController();setLoading(true);setError('');setReady({});
+    const controller=new AbortController();setLoading(true);setError('');
     void request<GroupingFacePage>('/api/v1/analysis/grouping/faces?limit=50',controller.signal)
       .then(page=>{if(!controller.signal.aborted){setItems(page.items);setAfter(page.nextAfter);setAutomationEnabled(page.automationEnabled);}})
       .catch(()=>{if(!controller.signal.aborted)setError('Could not load face groups.');})

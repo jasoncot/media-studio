@@ -6,9 +6,9 @@ export interface OperatorRoutes { handle(request: IncomingMessage, response: Ser
 export function sendOperatorJson(response: ServerResponse, status: number, value: unknown): void {
   response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); response.end(JSON.stringify(value));
 }
-export async function operatorBody(request: IncomingMessage, signal: AbortSignal, fields: readonly string[]): Promise<Record<string, unknown>> {
+export async function operatorBody(request: IncomingMessage, signal: AbortSignal, fields: readonly string[],maxBytes?:number): Promise<Record<string, unknown>> {
   requireUuid(request.headers['idempotency-key']?.toString() ?? '', 'invalid_idempotency_key');
-  const value = await readStudioJson(request, signal); signal.throwIfAborted();
+  const value = await readStudioJson(request, signal,maxBytes); signal.throwIfAborted();
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== fields.length || Object.keys(value).some(key => !fields.includes(key))) throw new StudioError(400, 'invalid_body');
   return value as Record<string, unknown>;
 }

@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {GroupingPolicyDTO,GroupingMatchJobDTO} from '../../shared/analysisDtos';
 import type {Session} from './types';
-import {createRequest} from './request';
+import {createRequest,ReviewApiError} from './request';
 import {requestKey} from './requestKey';
 
 export default function GroupingAutomation({session,onChanged}:{session:Session;onChanged:()=>void}) {
@@ -9,6 +9,7 @@ export default function GroupingAutomation({session,onChanged}:{session:Session;
   const [policies,setPolicies]=useState<GroupingPolicyDTO[]>([]),[revision,setRevision]=useState(0);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[evidence,setEvidence]=useState(''),[attested,setAttested]=useState(false);
   const [job,setJob]=useState<GroupingMatchJobDTO|null>(null),startKey=useRef<string|null>(null);
+  const [dataset,setDataset]=useState<unknown>(null),datasetKey=useRef<string|null>(null),datasetVersion=useRef(0);
   const changed=useRef(onChanged),completed=useRef(new Set<string>());changed.current=onChanged;
   useEffect(()=>{
     const abort=new AbortController();
@@ -40,6 +41,22 @@ export default function GroupingAutomation({session,onChanged}:{session:Session;
     }catch{setError('The policy could not be changed. Refresh and check that its validation data is still current.');}
     finally{setBusy(false);}
   }
+  async function selectDataset(file:File|undefined) {
+    const version=++datasetVersion.current;setDataset(null);datasetKey.current=null;setError('');setEvidence('');setAttested(false);if(!file)return;
+    if(file.size>2_097_152){setError('Validation datasets must be no larger than 2 MiB.');return;}
+    try {const parsed:unknown=JSON.parse(await file.text());if(version===datasetVersion.current)setDataset(parsed);}
+    catch{if(version===datasetVersion.current)setError('This validation dataset is not valid JSON.');}
+  }
+  async function recordDataset() {
+    if(!dataset)return;setBusy(true);setError('');const key=datasetKey.current??requestKey();datasetKey.current=key;
+    try {
+      await request('/api/v1/analysis/grouping/policies',undefined,'POST',dataset,key);
+      setDataset(null);datasetKey.current=null;setEvidence('');setAttested(false);setRevision(value=>value+1);onChanged();
+    }catch(error){setError(error instanceof ReviewApiError&&error.code==='evaluation_work_limit'
+      ?'This dataset exceeds the interactive evaluation limit of 25,000 face comparisons.'
+      :'Could not record this dataset. Check its settings and that its labeled faces and references are still available, then retry the same import.');}
+    finally{setBusy(false);}
+  }
   async function run() {
     setBusy(true);setError('');const key=startKey.current??requestKey();startKey.current=key;
     try {
@@ -58,6 +75,10 @@ export default function GroupingAutomation({session,onChanged}:{session:Session;
     <h2>Automatic matching</h2>
     <p>A policy can be enabled after its measured error bounds pass and you confirm that the validation sample represents this archive. Matching runs on the server and continues when you close this page.</p>
     {!policies.length&&<p>No measured policies are available yet.</p>}
+    <label>Validation dataset file<input type="file" accept="application/json,.json" disabled={busy} onChange={event=>void selectDataset(event.target.files?.[0])}/></label>
+    <button disabled={busy||!dataset} onClick={()=>void recordDataset()}>Record validation dataset</button>
+    <p>The server recomputes measurements from current authorized faces. Imported policies require separate approval.</p>
+    {policies.some(policy=>policy.active)&&<p>An existing policy remains enabled. Importing a dataset does not replace it.</p>}
     <label>Validation evidence<input value={evidence} maxLength={512} disabled={busy} onChange={event=>setEvidence(event.target.value)}/></label>
     <label><input type="checkbox" checked={attested} disabled={busy} onChange={event=>setAttested(event.target.checked)}/> I reviewed the validation examples and confirm they represent the archive</label>
     {policies.map(policy=><article key={policy.id}>

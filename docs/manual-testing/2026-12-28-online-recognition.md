@@ -32,6 +32,19 @@ Naming a seed requires viewing that reference, or explicitly confirming its
 likeness first; an automatic member cannot silently name an unseen reference.
 Splits preserve separation constraints during subsequent matching passes.
 
+In **Automatic matching settings**, a validation dataset JSON file can be
+recorded directly in the app. It uses the same `candidate`, `cases`,
+`referenceIds` and `limits` manifest as `scripts/evaluate-grouping.mjs`.
+The API recomputes the report from current authorized stored embeddings,
+rejects stale references, and replays the same request without creating another
+policy. A dataset import never enables matching. Approval still requires
+passing measured gates and explicit operator evidence. The import is bounded
+to 2 MiB; other operator request bodies retain the existing 16 KiB limit.
+Interactive evaluation is bounded to 25,000 query/reference comparisons and
+32 required strata. Limits accept only the documented schema. Selecting or
+importing another dataset clears the previous approval evidence and attestation;
+an already enabled policy stays enabled until explicitly disabled or replaced.
+
 The **Continue remaining with current build** action is an explicit migration
 for interrupted detection jobs whose runtime differs. It creates a child job
 containing unfinished work; completed images and saved reviews remain intact.
@@ -45,11 +58,25 @@ Selected-face permission is bound to the target rectangle; moving that target
 requires fresh eligibility. An edit to another crop preserves an unchanged
 appearance and its explicit membership correction.
 
+Completed native checks:
+
+- Built the optional runtime in the separate local image
+  `studio-media:recognition-evaluation` (`29534dffdeb4…`) from `586f8fe`.
+  Provisioning, staged-worker verification and all model asset hashes passed.
+- Ran `scripts/check-recognition.mjs` inside a disposable systemd container with
+  the real contained workers and synthetic media. A deliberately false detector
+  proposal yielded one redetection abstention, zero embeddings; another pass
+  skipped it. All workers stopped, the saved prepared image stayed intact,
+  and grouping revocation removed the abstention. The test container was removed.
+- Loaded pinned SFace and computed 128 finite, nonzero features from a constant
+  synthetic 112×112 input. The standalone smoke needed the same one-thread
+  OpenBLAS/OpenCV settings already enforced by the worker launcher. This checks
+  model loading and tensor execution, not face alignment or recognition accuracy.
+
 Pending manual checks:
 
-- Provision the optional runtime in a disposable build; verify contained
-  preparation, recognition, evaluation release, memory, time and stop behavior
-  with the actual pinned model. No actual SFace inference was run for this record.
+- Verify the positive face-redetection, alignment and embedding path, memory
+  and throughput on an authorized, representative copied archive.
 - Run against a consistent copy of the authorized archive. Record throughput,
   restart behavior, preview rendering and original-review preservation.
 - Complete representative same/different-person labels and quality cases.
