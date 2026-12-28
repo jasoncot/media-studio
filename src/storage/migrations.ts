@@ -300,6 +300,16 @@ CREATE TRIGGER grouping_withdraw_embeddings AFTER INSERT ON media_withdrawals
  BEGIN DELETE FROM grouping_embeddings WHERE entry_id IN (
    SELECT m.entry_id FROM media_refs m JOIN import_jobs j ON j.id=m.job_id WHERE j.submission_id=NEW.submission_id
  ); END;
+` }, { version: 17, sql: `
+CREATE TABLE grouping_match_proposals(
+ id TEXT PRIMARY KEY,
+ embedding_id TEXT NOT NULL REFERENCES grouping_embeddings(id) ON DELETE CASCADE,
+ reference_id TEXT REFERENCES grouping_embeddings(id) ON DELETE CASCADE,
+ candidate_digest TEXT NOT NULL, gallery_digest TEXT NOT NULL, candidate_json TEXT NOT NULL,
+ decision_json TEXT NOT NULL, created_at INTEGER NOT NULL,
+ UNIQUE(embedding_id,candidate_digest,gallery_digest)
+);
+CREATE INDEX grouping_proposal_query ON grouping_match_proposals(embedding_id,created_at);
 ` }];
 
 export function applyStudioMigrations(
