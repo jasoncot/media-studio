@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { readFile, readlink } from 'node:fs/promises';
+import { lstat,readFile, readlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 export interface ContainedRun { unitName: string; cgroupPath?: string | null }
 
@@ -59,23 +59,43 @@ export async function verifyControls(run: ContainedRun, path: string, hello: unk
 
 export async function stopContainedUnit(run: ContainedRun): Promise<void> {
   const end = Date.now() + 5000, props = await unitProperties(run.unitName);
+  let absentOldContainer=false;
   const cg = props.ControlGroup || run.cgroupPath;
   if (props.LoadState !== 'not-found') {
     await command('/usr/bin/systemctl', ['--user', 'kill', '--kill-whom=all', '--signal=KILL', run.unitName], Math.max(1, end - Date.now())).catch(() => undefined);
     await command('/usr/bin/systemctl', ['--user', 'stop', run.unitName], Math.max(1, end - Date.now())).catch(() => undefined);
   }
   if (cg) {
-    const path = join(cgroupRoot(cg, run), 'cgroup.events');
-    for (;;) {
-      let events: string;
-      try { events = await readFile(path, 'utf8'); }
-      catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') break; throw error; }
-      if (/^populated 0$/m.test(events)) break;
-      if (Date.now() >= end) throw new Error('worker_stop_unconfirmed');
-      await new Promise(resolve => setTimeout(resolve, 20));
+    let root:string|null;
+    try {root=cgroupRoot(cg,run);}
+    catch(error) {
+      // Docker recreation removes the old manager and its cgroups. A missing
+      // old scope is stop evidence; an existing foreign scope stays forbidden.
+      if(props.LoadState!=='not-found'||props.ControlGroup||!['inactive',''].includes(props.ActiveState??''))throw error;
+      const scopes=[...cg.matchAll(/\/docker-[a-f0-9]{64}\.scope(?=\/|$)/g)];
+      if(scopes.length!==1)throw error;
+      const scope=cg.slice(0,scopes[0].index+scopes[0][0].length);
+      let oldRoot:string;
+      try {oldRoot=cgroupRoot(cg,run,`0::${scope}/init.scope`);}catch{throw error;}
+      try {await lstat(oldRoot);throw error;}
+      catch(absence) {if(!(absence instanceof Error&&'code' in absence&&absence.code==='ENOENT'))throw absence;}
+      root=null;
+      absentOldContainer=true;
+    }
+    if(root) {
+      const path = join(root, 'cgroup.events');
+      for (;;) {
+        let events: string;
+        try { events = await readFile(path, 'utf8'); }
+        catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') break; throw error; }
+        if (/^populated 0$/m.test(events)) break;
+        if (Date.now() >= end) throw new Error('worker_stop_unconfirmed');
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
     }
   }
   const after = await unitProperties(run.unitName);
+  if(absentOldContainer&&(after.LoadState!=='not-found'||after.ControlGroup))throw new Error('worker_stop_unconfirmed');
   if (!['inactive', 'failed', ''].includes(after.ActiveState ?? '') && after.LoadState !== 'not-found') throw new Error('worker_stop_unconfirmed');
 }
 
