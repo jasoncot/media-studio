@@ -19,6 +19,10 @@ import { createAnalysisLifecycle } from './analysis/analysisLifecycle';
 import { createAnalysisRoutes } from './http/analysisRoutes';
 import { createGroupingEligibility } from './analysis/grouping/groupingEligibility';
 import { createGroupingPairReviews } from './analysis/grouping/groupingPairReviews';
+import { createGroupingStore } from './analysis/grouping/groupingStore';
+import { createGroupingProposals } from './analysis/grouping/groupingProposals';
+import { createGroupingMemberships } from './analysis/grouping/groupingMemberships';
+import { createGroupingRoutes } from './http/groupingRoutes';
 import { createDerivedRoutes } from './http/derivedRoutes';
 import { createUiRoutes } from './http/uiRoutes';
 import { createImportRoutes } from './http/importRoutes';
@@ -51,6 +55,9 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
     const reports = createAnalysisReports({ db, authorizations, now }), drafts = createMaskDrafts({ db, authorizations, now });
     const grouping = createGroupingEligibility({ db, now });
     const pairs = createGroupingPairReviews({ db, eligibility: grouping, now });
+    const groupStore=createGroupingStore({db,eligibility:grouping,reports,now});
+    const groupProposals=createGroupingProposals({db,store:groupStore,now});
+    const memberships=createGroupingMemberships({db,store:groupStore,proposals:groupProposals,now});
     const reviews = createRegionReview({ db, authorizations, drafts, references: core.references, analysis, now });
     const media = createDerivedRoutes({ derived, authorizations, reports, pairs }); streams = media.streams;
     lifecycle = createAnalysisLifecycle({ db, authorizations, coordinator, runner, derived, originals: core.originals, streams, drafts, now });
@@ -70,6 +77,7 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
     return {
       publicRoutes: [createUiRoutes({ directory: config.reviewUiDirectory })],
       operatorRoutes: [
+        createGroupingRoutes({db,store:groupStore,proposals:groupProposals,memberships,reports}),
         createAnalysisRoutes({ analysis, authorizations, lifecycle: { withdraw: (id,key) => importLifecycle.withdraw(id,key), revoke: (id,input,key) => analysisLifecycle.revoke(id,input,key), deleteRun: (entry,run,purpose,key) => analysisLifecycle.deleteRun(entry,run,purpose,key) }, reviews, reports, drafts, grouping, pairs }),
         { handle(request,response,signal) { if (!safe && /\/media(?:\/|\?|$)/.test(request.url ?? '')) throw new StudioError(503,'worker_stop_unconfirmed'); return media.handle(request,response,signal); } },
         createImportRoutes({ imports: core.imports, lifecycle: contribution, reports: core.reports, reviews: core.reviews, policy: core.policy }), createMediaReferenceRoutes(core.references),

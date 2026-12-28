@@ -5,6 +5,7 @@ import { useSession } from './useSession';
 import CollectionList, { useCollection } from './CollectionList';
 import ImageWorkspace from './ImageWorkspace';
 import PairReview from './PairReview';
+import GroupReview from './GroupReview';
 import ReviewProgress from './ReviewProgress';
 import type { CropReviewMode } from './types';
 
@@ -21,6 +22,7 @@ export default function App({
   const [purpose, setPurpose] = useState<Purpose>('crop_review');
   const [cropMode, setCropMode] = useState<CropReviewMode>('confirm');
   const [comparing, setComparing] = useState(false);
+  const [grouping,setGrouping]=useState(false);
   const [comparisonSubmissionId, setComparisonSubmissionId] = useState('');
   const [selected, setSelected] = useState<EntryListItem | null>(null);
   const [report, setReport] = useState<EntryAnalysisReport | null>(null);
@@ -36,6 +38,7 @@ export default function App({
     setReport(null);
     setRefreshError('');
     setSelected(item);
+    setGrouping(false);
     if (item) setComparing(false);
     return true;
   }
@@ -132,20 +135,23 @@ export default function App({
         </header>
       )}
       <ReviewProgress key={collection.filter.submissionId} collection={collection} />
+      <button onClick={()=>{if(select(null))setGrouping(true);}}>Face groups</button>
       <div className="app-layout">
         <div className="left-rail">
           <CollectionList
             collection={collection}
             purpose={purpose}
             mode={cropMode}
-            onScopeChange={() => setComparing(false)}
+            onScopeChange={() => {setComparing(false);setGrouping(false);}}
             onCompare={() => { const submissionId = selected?.submissionId || collection.filter.submissionId || initialSubmissionId; if (select(null)) { setComparisonSubmissionId(submissionId); setComparing(true); } }}
             onMode={(mode) => {
+              setGrouping(false);
               setComparing(false);
               if (mode !== cropMode && collection.update({ queue: mode === 'assign' ? 'unassigned' : 'ready' }))
                 setCropMode(mode);
             }}
             onPurpose={(value) => {
+              setGrouping(false);
               setComparing(false);
               const assign = value === 'crop_review' && cropMode === 'assign';
               if (collection.update({ queue: assign ? 'unassigned' : 'ready' })) setPurpose(value);
@@ -153,6 +159,7 @@ export default function App({
           />
         </div>
         <div className="viewer">
+          {grouping ? <GroupReview api={api} session={session} onClose={()=>setGrouping(false)}/> : <>
           {refreshError && <p role="alert">{refreshError}</p>}
           {comparing ? <PairReview key={comparisonSubmissionId} api={api} session={session} submissionId={comparisonSubmissionId} onSubmissionChange={setComparisonSubmissionId} onClose={() => setComparing(false)}/> :
           <ImageWorkspace
@@ -181,7 +188,7 @@ export default function App({
               refresh();
             }}
           />
-          }
+          }</>}
         </div>
       </div>
     </div>

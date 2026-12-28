@@ -58,7 +58,8 @@ export function createGroupingStore({db,eligibility,reports,now}: {
       ['x','y','width','height'].every(key=>a.box[key as keyof Rect]===b.box[key as keyof Rect]);
   }
   function prune():void {
-    c.prepare('DELETE FROM face_groups WHERE NOT EXISTS(SELECT 1 FROM face_memberships m WHERE m.group_id=face_groups.id)').run();
+    c.prepare(`DELETE FROM face_groups WHERE NOT EXISTS(SELECT 1 FROM face_memberships m WHERE m.group_id=face_groups.id)
+      AND NOT EXISTS(SELECT 1 FROM grouping_membership_reviews v WHERE v.group_id=face_groups.id)`).run();
   }
   return {
     basis,
@@ -104,7 +105,7 @@ export function createGroupingStore({db,eligibility,reports,now}: {
           ? c.prepare('SELECT id FROM face_groups WHERE profile_ref=?').get(current.profileRef)?.id : undefined;
         if (!groupId) {
           groupId=randomUUID();
-          c.prepare('INSERT INTO face_groups VALUES(?,?,?)').run(groupId,current.reviewed?current.profileRef:null,now());
+          c.prepare('INSERT INTO face_groups(id,profile_ref,created_at) VALUES(?,?,?)').run(groupId,current.reviewed?current.profileRef:null,now());
         }
         const id=randomUUID();
         c.prepare('INSERT INTO grouping_embeddings VALUES(?,?,?,?,?,?,?,?,?,?)').run(id,current.entryId,current.regionId,
@@ -127,8 +128,24 @@ export function createGroupingStore({db,eligibility,reports,now}: {
           c.prepare('DELETE FROM grouping_embeddings WHERE id=?').run(row.id); continue;
         }
         const observation=JSON.parse(String(row.observation_json)) as RecognitionObservation;
-        result.push({id:String(row.id),groupId:String(row.group_id),profileRef:saved.profileRef,
-          trusted:row.source==='reviewed',eligible:true as const,basis:saved,...observation});
+        const group=c.prepare('SELECT profile_ref,label_revision FROM face_groups WHERE id=?').get(row.group_id);
+        const reviewed=row.source==='reviewed';
+        result.push({id:String(row.id),groupId:String(row.group_id),profileRef:saved.profileRef??(group?.profile_ref?String(group.profile_ref):null),
+          groupRevision:Number(group?.label_revision??0),trusted:reviewed,anchorId:reviewed?String(row.id):null,
+          membershipRevision:0,eligible:true as const,basis:saved,...observation});
+      }
+      // All bases are checked before resolving dependent reviews. An accepted
+      // likeness uses the original independently reviewed anchor, never a chain.
+      const seeds=new Map(result.map(row=>[row.id,{...row}]));
+      for(const face of result) {
+        const review=c.prepare('SELECT * FROM grouping_membership_reviews WHERE embedding_id=? ORDER BY revision DESC LIMIT 1').get(face.id);
+        if(!review)continue;
+        face.membershipRevision=Number(review.revision);
+        if(review.decision!=='accept')continue;
+        const anchor=seeds.get(String(review.anchor_id));
+        if(!anchor?.trusted || anchor.groupId!==review.group_id ||
+          face.trusted && face.profileRef && face.profileRef!==anchor.profileRef)continue;
+        face.groupId=anchor.groupId;face.groupRevision=anchor.groupRevision;face.profileRef=anchor.profileRef;face.trusted=true;face.anchorId=anchor.id;
       }
       prune();
       return result;

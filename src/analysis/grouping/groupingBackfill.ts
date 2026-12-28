@@ -18,6 +18,22 @@ import pins from '../../../runtime/models.lock.json';
 import { readAnalysisRuntime } from '../runtimeInventory';
 import type { StudioDatabase } from '../../storage/storageTypes';
 import type { AnalysisJournal } from '../analysisTypes';
+import { createGroupingProposals, type GroupingCandidate } from './groupingProposals';
+
+/** Produces review suggestions on a copy; never applies candidate policy automatically. */
+export async function suggestStoredFaces(config:StudioConfig,candidate:GroupingCandidate) {
+  const db=await openStudioDatabase(config),now=Date.now;
+  try {
+    const authorizations=createPilotAuthorizations({db,now}),eligibility=createGroupingEligibility({db,now});
+    const reports=createAnalysisReports({db,authorizations,now}),store=createGroupingStore({db,eligibility,reports,now});
+    const proposals=createGroupingProposals({db,store,now}),counts={match:0,review:0,new_group:0};
+    for(const face of store.references(candidate.modelDigest)) {
+      if(face.trusted && face.profileRef)continue;
+      const suggestion=proposals.assess(face.id,candidate);counts[suggestion.decision.kind]++;
+    }
+    return {...counts,automationApplied:false};
+  } finally {await db.close();}
+}
 
 export function admitRecognitionEvaluation(db:StudioDatabase,journal:AnalysisJournal,submissionId:string,entryId:string,fingerprint:string) {
   const c=db.connection;

@@ -310,6 +310,16 @@ CREATE TABLE grouping_match_proposals(
  UNIQUE(embedding_id,candidate_digest,gallery_digest)
 );
 CREATE INDEX grouping_proposal_query ON grouping_match_proposals(embedding_id,created_at);
+` }, { version: 18, sql: `
+CREATE TABLE grouping_membership_reviews(
+ id TEXT PRIMARY KEY, embedding_id TEXT NOT NULL REFERENCES grouping_embeddings(id) ON DELETE CASCADE,
+ revision INTEGER NOT NULL CHECK(revision>=1), decision TEXT NOT NULL CHECK(decision IN ('accept','reject','detach')),
+ proposal_id TEXT REFERENCES grouping_match_proposals(id) ON DELETE SET NULL,
+ anchor_id TEXT REFERENCES grouping_embeddings(id) ON DELETE SET NULL,
+ group_id TEXT REFERENCES face_groups(id), created_at INTEGER NOT NULL,
+ UNIQUE(embedding_id,revision)
+);
+ALTER TABLE face_groups ADD COLUMN label_revision INTEGER NOT NULL DEFAULT 0;
 ` }];
 
 export function applyStudioMigrations(

@@ -35,13 +35,16 @@ export function createGroupingProposals({db,store,now}: {
     return !q.clipped && Math.min(q.faceWidth,q.faceHeight)>=candidate.minimumFacePixels &&
       q.sharpness>=candidate.minimumSharpness && q.detectorScore>=candidate.minimumDetectorScore;
   }
-  function context(embeddingId:string,candidate:GroupingCandidate) {
-    const references=store.references(candidate.modelDigest);
+  function context(embeddingId:string,candidate:GroupingCandidate,snapshot?:ReturnType<typeof store.references>) {
+    const references=snapshot??store.references(candidate.modelDigest);
     const query=references.find(row=>row.id===embeddingId);
     if(!query)throw new StudioError(409,'grouping_embedding_unavailable');
-    const gallery=references.filter(row=>row.id!==embeddingId).map(row=>({...row,qualityAccepted:quality(row,candidate)}));
+    const rejected=new Set(c.prepare(`SELECT group_id FROM grouping_membership_reviews
+      WHERE embedding_id=? AND decision='reject'`).all(embeddingId).map(row=>String(row.group_id)));
+    const gallery=references.filter(row=>row.id!==embeddingId && !rejected.has(row.groupId))
+      .map(row=>({...row,qualityAccepted:quality(row,candidate)}));
     // The whole gallery binds runner-up ambiguity, labels and permission, not just the winner.
-    return {query,gallery,galleryDigest:digest(gallery),candidateDigest:digest(candidate)};
+    return {query,gallery,galleryDigest:digest({query,gallery}),candidateDigest:digest(candidate)};
   }
   function read(row:Record<string,unknown>):GroupingSuggestion {
     return {id:String(row.id),embeddingId:String(row.embedding_id),decision:JSON.parse(String(row.decision_json)) as FaceMatch,
@@ -65,16 +68,16 @@ export function createGroupingProposals({db,store,now}: {
         return {id,embeddingId,decision,candidateDigest,galleryDigest,automationApplied:false};
       });
     },
-    current(embeddingId:string):GroupingSuggestion|null {
+    current(embeddingId:string,snapshot?:ReturnType<typeof store.references>):GroupingSuggestion|null {
       const embedding=c.prepare('SELECT model_digest FROM grouping_embeddings WHERE id=?').get(embeddingId);
       if(!embedding)throw new StudioError(409,'grouping_embedding_unavailable');
       // Resolve current permission even if there is no suggestion yet.
-      if(!store.references(String(embedding.model_digest)).some(row=>row.id===embeddingId))
+      if(!(snapshot??store.references(String(embedding.model_digest))).some(row=>row.id===embeddingId))
         throw new StudioError(409,'grouping_embedding_unavailable');
       const row=c.prepare('SELECT * FROM grouping_match_proposals WHERE embedding_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1').get(embeddingId);
       if(!row)return null;
       const candidate=canonical(JSON.parse(String(row.candidate_json)) as GroupingCandidate);
-      return context(embeddingId,candidate).galleryDigest===row.gallery_digest?read(row):null;
+      return context(embeddingId,candidate,snapshot).galleryDigest===row.gallery_digest?read(row):null;
     },
   };
 }

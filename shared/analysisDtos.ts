@@ -88,4 +88,12 @@ export interface GroupingPairFace { entryId: string; regionId: string; reviewId:
 export interface GroupingPairCandidate { first: GroupingPairFace; second: GroupingPairFace }
 export type GroupingPairDecision = 'same' | 'different' | 'unsure';
 
+export interface GroupingFacePreview {box:Rect;uprightWidth:number;uprightHeight:number;preview:DerivedReferenceDTO|null}
+export interface GroupingFaceDTO {
+  embeddingId:string;entryId:string;groupId:string;profileRef:string|null;reviewed:boolean;
+  membershipRevision:number;groupRevision:number;box:Rect;uprightWidth:number;uprightHeight:number;preview:DerivedReferenceDTO|null;
+  suggestion:{id:string;groupId:string;profileRef:string|null;score:number;reference:GroupingFacePreview}|null;
+}
+export interface GroupingFacePage {items:GroupingFaceDTO[];nextAfter:number|null;automationEnabled:false}
+
 export interface AnalysisEntryOutcome { entryId:string; ordinal:number; state:string; prepared:boolean; completeness:'proposed'|'incomplete'|null; reasonCodes:string[] }
