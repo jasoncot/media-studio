@@ -96,6 +96,7 @@ export interface AnalysisJournal {
   isActiveAttempt(attemptId:string):boolean;
   checkpoint(attemptId: string, change: AnalysisCheckpoint): void;
   prepareWorker(attemptId: string | null, kind: AnalysisWorkerRun['kind']): AnalysisWorkerRun;
+  waitForWorkerStop(signal:AbortSignal):Promise<void>;
   updateWorker(runId: string, change: { state?: AnalysisWorkerRun['state']; cgroupPath?: string | null }): void;
   getWorker(runId:string):AnalysisWorkerRun|null;
   workers(jobId?: string,activeOnly?:boolean): AnalysisWorkerRun[];

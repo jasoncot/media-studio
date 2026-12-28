@@ -8,6 +8,7 @@ import { executeAnalysisEntry, readEntryCheckpoint } from './analysisExecution';
 import type { AnalysisExecutionDeps, EntryCheckpoint } from './analysisExecution';
 import type { AnalysisAttempt, AnalysisCoordinator, Permit } from './analysisTypes';
 import { executeRenderEntry } from './renderExecution';
+import { createAttemptCleanup } from './analysisAttemptCleanup';
 
 const terminal = (state: string): boolean => ['completed', 'completed_with_issues', 'cancelled', 'withdrawn'].includes(state);
 const transient = new Set(['analysis_worker_exit', 'analysis_isolation_unavailable', 'analysis_worker_interrupted', 'image_storage_unavailable']);
@@ -15,7 +16,9 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
   const { db, journal, runner, derived, authorizations, now } = deps, c = db.connection;
   let deferredWake = false;
   let ready = false, closed = false, blocked = false, requested = false, running: Promise<void> | undefined, closing: Promise<void> | undefined;
-  let current: { attempt: AnalysisAttempt; controller: AbortController; done: Promise<void> } | undefined;
+  const active = new Map<string,{ attempt: AnalysisAttempt; controller: AbortController; done: Promise<void> }>();
+  const concurrency=deps.config.analysisConcurrency??1, capacityWaits=new Set<string>(), interruptions=new Map<string,string>();
+  const cleanup=createAttemptCleanup(deps,()=>{blocked=true;});
   const cancellations = new Map<string, Promise<void>>();
   const requireJob = (id: string): AnalysisJob => { requireUuid(id, 'invalid_analysis_id'); const value = journal.get(id); if (!value) throw new StudioError(404, 'analysis_not_found'); return value; };
   const available = (): boolean => ready && !deferredWake && !closed && !blocked;
@@ -44,20 +47,18 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
   async function stop(jobId?: string): Promise<boolean> { const result = await runner.recover(journal.workers(jobId,true)); if (result.blockedRunIds.length) blocked = true; return result.blockedRunIds.length === 0; }
   async function finishPendingCleanup(jobId: string): Promise<void> {
     if (!requireJob(jobId).cleanupPending) return;
+    if([...active.values()].some(item=>item.attempt.jobId===jobId)||c.prepare('SELECT 1 FROM analysis_active_attempts WHERE job_id=?').get(jobId))throw new StudioError(409,'analysis_busy');
     if (!await stop(jobId)) throw new StudioError(503, 'worker_stop_unconfirmed');
     await deps.originals.reconcileAnalysisPins(jobId);
     try { await derived.cleanupOwner(jobId); }
     catch { throw new StudioError(507, 'derived_cleanup_pending'); }
+    c.prepare('DELETE FROM analysis_attempt_cleanup WHERE job_id=?').run(jobId);
     c.prepare('UPDATE analysis_jobs SET cleanup_pending=0 WHERE id=?').run(jobId);
   }
-  async function cleanup(attempt: AnalysisAttempt): Promise<boolean> {
-    if (!await stop(attempt.jobId)) { c.prepare('UPDATE analysis_jobs SET cleanup_pending=1 WHERE id=?').run(attempt.jobId); return false; }
-    try {
-      await derived.finishImage({ jobId: attempt.jobId, attemptId: attempt.id, entryId: attempt.entryId });
-      const pending = !!c.prepare('SELECT 1 FROM derived_reservations WHERE job_id=? UNION ALL SELECT 1 FROM derived_artifacts WHERE job_id=? AND committed=0 LIMIT 1').get(attempt.jobId, attempt.jobId);
-      c.prepare('UPDATE analysis_jobs SET cleanup_pending=? WHERE id=?').run(Number(pending), attempt.jobId); return !pending;
-    }
-    catch { c.prepare('UPDATE analysis_jobs SET cleanup_pending=1 WHERE id=?').run(attempt.jobId); return false; }
+  function interrupt(jobId:string,reason:string):void {
+    c.prepare("UPDATE analysis_jobs SET state='interrupted',reason_code=?,updated_at=? WHERE id=? AND state NOT IN ('cancel_requested','cancelled','withdrawn')").run(reason,now(),jobId);
+    for(const item of active.values())if(item.attempt.jobId===jobId)item.controller.abort(new Error(reason));
+    failedRender(jobId);
   }
   async function execute(attempt: AnalysisAttempt, controller: AbortController): Promise<void> {
     let error: unknown, failed = false;
@@ -70,66 +71,88 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
       }else await executeAnalysisEntry(deps, attempt, controller.signal);
     } catch (value) { failed = true; error = value; }
     const clean = await cleanup(attempt), job = requireJob(attempt.jobId);
-    if (job.activeAttemptId !== attempt.id || terminal(job.state) || job.state === 'cancel_requested') { settle(job.id); return; }
+    if (!journal.isActiveAttempt(attempt.id) || terminal(job.state) || job.state === 'cancel_requested') { settle(job.id); return; }
     const code = !clean ? 'derived_cleanup_pending' : controller.signal.aborted ? 'service_interrupted' : error instanceof StudioError ? error.code : 'analysis_io_failed';
     if (!failed && clean) { journal.checkpoint(attempt.id, { workState: 'complete', reasonCode: null }); settle(job.id);if(job.kind==='analysis')deps.onAnalysisCompleted?.(attempt.entryId); return; }
-    if (error instanceof StudioError && ['derived_quota_exceeded', 'derived_storage_unavailable'].includes(error.code)) { journal.checkpoint(attempt.id, { workState: 'queued', jobState: 'waiting_capacity', reasonCode: error.code }); settle(job.id); return; }
-    if (!clean) { c.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL,reason_code=?,updated_at=? WHERE id=?").run(code, now(), job.id); failedRender(job.id); settle(job.id); return; }
+    if (!clean) { interrupt(job.id,code); settle(job.id); return; }
+    if (error instanceof StudioError && ['derived_quota_exceeded', 'derived_storage_unavailable'].includes(error.code)) { capacityWaits.add(job.id); journal.checkpoint(attempt.id, { workState: 'queued', jobState: 'waiting_capacity', reasonCode: error.code }); settle(job.id); return; }
     try { journal.attempt(attempt.id); }
-    catch { c.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL,reason_code='purpose_ended',updated_at=? WHERE id=?").run(now(), job.id); failedRender(job.id); return; }
+    catch { interrupt(job.id,'purpose_ended'); return; }
     const budgetKey=analysisBudgetKey(db,attempt.jobId,attempt.fingerprint);
     const checkpoint = c.prepare('SELECT retry_count,elapsed_ms FROM analysis_entry_checkpoints WHERE entry_id=? AND fingerprint=?').get(attempt.entryId, budgetKey)!;
     const retry = transient.has(code) && Number(checkpoint.retry_count) < 2 && Number(checkpoint.elapsed_ms) < 120_000 && job.elapsedMs < 3_600_000 && !closed;
     if (retry) c.prepare('UPDATE analysis_entry_checkpoints SET retry_count=retry_count+1 WHERE entry_id=? AND fingerprint=?').run(attempt.entryId, budgetKey);
     else failedRender(job.id);
     const interrupted = transient.has(code) || job.elapsedMs >= 3_600_000 || controller.signal.aborted;
-    journal.checkpoint(attempt.id, { workState: retry || interrupted ? 'queued' : 'failed', ...(retry || interrupted ? { jobState: retry ? 'queued' : 'interrupted' } : {}), reasonCode: code });
+    if(interrupted&&!retry)interruptions.set(job.id,code);
+    journal.checkpoint(attempt.id, { workState: retry || interrupted ? 'queued' : 'failed', ...(retry ? {jobState:'queued' as const}:{}), reasonCode: code });
     settle(job.id);
   }
-  function wake(): void {
-    deferredWake = false;
-    requested = true; if (running || !available() || cancellations.size) return;
-    running = (async () => {
-      do {
-        requested = false; const attemptedCapacity = new Set<string>(), caps = await runner.capabilities();
-        while (available() && !cancellations.size) {
-          const next = c.prepare("SELECT * FROM analysis_jobs WHERE state IN ('processing','publishing','queued','waiting_capacity') ORDER BY CASE WHEN state IN ('processing','publishing') THEN 0 WHEN state='queued' THEN 1 ELSE 2 END,CASE WHEN kind='evaluation' AND json_extract(settings_json,'$.recognitionBackfill')=1 THEN 0 ELSE 1 END,created_at,id LIMIT 1").get();
-          if (!next || attemptedCapacity.has(String(next.id))) break;
-          if (next.fingerprint !== caps.fingerprint) { c.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL,reason_code='analysis_version_mismatch' WHERE id=?").run(next.id); failedRender(String(next.id)); continue; }
-          if (Number(next.elapsed_ms) >= 3_600_000) { c.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL,reason_code='analysis_budget_exhausted' WHERE id=?").run(next.id); continue; }
-          let attempt: AnalysisAttempt | null;
-          try { attempt = journal.claimNext(); }
-          catch (error) {
-            if (error instanceof StudioError && error.code === 'analysis_budget_exhausted') { const item = c.prepare("SELECT id FROM analysis_work_items WHERE job_id=? AND state NOT IN ('complete','failed','skipped') ORDER BY ordinal LIMIT 1").get(next.id); if (item) c.prepare("UPDATE analysis_work_items SET state='failed',reason_code='analysis_image_budget_exhausted' WHERE id=?").run(item.id); settle(String(next.id)); continue; }
-            if (error instanceof StudioError && error.status === 403) { c.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL,reason_code='purpose_ended' WHERE id=?").run(next.id); continue; }
-            throw error;
+  function schedule():void {
+    requested=true;
+    if(running||!available())return;
+    running=(async()=>{
+      do{
+        requested=false;
+        const caps=await runner.capabilities();
+        for(const item of active.values())if(!journal.isActiveAttempt(item.attempt.id))item.controller.abort(new Error('analysis_attempt_ended'));
+        while(available()){
+          const cancellingSlots=[...cancellations.keys()].filter(id=>![...active.values()].some(item=>item.attempt.jobId===id)).length;
+          if(active.size+cancellingSlots>=concurrency)break;
+          let admitted=false;
+          const jobs=c.prepare(`SELECT id,fingerprint,elapsed_ms FROM analysis_jobs WHERE state IN ('processing','publishing','queued','waiting_capacity')
+            ORDER BY CASE kind WHEN 'render' THEN 0 WHEN 'evaluation' THEN 1 ELSE 2 END,
+            CASE state WHEN 'processing' THEN 0 WHEN 'publishing' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,created_at,id`).all();
+          for(const next of jobs){
+            const id=String(next.id);
+            if(cancellations.has(id)||capacityWaits.has(id))continue;
+            const hasActive=[...active.values()].some(item=>item.attempt.jobId===id);
+            const reason=interruptions.get(id)??(next.fingerprint!==caps.fingerprint?'analysis_version_mismatch':Number(next.elapsed_ms)>=3600000?'analysis_budget_exhausted':null);
+            if(reason){if(!hasActive){interrupt(id,reason);interruptions.delete(id);}continue;}
+            let attempt:AnalysisAttempt|null;
+            try{attempt=journal.claimNext(id);}
+            catch(error){
+              if(error instanceof StudioError&&error.code==='analysis_budget_exhausted'){
+                const item=c.prepare(`SELECT w.id FROM analysis_work_items w WHERE w.job_id=? AND w.state NOT IN ('complete','failed','skipped')
+                  AND NOT EXISTS(SELECT 1 FROM analysis_active_attempts l WHERE l.work_item_id=w.id OR l.entry_id=w.entry_id) ORDER BY w.ordinal LIMIT 1`).get(id);
+                if(item)c.prepare("UPDATE analysis_work_items SET state='failed',reason_code='analysis_image_budget_exhausted' WHERE id=?").run(item.id);
+                settle(id);admitted=true;break;
+              }
+              if(error instanceof StudioError&&error.status===403){interrupt(id,'purpose_ended');continue;}
+              throw error;
+            }
+            if(!attempt){settle(id);continue;}
+            const controller=new AbortController();
+            // Register ownership before execution can reach any asynchronous boundary.
+            const done=Promise.resolve().then(()=>execute(attempt,controller));
+            active.set(attempt.id,{attempt,controller,done});
+            void done.catch(()=>{interrupt(attempt.jobId,'analysis_io_failed');blocked=true;}).finally(()=>{
+              active.delete(attempt.id);schedule();
+            });
+            admitted=true;break;
           }
-          if (!attempt) { settle(String(next.id)); break; }
-          const controller = new AbortController(), done = execute(attempt, controller); current = { attempt, controller, done };
-          try { await done; } finally { current = undefined; }
-          const justFinished=requireJob(attempt.jobId);
-          if(justFinished.kind==='analysis'&&justFinished.state==='processing'&&!justFinished.activeAttemptId&&
-            c.prepare("SELECT 1 FROM analysis_jobs WHERE state='queued' AND kind='evaluation' AND json_extract(settings_json,'$.recognitionBackfill')=1").get())
-            c.prepare("UPDATE analysis_jobs SET state='queued' WHERE id=?").run(justFinished.id);
-          if (requireJob(attempt.jobId).state === 'waiting_capacity') attemptedCapacity.add(attempt.jobId);
+          if(!admitted)break;
         }
-      } while (requested && available());
-    })().catch(() => { blocked = true; }).finally(() => { running = undefined; if (requested && available()) wake(); });
+      }while(requested&&available());
+    })().catch(()=>{blocked=true;}).finally(()=>{running=undefined;if(requested&&available())schedule();});
   }
+  function wake():void {deferredWake=false;capacityWaits.clear();schedule();}
   function cancel(jobId: string): Promise<void> {
     const previous = cancellations.get(jobId); if (previous) return previous;
     const job = requireJob(jobId); if (terminal(job.state) && !job.cleanupPending) return Promise.resolve();
     c.prepare("UPDATE analysis_jobs SET state='cancel_requested',active_attempt_id=NULL,cleanup_pending=1,reason_code='operator_cancelled',updated_at=? WHERE id=? AND state NOT IN ('cancelled','withdrawn')").run(now(), jobId);
-    const active = current?.attempt.jobId === jobId ? current : undefined; active?.controller.abort(new Error('analysis_cancelled'));
+    const affected=[...active.values()].filter(item=>item.attempt.jobId===jobId);
+    for(const item of affected)item.controller.abort(new Error('analysis_cancelled'));
     const work = (async () => {
-      await active?.done; if (!await stop(jobId)) throw new StudioError(503, 'worker_stop_unconfirmed');
+      await Promise.allSettled(affected.map(item=>item.done)); if (!await stop(jobId)) throw new StudioError(503, 'worker_stop_unconfirmed');
       await deps.originals.reconcileAnalysisPins(jobId);
       failedRender(jobId);
       c.prepare("UPDATE analysis_jobs SET state=CASE WHEN state='withdrawn' THEN state ELSE 'cancelled' END,active_attempt_id=NULL,cleanup_pending=1,updated_at=? WHERE id=?").run(now(), jobId);
       await derived.cleanupOwner(jobId);
+      c.prepare('DELETE FROM analysis_attempt_cleanup WHERE job_id=?').run(jobId);
       c.prepare('UPDATE analysis_jobs SET cleanup_pending=0,updated_at=? WHERE id=?').run(now(), jobId);
     })();
-    cancellations.set(jobId, work); void work.finally(() => { cancellations.delete(jobId); if (available()) wake(); }).catch(() => undefined); return work;
+    cancellations.set(jobId, work); void work.finally(() => { cancellations.delete(jobId); if (available()) schedule(); }).catch(() => undefined); return work;
   }
   const timer = setInterval(() => { if (!deferredWake) wake(); }, 60_000); timer.unref();
   return {
@@ -178,15 +201,23 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
       }); wake(); return result;
     },
     async recover(options) {
-      if (current) throw new StudioError(409, 'analysis_busy'); ready = false;
-      c.prepare("UPDATE analysis_jobs SET state=CASE WHEN state='cancel_requested' THEN state ELSE 'interrupted' END,active_attempt_id=NULL,reason_code='process_interrupted',updated_at=? WHERE active_attempt_id IS NOT NULL").run(now());
+      if (active.size) throw new StudioError(409, 'analysis_busy'); ready = false;
+      c.prepare("UPDATE analysis_jobs SET state=CASE WHEN state='cancel_requested' THEN state ELSE 'interrupted' END,active_attempt_id=NULL,reason_code='process_interrupted',updated_at=? WHERE active_attempt_id IS NOT NULL OR id IN(SELECT job_id FROM analysis_active_attempts)").run(now());
+      c.prepare('DELETE FROM analysis_active_attempts').run();
       if (!await stop()) return;
       await derived.recover();
+      c.prepare('DELETE FROM analysis_attempt_cleanup').run();
+      c.prepare('UPDATE analysis_jobs SET cleanup_pending=0').run();
       for (const row of c.prepare("SELECT id FROM analysis_jobs WHERE state='cancel_requested'").all()) await cancel(String(row.id));
       blocked = false; ready = true; deferredWake = options?.deferWake ?? false; if (!deferredWake) wake();
     },
     close() {
-      closing ??= (async () => { closed = true; clearInterval(timer); if (current) { c.prepare("UPDATE analysis_jobs SET state='interrupted',active_attempt_id=NULL,reason_code='service_interrupted',updated_at=? WHERE id=? AND active_attempt_id=?").run(now(), current.attempt.jobId, current.attempt.id); current.controller.abort(new Error('service_closing')); } await running; await Promise.allSettled([...cancellations.values()]); await stop(); })(); return closing;
+      closing ??= (async () => {
+        closed=true;clearInterval(timer);
+        db.transaction(()=>{for(const jobId of new Set([...active.values()].map(item=>item.attempt.jobId)))interrupt(jobId,'service_interrupted');});
+        await running;await Promise.allSettled([...active.values()].map(item=>item.done));
+        await Promise.allSettled([...cancellations.values()]);await stop();
+      })();return closing;
     },
   };
 }

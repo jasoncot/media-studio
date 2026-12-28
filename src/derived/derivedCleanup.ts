@@ -5,8 +5,8 @@ export async function cleanupDerived(ctx: DerivedContext, jobId: string, attempt
   ctx.stopped(jobId, attemptId); const c = ctx.db.connection;
   const pins = c.prepare(`SELECT p.id FROM derived_job_pins p WHERE p.job_id=?
     AND (? IS NULL OR p.attempt_id=?)
-    AND NOT EXISTS(SELECT 1 FROM analysis_active_attempts l WHERE l.attempt_id=p.attempt_id)`)
-    .all(jobId, attemptId ?? null, attemptId ?? null);
+    AND (? IS NOT NULL OR NOT EXISTS(SELECT 1 FROM analysis_active_attempts l WHERE l.attempt_id=p.attempt_id))`)
+    .all(jobId, attemptId ?? null, attemptId ?? null,attemptId??null);
   for (const pin of pins) {
     if (!ctx.activeInputPins.has(String(pin.id))) c.prepare('DELETE FROM derived_job_pins WHERE id=?').run(pin.id);
   }

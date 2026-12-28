@@ -23,6 +23,7 @@ export function analysisJobFromRow(row: Row): AnalysisJob {
 export function createAnalysisJournal({ db, authorizations, now,concurrency=1 }: { db: StudioDatabase; authorizations: PilotAuthorizations; now: () => number;concurrency?:number }): AnalysisJournal {
   if(!Number.isInteger(concurrency)||concurrency<1||concurrency>8)throw new StudioError(400,'invalid_analysis_concurrency');
   const c = db.connection;
+  const stoppedListeners=new Set<()=>void>();
   const job = analysisJobFromRow;
   const get = (id: string): AnalysisJob | null => { const row = c.prepare('SELECT * FROM analysis_jobs WHERE id=?').get(id); return row ? job(row) : null; };
   function attempt(id: string): AnalysisAttempt {
@@ -148,6 +149,15 @@ export function createAnalysisJournal({ db, authorizations, now,concurrency=1 }:
         c.prepare('UPDATE analysis_jobs SET updated_at=? WHERE id=?').run(now(), a.jobId);
       });
     },
+    waitForWorkerStop(signal){
+      signal.throwIfAborted();
+      return new Promise<void>((resolve,reject)=>{
+        const clear=():void=>{stoppedListeners.delete(stopped);signal.removeEventListener('abort',abort);};
+        const stopped=():void=>{clear();resolve();};
+        const abort=():void=>{clear();reject(signal.reason instanceof Error?signal.reason:new Error('analysis_cancelled'));};
+        stoppedListeners.add(stopped);signal.addEventListener('abort',abort,{once:true});
+      });
+    },
     prepareWorker(attemptId, kind) {
       return db.transaction(() => {
         if (!(kind in analysisStageBudgets) || (attemptId === null) !== (kind === 'probe')) throw new StudioError(409, 'analysis_attempt_conflict');
@@ -186,6 +196,7 @@ export function createAnalysisJournal({ db, authorizations, now,concurrency=1 }:
           }
         }
       });
+      if(change.state==='stopped')for(const listener of [...stoppedListeners])listener();
     },
     validateInput(run, input): AnalysisSource | null {
       const stored = getWorker(run.id);

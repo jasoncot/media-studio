@@ -7,7 +7,7 @@ export interface Candidate {
 export interface PublicationResult { state:'completed'|'completed_with_issues';counts:ImportCounts;declarations:DeclarationResolution;completedAt:number }
 export interface OriginalCapacity {limitBytes:number;reservedBytes:number;blobBytes:number;chargedBytes:number;freeBudgetBytes:number}
 export interface OriginalStore {
-  reconcileAnalysisPins(jobId:string):Promise<void>;
+  reconcileAnalysisPins(jobId:string,attemptId?:string):Promise<void>;
   withRetainedInput<T>(entryId:string,owner:SourceOwner,work:(source:RetainedInput)=>Promise<T>):Promise<T>;
   reserve(jobId:string,bytes:number):Promise<void>;
   stage(jobId:string,attemptId:string,entry:ImportEntry,source:AsyncIterable<Uint8Array>,signal:AbortSignal):Promise<Candidate>;

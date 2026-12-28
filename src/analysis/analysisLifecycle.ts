@@ -64,8 +64,8 @@ export function createAnalysisLifecycle(deps: { db: StudioDatabase; authorizatio
         c.prepare("UPDATE analysis_invalidations SET state='complete' WHERE id=?").run(row.id);
       } catch { /* Keep the durable generation intent and file charges for retry. */ }
     }
-    for (const row of c.prepare("SELECT id FROM analysis_jobs WHERE cleanup_pending=1 AND state IN ('completed','completed_with_issues','cancelled','withdrawn')").all()) {
-      try { const stopped = await runner.recover(journal.workers(String(row.id),true)); if (stopped.blockedRunIds.length) continue; await deps.originals.reconcileAnalysisPins(String(row.id)); await derived.cleanupOwner(String(row.id)); c.prepare('UPDATE analysis_jobs SET cleanup_pending=0 WHERE id=?').run(row.id); }
+    for (const row of c.prepare("SELECT id FROM analysis_jobs WHERE cleanup_pending=1 AND state IN ('completed','completed_with_issues','cancelled','withdrawn') AND NOT EXISTS(SELECT 1 FROM analysis_active_attempts l WHERE l.job_id=analysis_jobs.id)").all()) {
+      try { const stopped = await runner.recover(journal.workers(String(row.id),true)); if (stopped.blockedRunIds.length) continue; await deps.originals.reconcileAnalysisPins(String(row.id)); await derived.cleanupOwner(String(row.id)); c.prepare('DELETE FROM analysis_attempt_cleanup WHERE job_id=?').run(row.id); c.prepare('UPDATE analysis_jobs SET cleanup_pending=0 WHERE id=?').run(row.id); }
       catch { /* Unreferenced files remain charged until a later cleanup. */ }
     }
   }

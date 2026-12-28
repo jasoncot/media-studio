@@ -50,7 +50,7 @@ export async function executeRenderEntry(deps: AnalysisExecutionDeps, attempt: A
     signal.throwIfAborted(); journal.attempt(attempt.id);
     const desired = c.prepare('SELECT * FROM desired_renders WHERE entry_id=? AND purpose=?').get(attempt.entryId, permit!.purpose);
     if (!desired || desired.job_id !== attempt.jobId || desired.review_id !== settings.reviewId || Number(desired.revision) !== settings.revision || Number(desired.generation) !== permit!.generation || desired.grant_id !== permit!.grantId) throw new StudioError(409, 'render_stale_review');
-    if (journal.workers(attempt.jobId,true).length) throw new StudioError(503, 'worker_stop_unconfirmed');
+    if (journal.workers(attempt.jobId,true).some(run=>run.attemptId===attempt.id)) throw new StudioError(503, 'worker_stop_unconfirmed');
     for (const binding of bindings) c.prepare('INSERT INTO render_generation_outputs VALUES(?,?,?)').run(settings.generationId, binding.artifactId, binding.cropId);
     c.prepare("UPDATE render_generations SET state='superseded' WHERE entry_id=? AND purpose=? AND state='ready'").run(attempt.entryId, permit!.purpose);
     c.prepare("UPDATE render_generations SET state='ready' WHERE id=? AND job_id=?").run(settings.generationId, attempt.jobId);

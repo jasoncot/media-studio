@@ -100,7 +100,8 @@ export async function openMediaSubsystem(deps: { config: StudioConfig; db: Studi
     contribution = createImportLifecycle({ ...deps, coordinator: core.coordinator, originals: core.originals, reports: core.reports, analysis: lifecycle });
     // Invalidate both pipelines before any stop or store recovery can await.
     for (const job of core.journal.listRecoverable()) if (job.activeAttemptId) core.journal.transition(job.id,job.activeAttemptId,[job.state],{state:job.state === 'cancel_requested' ? job.state : 'interrupted',activeAttemptId:null,elapsedMs:job.elapsedMs,reasonCode:'process_interrupted'});
-    db.connection.prepare("UPDATE analysis_jobs SET state=CASE WHEN state='cancel_requested' THEN state ELSE 'interrupted' END,active_attempt_id=NULL,reason_code='process_interrupted',updated_at=? WHERE active_attempt_id IS NOT NULL").run(now());
+    db.connection.prepare("UPDATE analysis_jobs SET state=CASE WHEN state='cancel_requested' THEN state ELSE 'interrupted' END,active_attempt_id=NULL,reason_code='process_interrupted',updated_at=? WHERE active_attempt_id IS NOT NULL OR id IN(SELECT job_id FROM analysis_active_attempts)").run(now());
+    db.connection.prepare('DELETE FROM analysis_active_attempts').run();
     const importStop = await core.runner.recover(core.journal.listWorkers()), analysisStop = await runner.recover(journal.workers(undefined,true));
     const safe = importStop.blockedRunIds.length === 0 && analysisStop.blockedRunIds.length === 0;
     if (safe) {

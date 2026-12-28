@@ -26,7 +26,7 @@ export async function openOriginalStore(deps:{config:StudioConfig;db:StudioDatab
   async function scan():Promise<void>{const known=await files.scan();for(const file of known.candidates)if(!c.prepare('SELECT 1 FROM media_candidates WHERE job_id=? AND entry_id=?').get(file.jobId,file.entryId))throw new Error('unknown_media_file');for(const hash of known.objects)if(!c.prepare('SELECT 1 FROM media_blobs WHERE sha256=?').get(hash))throw new Error('unknown_media_file');}
   await scan();
   return {
-    reconcileAnalysisPins(jobId){return operation(jobId,()=>reconcileAnalysisPins(ctx,jobId));},
+    reconcileAnalysisPins(jobId,attemptId){return operation(jobId,()=>reconcileAnalysisPins(ctx,jobId,attemptId));},
     withRetainedInput(entryId,owner,work){if(closed)return Promise.reject(new StudioError(503,'service_closing'));const task=withRetainedInput(ctx,entryId,owner,work);pending.add(task);void task.finally(()=>pending.delete(task)).catch(()=>undefined);return task;},
     capacity:()=>journal.capacity(),
     reserve(jobId,bytes){return operation(jobId,async()=>{

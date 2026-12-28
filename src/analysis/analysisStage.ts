@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ArtifactKind } from '../../shared/analysisDtos';
-import type { AnalysisAttempt, AnalysisControl, AnalysisIdentity, AnalysisJournal, AnalysisRunner, AnalysisWorkerExit, AnalysisWorkerInput, Artifact, ArtifactSpec } from './analysisTypes';
+import type { AnalysisAttempt, AnalysisControl, AnalysisIdentity, AnalysisJournal, AnalysisRunner, AnalysisWorkerExit, AnalysisWorkerInput, AnalysisWorkerRun, Artifact, ArtifactSpec } from './analysisTypes';
 import type { DerivedStore } from '../derived/derivedTypes';
 import { validateArtifactSpec } from '../derived/derivedValidation';
 import { StudioError } from '../errors';
@@ -11,7 +11,13 @@ export interface ExpectedOutput { id: string; kind: ArtifactKind; width: number;
 export interface StageOutput { artifacts: Map<string, Artifact>; result: unknown; regions: AnalysisControl[] }
 export async function runAnalysisStage(deps: { journal: AnalysisJournal; runner: AnalysisRunner; derived: DerivedStore }, attempt: AnalysisAttempt, input: Exclude<AnalysisWorkerInput, { kind: 'probe' }>, batches: unknown[], expected: Map<string, ExpectedOutput>, signal: AbortSignal): Promise<StageOutput> {
   signal.throwIfAborted(); deps.journal.attempt(attempt.id);
-  const run = deps.journal.prepareWorker(attempt.id, input.kind), owner = { jobId: attempt.jobId, attemptId: attempt.id, entryId: attempt.entryId };
+  let run:AnalysisWorkerRun;
+  for(;;){
+    signal.throwIfAborted();
+    try{run=deps.journal.prepareWorker(attempt.id,input.kind);break;}
+    catch(error){if(!(error instanceof StudioError&&error.code==='analysis_budget_waiting'))throw error;await deps.journal.waitForWorkerStop(signal);}
+  }
+  const owner = { jobId: attempt.jobId, attemptId: attempt.id, entryId: attempt.entryId };
   const budget = Math.min(run.budgetMs, input.remainingMs);
   let session: Awaited<ReturnType<AnalysisRunner['start']>> | undefined;
   let operation: Promise<StageOutput> | undefined;
