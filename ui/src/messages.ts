@@ -10,6 +10,8 @@ const ISOLATION_HELP = 'See the studio README section "Linux hosts that restrict
 const MESSAGES: Record<string, Message> = {
   worker_isolation_unavailable: { text: "The import sandbox can't start on this host", action: ISOLATION_HELP },
   analysis_isolation_unavailable: { text: "The analysis sandbox can't start on this host", action: ISOLATION_HELP },
+  import_recovery_pending: { text: 'Imports are waiting for recovery to finish', action: 'Check Studio status, then Retry' },
+  analysis_recovery_pending: { text: 'Analysis is waiting for recovery to finish', action: 'Check Studio status, then Retry' },
   analysis_stage_unknown: { text: "The server didn't report this stage", action: 'Restart the studio, then check again' },
   model_missing: { text: 'An analysis model is missing from the runtime', action: 'Rebuild or reinstall the analysis runtime' },
   // A paused upload still holds the slot, so pausing it is not advice.
