@@ -86,6 +86,10 @@ export function createAnalysisLifecycle(deps: { db: StudioDatabase; authorizatio
         c.prepare('DELETE FROM machine_run_uses WHERE run_id=? AND purpose=? AND generation=? AND grant_id=?').run(runId,purpose,permit.generation,permit.grantId);
         const other=c.prepare('SELECT 1 FROM machine_run_uses u JOIN analysis_machine_runs r ON r.id=u.run_id WHERE r.prepared_id=? AND u.purpose=? AND u.generation=? AND u.grant_id=?').get(run.prepared_id,purpose,permit.generation,permit.grantId);
         if (!other) {
+          c.prepare(`INSERT OR IGNORE INTO analysis_attempt_cleanup(attempt_id,job_id,created_at,reason_code)
+            SELECT DISTINCT a.attempt_id,a.job_id,?,'run_deleted' FROM derived_artifacts a JOIN derived_refs r ON r.artifact_id=a.id
+            WHERE r.prepared_id=? AND r.entry_id=? AND r.purpose=? AND r.generation=? AND r.grant_id=?`)
+            .run(now(),run.prepared_id,entryId,purpose,permit.generation,permit.grantId);
           c.prepare('UPDATE analysis_jobs SET cleanup_pending=1 WHERE id IN(SELECT a.job_id FROM derived_artifacts a JOIN derived_refs r ON r.artifact_id=a.id WHERE r.prepared_id=? AND r.entry_id=? AND r.purpose=? AND r.generation=? AND r.grant_id=?)').run(run.prepared_id,entryId,purpose,permit.generation,permit.grantId);
           c.prepare('DELETE FROM derived_refs WHERE prepared_id=? AND entry_id=? AND purpose=? AND generation=? AND grant_id=?').run(run.prepared_id,entryId,purpose,permit.generation,permit.grantId);
           c.prepare('DELETE FROM prepared_uses WHERE prepared_id=? AND entry_id=? AND purpose=? AND generation=? AND grant_id=?').run(run.prepared_id,entryId,purpose,permit.generation,permit.grantId);

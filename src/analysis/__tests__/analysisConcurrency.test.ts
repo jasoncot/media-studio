@@ -5,6 +5,9 @@ import {coordinatorFixture,deferred} from './coordinatorFixtures';
 import {runAnalysisStage} from '../analysisStage';
 import {setImmediate} from 'node:timers/promises';
 import {vi} from 'vitest';
+import {createAnalysisLifecycle} from '../analysisLifecycle';
+import {createMaskDrafts} from '../maskDrafts';
+import {registerCleanup} from '../../__tests__/fixtures';
 
 it('fills four slots and completes a short image without stopping its three siblings',async()=>{
   const gates=Array.from({length:5},()=>deferred()),entered:string[]=[];
@@ -176,4 +179,23 @@ it('blocks further admissions and keeps cleanup intents when a worker cannot be 
     expect(entered).toBe(4);expect(f.derived.capacity().reservedBytes).toBe(reserved);
     expect(f.journal.get(job.id)?.cleanupPending).toBe(true);
   }finally{gate.resolve();f.setBlocked(false);}
+});
+
+it('keeps a deleted superseded run pending while a sibling image finishes',async()=>{
+  const gate=deferred();
+  const f=await coordinatorFixture({count:3,concurrency:4,infer:async(a)=>{if(a.entryId===f.entries[2].id)await gate.promise;return undefined;}});
+  const drafts=createMaskDrafts(f),lifecycle=createAnalysisLifecycle({...f,drafts,streams:{abortEntry:()=>Promise.resolve(),close:()=>Promise.resolve()}});
+  registerCleanup(()=>lifecycle.close());
+  try{
+    const job=await f.analysis.start(f.request,randomUUID());
+    await expect.poll(()=>f.db.connection.prepare('SELECT COUNT(*) n FROM analysis_machine_runs').get()?.n).toBe(2);
+    const old=f.db.connection.prepare('SELECT id,prepared_id FROM analysis_machine_runs WHERE entry_id=?').get(f.entries[0].id)!;
+    const next=await f.analysis.start({...f.request,entryIds:[f.entries[0].id]},randomUUID());await f.waitForJob(next.id);
+    await lifecycle.deleteRun(f.entries[0].id,String(old.id),'crop_review',randomUUID());await lifecycle.sweep();
+    gate.resolve();await f.waitForJob(job.id);
+    expect(f.journal.get(job.id)?.cleanupPending).toBe(true);
+    await lifecycle.sweep();expect(f.journal.get(job.id)?.cleanupPending).toBe(false);
+    expect(f.db.connection.prepare('SELECT COUNT(*) n FROM derived_artifacts WHERE attempt_id IN(SELECT id FROM analysis_attempts WHERE job_id=? AND entry_id=?)').get(job.id,f.entries[0].id)?.n).toBe(0);
+    expect(f.db.connection.prepare('SELECT COUNT(*) n FROM derived_refs WHERE prepared_id=?').get(old.prepared_id)?.n).toBe(0);
+  }finally{gate.resolve();}
 });

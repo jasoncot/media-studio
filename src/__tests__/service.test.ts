@@ -91,6 +91,12 @@ async function register(address: URL) {
 }
 
 describe('studio service lifecycle', () => {
+  it('preserves the configured image pool through service startup validation',async()=>{
+    const directory=await temporaryDirectory(),service=await launch(directory,{STUDIO_MEDIA_ANALYSIS_CONCURRENCY:'4'}),address=await service.address;
+    const response=await fetch(new URL('/api/v1/analysis/capacity',address),{headers:{Authorization:`Bearer ${testSecret}`}});
+    expect(response.status).toBe(200);expect(await response.json()).toMatchObject({concurrency:4,activeImages:0});
+    await service.stop();
+  });
   it.each(['tail', 'flushed', 'committed', 'verifying'] as const)('recovers acknowledged offsets after a process is killed at %s', async fault => {
     const directory = await temporaryDirectory(); const first = await launch(directory, {}, fault); const address = await first.address;
     const record = await register(address);
