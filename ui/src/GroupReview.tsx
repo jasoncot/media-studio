@@ -7,6 +7,7 @@ import { usePrivateMedia } from './usePrivateMedia';
 import { useModelProfiles } from './useModelProfiles';
 import { RecordChoice } from './RecordSelect';
 import GroupingAutomation from './GroupingAutomation';
+import GroupCorrections from './GroupCorrections';
 
 function Face({face,session,onReady}:{face:GroupingFacePreview;session:Session;onReady:(ready:boolean)=>void}) {
   const media=usePrivateMedia(face.preview,'crop_review',session);
@@ -82,6 +83,7 @@ export default function GroupReview({api,session,onClose}:{api:ReviewApi;session
         <button disabled={loading||saving||!!pending||!ready[face.embeddingId]||!ready[`${face.embeddingId}:reference`]} onClick={()=>void save({face,decision:'reject',key:requestKey()})}>Different people</button>
       </>}
       {(face.membershipRevision>0||face.automatic)&&<button disabled={loading||saving||!!pending} onClick={()=>void save({face,decision:'detach',key:requestKey()})}>Undo group match</button>}
+      <GroupCorrections key={`${face.embeddingId}:corrections:${revision}`} face={face} session={session} models={profiles.models} onChanged={()=>setRevision(value=>value+1)}/>
     </section>)}
     {loading&&<p role="status">Loading face groups…</p>}
     {after!==null&&<button disabled={loading||saving||!!pending} onClick={()=>void more()}>Load more faces</button>}

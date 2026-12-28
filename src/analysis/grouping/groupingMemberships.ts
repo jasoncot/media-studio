@@ -80,6 +80,9 @@ export function createGroupingMemberships({db,store,proposals,now}: {
         const id=randomUUID(),revision=expectedRevision+1;
         c.prepare('INSERT INTO grouping_membership_reviews VALUES(?,?,?,?,?,?,?,?)').run(id,embeddingId,revision,decision,
           proposal?.id??null,anchor?.id??null,target?.groupId??null,now());
+        const physical=c.prepare('SELECT group_id FROM face_memberships WHERE embedding_id=?').get(embeddingId);
+        for(const groupId of new Set([query.groupId,target?.groupId,physical?String(physical.group_id):undefined]))
+          if(groupId)c.prepare('UPDATE face_groups SET label_revision=label_revision+1 WHERE id=?').run(groupId);
         const result={id,revision,replayed:false};
         recordAnalysisAction(db,key,'grouping_membership_review',digest,result,{entryId:query.basis.entryId});
         return result;

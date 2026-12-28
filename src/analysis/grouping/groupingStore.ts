@@ -4,6 +4,7 @@ import { StudioError } from '../../errors';
 import type { Rect } from '../../../shared/geometryTypes';
 import type { AnalysisReports } from '../analysisTypes';
 import type { createGroupingEligibility } from './groupingEligibility';
+import {canonicalGroupId} from './groupingGroupIds';
 
 export interface GroupingBasis {
   entryId: string; regionId: string; runId: string; grantId: string; generation: number;
@@ -58,8 +59,12 @@ export function createGroupingStore({db,eligibility,reports,now}: {
       ['x','y','width','height'].every(key=>a.box[key as keyof Rect]===b.box[key as keyof Rect]);
   }
   function prune():void {
+    c.prepare(`UPDATE face_groups SET profile_ref=NULL WHERE profile_ref IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM face_memberships m WHERE m.group_id=face_groups.id)`).run();
     c.prepare(`DELETE FROM face_groups WHERE NOT EXISTS(SELECT 1 FROM face_memberships m WHERE m.group_id=face_groups.id)
-      AND NOT EXISTS(SELECT 1 FROM grouping_membership_reviews v WHERE v.group_id=face_groups.id)`).run();
+      AND NOT EXISTS(SELECT 1 FROM grouping_membership_reviews v WHERE v.group_id=face_groups.id)
+      AND NOT EXISTS(SELECT 1 FROM face_group_redirects r WHERE r.source_id=face_groups.id OR r.target_id=face_groups.id)
+      AND NOT EXISTS(SELECT 1 FROM grouping_auto_memberships a WHERE a.group_id=face_groups.id)`).run();
   }
   return {
     basis,
@@ -143,7 +148,7 @@ export function createGroupingStore({db,eligibility,reports,now}: {
         face.membershipRevision=Number(review.revision);
         if(review.decision!=='accept')continue;
         const anchor=seeds.get(String(review.anchor_id));
-        if(!anchor?.trusted || anchor.groupId!==review.group_id ||
+        if(!anchor?.trusted || anchor.groupId!==canonicalGroupId(db,String(review.group_id)) ||
           face.trusted && face.profileRef && face.profileRef!==anchor.profileRef)continue;
         face.groupId=anchor.groupId;face.groupRevision=anchor.groupRevision;face.profileRef=anchor.profileRef;face.trusted=true;face.anchorId=anchor.id;
       }

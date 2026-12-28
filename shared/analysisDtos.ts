@@ -101,5 +101,7 @@ export interface GroupingPolicyDTO {
   report:{passed:boolean;counts:{samples:number;matched:number;falseAssociations:number};
     bounds:{falseAssociation:number;missedMatch:number;manualReview:number}};
 }
+export interface FaceGroupSummary {id:string;profileRef:string|null;revision:number;faces:number;seq:number}
+export interface FaceGroupPage {items:FaceGroupSummary[];nextAfter:number|null}
 
 export interface AnalysisEntryOutcome { entryId:string; ordinal:number; state:string; prepared:boolean; completeness:'proposed'|'incomplete'|null; reasonCodes:string[] }

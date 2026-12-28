@@ -25,7 +25,7 @@ it('requires both previews to load and retries a failed membership decision with
   expect(accept.disabled).toBe(true);
   const previews=view.container.querySelectorAll('image');
   fireEvent.load(previews[0]);expect(accept.disabled).toBe(true);
-  fireEvent.load(previews[1]);fireEvent.click(accept);
+  fireEvent.load(previews[1]);await waitFor(()=>expect(accept.disabled).toBe(false));fireEvent.click(accept);
   fireEvent.click(await screen.findByRole('button',{name:'Retry decision'}));
   await waitFor(()=>expect(fetcher.mock.calls.filter(call=>(call[1] as RequestInit).method==='POST')).toHaveLength(2));
   const calls=fetcher.mock.calls.filter(call=>(call[1] as RequestInit).method==='POST');
@@ -42,7 +42,8 @@ it('lets operators select an existing model by name for a group',async()=>{
   await screen.findByRole('option',{name:'Alex'});
   fireEvent.load(view.container.querySelector('image')!);
   fireEvent.change(screen.getByLabelText('Group model'),{target:{value:'model-a'}});
-  fireEvent.click(screen.getByRole('button',{name:'Assign model to group'}));
+  const assign=screen.getByRole<HTMLButtonElement>('button',{name:'Assign model to group'});
+  await waitFor(()=>expect(assign.disabled).toBe(false));fireEvent.click(assign);
   await waitFor(()=>expect(fetcher.mock.calls.some(call=>call[0]==='/api/v1/analysis/grouping/groups/group/label')).toBe(true));
 });
 it('remounts previews after refresh so their readiness can be established again',async()=>{

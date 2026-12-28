@@ -335,6 +335,11 @@ CREATE TABLE grouping_auto_memberships(
  policy_id TEXT NOT NULL REFERENCES grouping_policies(id),
  group_id TEXT NOT NULL REFERENCES face_groups(id),score REAL NOT NULL,created_at INTEGER NOT NULL
 );
+` }, { version: 20, sql: `
+CREATE TABLE face_group_redirects(
+ source_id TEXT PRIMARY KEY REFERENCES face_groups(id),target_id TEXT NOT NULL REFERENCES face_groups(id),
+ created_at INTEGER NOT NULL,CHECK(source_id!=target_id)
+);
 ` }];
 
 export function applyStudioMigrations(

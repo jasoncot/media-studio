@@ -47,7 +47,12 @@ export function createGroupingPolicies({db,store,now}:{db:StudioDatabase;store:R
   const c=db.connection;
   function snapshot(modelDigest:string,ids:string[]) {
     const records=new Map(store.references(modelDigest).map(face=>[face.id,face]));
-    return ids.map(id=>{const face=records.get(id);if(!face)throw new StudioError(409,'evaluation_input_stale');return face;});
+    return ids.map(id=>{
+      const record=records.get(id);if(!record)throw new StudioError(409,'evaluation_input_stale');
+      // Unrelated members can change a group's UI revision without changing
+      // this evaluated appearance, its identity, or its review authority.
+      const {groupRevision,...face}=record;void groupRevision;return face;
+    });
   }
   function current(row:Record<string,unknown>):boolean {
     try {return hash(snapshot(String(row.model_digest),JSON.parse(String(row.inputs_json)) as string[]))===row.inputs_digest;}

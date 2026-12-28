@@ -3,6 +3,7 @@ import type { StudioDatabase } from '../../storage/storageTypes';
 import { StudioError } from '../../errors';
 import type { createGroupingStore, RecognitionObservation } from './groupingStore';
 import { matchFace, validateMatchingPolicy, type MatchingPolicy, type FaceMatch } from './groupingMatcher';
+import {canonicalGroupId} from './groupingGroupIds';
 
 export interface GroupingCandidate extends MatchingPolicy {
   minimumFacePixels:number; minimumSharpness:number; minimumDetectorScore:number;
@@ -43,7 +44,7 @@ export function createGroupingProposals({db,store,now}: {
     const query=references.find(row=>row.id===embeddingId);
     if(!query)throw new StudioError(409,'grouping_embedding_unavailable');
     const rejected=new Set(c.prepare(`SELECT group_id FROM grouping_membership_reviews
-      WHERE embedding_id=? AND decision='reject'`).all(embeddingId).map(row=>String(row.group_id)));
+      WHERE embedding_id=? AND decision='reject'`).all(embeddingId).map(row=>canonicalGroupId(db,String(row.group_id))));
     const gallery=references.filter(row=>row.id!==embeddingId && row.trusted && !rejected.has(row.groupId))
       .map(row=>({...row,qualityAccepted:quality(row,candidate)}));
     // The whole gallery binds runner-up ambiguity, labels and permission, not just the winner.

@@ -10,11 +10,14 @@ import pins from '../../runtime/models.lock.json';
 import type {createGroupingPolicies} from '../analysis/grouping/groupingPolicies';
 import type {createGroupingAutomation} from '../analysis/grouping/groupingAutomation';
 import {StudioError} from '../errors';
+import type {createGroupingCorrections} from '../analysis/grouping/groupingCorrections';
+import type {FaceGroupPage} from '../../shared/analysisDtos';
 
-export function createGroupingRoutes({db,store,proposals,memberships,reports,policies,automation}: {
+export function createGroupingRoutes({db,store,proposals,memberships,reports,policies,automation,corrections}: {
   db:StudioDatabase;store:ReturnType<typeof createGroupingStore>;proposals:ReturnType<typeof createGroupingProposals>;
   memberships:ReturnType<typeof createGroupingMemberships>;reports:Pick<AnalysisReports,'entry'>;
   policies?:ReturnType<typeof createGroupingPolicies>;automation?:ReturnType<typeof createGroupingAutomation>;
+  corrections?:ReturnType<typeof createGroupingCorrections>;
 }):OperatorRoutes {
   return {async handle(request,response,signal) {
     const url=new URL(request.url??'/','http://studio.invalid');
@@ -47,6 +50,31 @@ export function createGroupingRoutes({db,store,proposals,memberships,reports,pol
       sendOperatorJson(response,200,page);return true;
     }
     const review=/^\/api\/v1\/analysis\/grouping\/faces\/([^/]+)\/membership$/.exec(url.pathname);
+    if(url.pathname==='/api/v1/analysis/grouping/groups'&&request.method==='GET') {
+      if(!corrections)throw new StudioError(503,'grouping_unavailable');
+      const {after,limit}=operatorPage(url),groups=new Map(corrections.groups().map(group=>[group.id,group]));
+      const page:FaceGroupPage={items:[],nextAfter:null};
+      for(const row of db.connection.prepare('SELECT id,rowid seq FROM face_groups WHERE rowid>? ORDER BY rowid').iterate(after)) {
+        const group=groups.get(String(row.id));if(!group)continue;
+        if(page.items.length===limit)break;
+        page.items.push({...group,seq:Number(row.seq)});page.nextAfter=Number(row.seq);
+      }
+      if(page.items.length<limit)page.nextAfter=null;
+      sendOperatorJson(response,200,page);return true;
+    }
+    const correction=/^\/api\/v1\/analysis\/grouping\/groups\/([^/]+)\/(merge|split)$/.exec(url.pathname);
+    if(correction&&request.method==='POST') {
+      if(!corrections)throw new StudioError(503,'grouping_unavailable');
+      const key=request.headers['idempotency-key']?.toString()??'';
+      if(correction[2]==='merge') {
+        const body=await operatorBody(request,signal,['targetGroupId','expectedRevision','targetRevision']);
+        sendOperatorJson(response,200,corrections.merge(correction[1],body.targetGroupId as string,body.expectedRevision as number,body.targetRevision as number,key));
+      }else {
+        const body=await operatorBody(request,signal,['expectedRevision','faces']);
+        sendOperatorJson(response,200,corrections.split(correction[1],body.expectedRevision as number,body.faces as Array<{embeddingId:string;expectedRevision:number}>,key));
+      }
+      return true;
+    }
     if(url.pathname==='/api/v1/analysis/grouping/policies'&&request.method==='GET') {
       sendOperatorJson(response,200,{items:policies?.list()??[]});return true;
     }
