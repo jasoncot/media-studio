@@ -1,0 +1,19 @@
+# Review collection temporary-storage failure — 2026-12-29
+
+The operator reported that a completed analysis could not open in review: “Could not load this collection. Check the filters and try again.” Both the submission-filtered and studio-wide default collection API returned HTTP 500 `internal_error`. The container was healthy with zero restarts and used the existing `media-studio_studio-data` volume.
+
+A separate read-only execution of the collection query exposed SQLite error 13, `database or disk is full`. The main data volume had 162 GiB free. SQLite's preferred temporary directory, `/var/tmp`, is a 16 MiB tmpfs; `/tmp` is separately limited to 64 MiB. The query materialized archive-wide scope/media/outcome tables, ranked historical outcomes and sorted full collection rows. Those temporary operations exceeded the deployment's limit. A diagnostic connection using memory temporary storage returned the collection successfully; the live service's configuration was never changed.
+
+The source correction streams narrow media/outcome metadata into sets/maps, retains the latest terminal outcome by job timestamp and rowid within purpose/grant/generation, and streams authorized collection rows without the archive-wide SQL materializations or final wide-row sort. Only the requested cursor page and one lookahead row are retained in sorted order. Count/search/review/purpose authorization semantics remain intact. Metadata maps still scale with archive size in API memory; this check does not qualify arbitrary archive sizes. No schema, Compose limits, processing budgets, saved reviews or completed analysis outputs were changed.
+
+Evidence:
+
+- Before correction, a synthetic 20,000-image fixture using the actual migrated schema reproduced SQLite error 13 inside a disposable container with 16 MiB `/var/tmp`, 64 MiB `/tmp`, 512 MiB RAM and one CPU. The same fixture passed after correction, including page counts and the next cursor page, with approximately 80 MB process RSS. Run `node scripts/check-review-collection-storage.mjs` with a compatible local studio image. All fixtures are synthetic and the command cleans up its temporary directory/container.
+- Focused projection/report tests passed, including reversed unordered SQLite traversal and latest terminal outcome selection across equal timestamps, different grants and purposes.
+- Ten read-only comparisons against the existing archive matched the original query's counts, page members and flags: crop and exclusion purposes with ready/all/attention/reviewed/awaiting queues. The original comparison connection alone used memory temporary storage; the corrected query used default temporary storage. The authorized scope had 19,279 photos, including 19,273 prepared and 15,259 ready for crop review.
+- Corrected report code, run separately against the read-only archive with normal pilot authorization checks, returned 100 available items with previews and thumbnails and a next-page cursor. No private filenames or media were copied into this record.
+- Full verification: 579 server tests, 144 UI tests, 17 Python tests, all three typechecks, lint, build and Compose configuration check passed.
+
+Independent code review identified one nullable-basis parity edge: a preview with no prepared basis must remain awaiting analysis. A focused regression reproduced the incorrect prepared count and queue membership; guarding the nullable basis corrected it. The reviewer then reported no unaddressed findings and approved merging, and the full checks and constrained-storage regression passed again.
+
+Pending: deploy the corrected image, then verify the authenticated collection endpoint and browser review page in the managed service. The source fix was not hot-patched into the running service during investigation; no restart or database write was performed there. Failed/unfinished images were not retried or reanalyzed.

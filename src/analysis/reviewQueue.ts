@@ -1,3 +1,4 @@
+import type { SQLOutputValue } from 'node:sqlite';
 import type { EntryFilter, Purpose } from '../../shared/analysisDtos';
 import type { StudioDatabase } from '../storage/storageTypes';
 import { StudioError } from '../errors';
@@ -28,10 +29,34 @@ export function reviewQueue(
     throw new StudioError(400, 'invalid_entry_filter');
   const table = reviewTable(purpose);
   const c = db.connection;
+  // Stream narrow metadata instead of asking SQLite to materialize and sort
+  // every historical outcome and the full collection on its small temp volume.
+  const scopeKey = (entryId: unknown, grantId: unknown, generation: unknown) =>
+    JSON.stringify([entryId, grantId, Number(generation)]);
+  const mediaKey = (entryId: unknown, preparedId: unknown, grantId: unknown, generation: unknown) =>
+    JSON.stringify([entryId, preparedId, grantId, Number(generation)]);
+  const prepared = new Set<string>();
+  for (const row of c.prepare(`SELECT r.entry_id,r.prepared_id,r.grant_id,r.generation
+    FROM derived_refs r JOIN derived_artifacts a ON a.id=r.artifact_id
+    WHERE a.kind IN ('preview','thumbnail') AND a.state='published' AND a.committed=1 AND r.purpose=?`).iterate(purpose)) {
+    prepared.add(mediaKey(row.entry_id, row.prepared_id, row.grant_id, row.generation));
+  }
+  const outcomes = new Map<string, { createdAt: number; seq: number; attention: boolean }>();
+  for (const row of c.prepare(`SELECT w.entry_id,w.state,json_extract(w.checkpoint_json,'$.completeness') completeness,
+    json_extract(p.value,'$.grantId') grant_id,json_extract(p.value,'$.generation') generation,
+    j.created_at,j.rowid job_seq
+    FROM analysis_work_items w JOIN analysis_jobs j ON j.id=w.job_id JOIN json_each(w.permits_json) p
+    WHERE j.kind='analysis' AND w.state IN ('failed','complete','skipped') AND json_extract(p.value,'$.purpose')=?`).iterate(purpose)) {
+    const key = scopeKey(row.entry_id, row.grant_id, row.generation), previous = outcomes.get(key);
+    const createdAt = Number(row.created_at), seq = Number(row.job_seq);
+    if (!previous || createdAt > previous.createdAt || createdAt === previous.createdAt && seq > previous.seq) {
+      outcomes.set(key, { createdAt, seq, attention: row.state === 'failed' || row.state === 'skipped' || row.completeness === 'incomplete' });
+    }
+  }
   const rows = c
     .prepare(
       `
-    WITH scope AS MATERIALIZED (
+    WITH scope AS NOT MATERIALIZED (
       SELECT e.rowid seq, e.id, j.submission_id, s.project_id, s.photographer_id,
         coalesce(json_extract(e.data_json,'$.displayPath'),json_extract(e.data_json,'$.header.name'),'Image') name,
         pp.generation, pp.grant_id, pp.purpose,
@@ -57,18 +82,8 @@ export function reviewQueue(
         AND b.physical_state='live' AND j.state IN ('completed','completed_with_issues')
         AND NOT EXISTS(SELECT 1 FROM media_withdrawals w WHERE w.submission_id=j.submission_id)
         AND ${clauses.join(' AND ')}
-    ), media AS (
-      SELECT DISTINCT r.entry_id,r.prepared_id,r.generation,r.grant_id,r.purpose
-      FROM derived_refs r JOIN derived_artifacts a ON a.id=r.artifact_id
-      WHERE a.kind IN ('preview','thumbnail') AND a.state='published' AND a.committed=1 AND r.purpose=?
-    ), outcomes AS (
-      SELECT w.entry_id,w.state,json_extract(w.checkpoint_json,'$.completeness') completeness,json_extract(p.value,'$.grantId') grant_id,json_extract(p.value,'$.generation') generation,
-        row_number() OVER (PARTITION BY w.entry_id,json_extract(p.value,'$.grantId'),json_extract(p.value,'$.generation')
-          ORDER BY j.created_at DESC,j.rowid DESC) rn
-      FROM analysis_work_items w JOIN analysis_jobs j ON j.id=w.job_id JOIN json_each(w.permits_json) p
-      WHERE j.kind='analysis' AND w.state IN ('failed','complete','skipped') AND json_extract(p.value,'$.purpose')=?
     )
-    SELECT s.*, m.entry_id IS NOT NULL prepared,
+    SELECT s.*,
       (SELECT r.data_json FROM analysis_machine_runs r JOIN machine_run_uses u ON u.run_id=r.id
         WHERE r.entry_id=s.id AND r.prepared_id=s.basis AND u.purpose=s.purpose
           AND (s.reviewed_run IS NULL OR r.id=s.reviewed_run)
@@ -82,25 +97,24 @@ export function reviewQueue(
           AND u.generation=s.generation AND u.grant_id=s.grant_id
         ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1
       ),0)) auto_confirmed,
-      (o.state IN ('failed','skipped') OR o.completeness='incomplete' OR (
+      ((
         SELECT json_extract(r.data_json,'$.completeness')='incomplete'
         FROM analysis_machine_runs r JOIN machine_run_uses u ON u.run_id=r.id
         WHERE r.entry_id=s.id AND r.prepared_id=s.basis AND u.purpose=s.purpose
           AND u.generation=s.generation AND u.grant_id=s.grant_id
         ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1
       )) attention
-    FROM scope s LEFT JOIN media m ON m.entry_id=s.id AND m.prepared_id=s.basis
-      AND m.generation=s.generation AND m.grant_id=s.grant_id AND m.purpose=s.purpose
-    LEFT JOIN outcomes o ON o.entry_id=s.id AND o.grant_id=s.grant_id AND o.generation=s.generation AND o.rn=1
-    ORDER BY s.seq
+    FROM scope s
   `
     )
-    .iterate(purpose, now, ...params, purpose, purpose);
+    .iterate(purpose, now, ...params);
   const progress = { total: 0, prepared: 0 };
-  const matches = [];
+  const matches: Array<Record<string, SQLOutputValue>> = [];
   let matching = 0;
   const needle = search.toLowerCase();
   for (const row of rows) {
+    row.prepared = row.basis !== null && prepared.has(mediaKey(row.id, row.basis, row.grant_id, row.generation)) ? 1 : 0;
+    if (outcomes.get(scopeKey(row.id, row.grant_id, row.generation))?.attention) row.attention = 1;
     const machine=row.machine_data?JSON.parse(String(row.machine_data)) as MachineRun:null;
     const identities=(grouped?.get(String(row.id))??[]).filter(face=>face.runId===machine?.id&&face.preparedId===row.basis);
     const groupedConfirmed=!row.reviewed&&purpose==='crop_review'&&machine?.completeness==='proposed'&&!machine.reasonCodes.length&&
@@ -127,7 +141,13 @@ export function reviewQueue(
     )
       continue;
     matching++;
-    if (Number(row.seq) > after && matches.length <= limit) matches.push(row);
+    // SQLite may visit rows in any order. Retain only the first page plus its
+    // lookahead, sorted by the public cursor, without sorting wide rows on disk.
+    if (Number(row.seq) > after && (matches.length <= limit || Number(row.seq) < Number(matches.at(-1)!.seq))) {
+      matches.push(row);
+      matches.sort((left, right) => Number(left.seq) - Number(right.seq));
+      if (matches.length > limit + 1) matches.pop();
+    }
   }
   return { progress, matches, matching };
 }

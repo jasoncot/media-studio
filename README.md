@@ -297,11 +297,12 @@ npm run test:worker
 npm run test:analysis:worker
 npm run test:browser          # or, on a Linux Docker host: scripts/check-browser-in-docker.sh
 node scripts/check-analysis.mjs
+node scripts/check-review-collection-storage.mjs # requires local studio-media:local image
 node scripts/check-import.mjs
 node scripts/check-intake.mjs
 ```
 
-Tests use isolated temporary directories and loopback ports, including child-process restarts and a killed owner. Test environments must permit local socket binding.
+Tests use isolated temporary directories and loopback ports, including child-process restarts and a killed owner. Test environments must permit local socket binding. The collection-storage check builds the current review query and runs a synthetic 20,000-photo archive in a disposable container with the deployment’s 16 MiB `/var/tmp` and 64 MiB `/tmp` limits. It checks counts and cursor paging without accessing the Compose deployment or its data. Set `STUDIO_MEDIA_TEST_IMAGE` to use another compatible local studio image.
 
 The explicit acceptance command streams a synthetic **1,000,000,000-byte ZIP**, kills a process mid-chunk, resumes after restart, checks the declared SHA-256, verifies retained quotas/no downloads, and cancels the archive. It needs space for that temporary archive plus the 1 GiB headroom; it cleans up its own workspace and children. Reported time and Linux `/proc` peak RSS are local observations, not delivery guarantees. The transport dependency is pinned `@tus/server` 2.4.6 (MIT).
 

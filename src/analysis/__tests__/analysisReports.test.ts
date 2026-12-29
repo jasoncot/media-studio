@@ -130,3 +130,47 @@ it('counts confirmed and unassigned photos from current accepted crops before pa
   expect(f.reports.entries({queue:'confirmed'},0,1)).toMatchObject({items:[{entryId:f.entryId}],matching:1});
   expect(()=>f.reports.entries({queue:'unassigned',purpose:'exclusion_review'},0,1)).toThrow('invalid_entry_filter');
 });
+
+it('pages by cursor even when SQLite visits collection rows in reverse order', async () => {
+  const f = await reviewFixture(['crop_review'], 4), c = f.db.connection;
+  const ids = c.prepare('SELECT id FROM import_entries ORDER BY rowid').all().map(row => String(row.id));
+  c.exec('PRAGMA reverse_unordered_selects=ON');
+  const first = f.reports.entries({queue:'ready'},0,2);
+  expect(first.items.map(row=>row.entryId)).toEqual(ids.slice(0,2));
+  expect(first.matching).toBe(4);
+  const second = f.reports.entries({queue:'ready'},first.nextAfter!,2);
+  expect(second.items.map(row=>row.entryId)).toEqual(ids.slice(2));
+  expect(second.nextAfter).toBeNull();
+  expect(second.matching).toBe(4);
+});
+
+it('uses the newest terminal outcome within the current purpose and grant for attention', async () => {
+  const f = await reviewFixture(), c = f.db.connection;
+  const parent = c.prepare('SELECT * FROM analysis_jobs WHERE kind=? LIMIT 1').get('analysis')!;
+  c.exec("UPDATE analysis_work_items SET state='failed'");
+  const add = (purposes: unknown[], stamp: number, state: string) => {
+    const id = randomUUID();
+    c.prepare(`INSERT INTO analysis_jobs(id,kind,submission_id,request_json,selection_json,settings_json,fingerprint,state,counts_json,created_at,updated_at)
+      VALUES(?,'analysis',?,?,?,?,?,'completed','{}',?,?)`).run(id,parent.submission_id,'{}','[]','{}',parent.fingerprint,stamp,stamp);
+    c.prepare('INSERT INTO analysis_work_items VALUES(?,?,?,?,?,?,?,NULL)').run(randomUUID(),id,f.entryId,1,JSON.stringify(purposes),state,'{}');
+  };
+  const crop = f.authorizations.requirePermit(f.entryId,'crop_review');
+  add([crop],Number(parent.created_at),'complete');
+  c.exec('PRAGMA reverse_unordered_selects=ON');
+  expect(f.reports.entries({queue:'attention'},0,10).matching).toBe(0);
+  add([crop],Number(parent.created_at)+1,'skipped');
+  expect(f.reports.entries({queue:'attention'},0,10).matching).toBe(1);
+  add([{...crop,grantId:randomUUID()}],Number(parent.created_at)+2,'complete');
+  add([{...crop,purpose:'exclusion_review'}],Number(parent.created_at)+3,'complete');
+  expect(f.reports.entries({queue:'attention'},0,10).matching).toBe(1);
+});
+
+it('keeps derivatives without a prepared basis out of the ready collection', async () => {
+  const f = await reviewFixture(), c = f.db.connection;
+  c.prepare("DELETE FROM prepared_uses WHERE entry_id=? AND purpose='crop_review'").run(f.entryId);
+  c.prepare("UPDATE derived_refs SET prepared_id=NULL WHERE entry_id=? AND purpose='crop_review'").run(f.entryId);
+  expect(f.reports.entries({queue:'awaiting'},0,10)).toMatchObject({
+    items:[{entryId:f.entryId,hasPreview:false}],progress:{total:1,prepared:0},matching:1
+  });
+  expect(f.reports.entries({queue:'ready'},0,10)).toMatchObject({items:[],matching:0});
+});
