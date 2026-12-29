@@ -333,6 +333,8 @@ For a disposable native comparison, run `node scripts/check-analysis-concurrency
 
 The [GPU feasibility assessment](docs/manual-testing/2026-12-28-gpu-feasibility.md) records warm/cold RTX 2080 Ti measurements, pinned-model compatibility failures and the Docker environment forwarding fix. The managed service must receive `STUDIO_MEDIA_ANALYSIS_CONCURRENCY` through the container entrypoint; check Studio status after rebuilding to confirm four slots are configured.
 
+The [deployment review](docs/manual-testing/2026-12-28-four-worker-deployment-review.md) confirms four active slots after rollout. The [proposed GPU investigation](docs/superpowers/plans/2026-12-28-gpu-investigation.md) separates reproducible profiling, exact-output CPU mask controls, GPU compatibility and lifecycle experiments from any later production implementation.
+
 Upgrading adds persisted image leases and adopts any legacy active attempt before normal stop/recovery. Keep the recorded runtime available for interrupted jobs. A build with a changed runtime fingerprint requires **Restart remaining with current runtime** for unfinished analysis; it preserves completed images and saved reviews. Changing only the concurrency setting does not reset budgets or retry allowances. Recreate the existing Compose service using its existing project and data volume; do not remove the volume.
 
 ### Linux hosts that restrict user namespaces (Ubuntu 23.10 and later)

@@ -2,6 +2,8 @@
 
 Outcome: GPU face-model execution is faster when warm, but this is not yet an end-to-end GPU pipeline. The immediate missing CPU speedup was a Docker environment propagation bug. The source fix passes tests and a real managed-service overlap check; production rollout remains pending.
 
+Deployment follow-up: the operator has since redeployed the correction. The [read-only deployment review](2026-12-28-four-worker-deployment-review.md) confirms four active slots and approximately 48 observed image completions/minute. The measurements below retain their original experiment context; the [proposed investigation plan](../superpowers/plans/2026-12-28-gpu-investigation.md) defines the next work.
+
 ## Live deployment findings
 
 The rebuilt `media-studio` service uses eight CPUs and 16 GiB RAM. Docker supplies `STUDIO_MEDIA_ANALYSIS_CONCURRENCY=4`, but the managed API reported one configured slot and one active image. `docker/systemd-entrypoint.sh` omitted the new setting from the environment file consumed by systemd. The previous direct-child synthetic comparison did not exercise that boundary.
