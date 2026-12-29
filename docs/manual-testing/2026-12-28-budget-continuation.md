@@ -15,3 +15,12 @@ Permanent source correction: when the coordinator has drained a job, runtime mis
 Four gated regressions reproduced the wrong reason before correction: isolation/worker-exit/I/O errors at the final tiny allocation, plus a deferred transient failure followed by a sibling spending the remaining budget. They now pass, including safe continuation without reprocessing completed images. Test scheduling uses actual admission order, independent of randomly generated entry IDs.
 
 Verification after correction: 576 server tests, 144 UI tests, 17 Python tests, all three typechecks, lint and build passed. The existing UI auto-continuation test also passed. An independent read-only review found no critical, important or minor issues. This source correction is separate from the already performed live continuation; the running image has not been replaced with it during this recovery. Deploy the corrected application to make the reason correction effective for future runs, and keep the batch analysis page open if relying on its automatic continuation.
+
+
+## Redeployment verification — 2026-12-28 (2026-12-29 UTC)
+
+After the operator reported redeployment complete, read-only checks confirmed the existing `media-studio` Compose service was healthy with zero restarts and still used `media-studio_studio-data`. The compiled application in the running container contains the corrected precedence: runtime mismatch, then exhausted aggregate budget, then a deferred per-image error.
+
+The capacity API returned HTTP 200, four configured slots, four active images, all five analysis stages available and no pending cleanup. The newest continuation was already processing with a fingerprint matching the deployed runtime, so no retry, continuation, service restart or database write was needed. Its completed/proposed count increased from 154 to 187 during verification, with zero failed or incomplete images. This is progress evidence, not a controlled performance comparison.
+
+Pending: observe a complete live aggregate-budget boundary with the batch analysis page open to confirm its automatic continuation. The page must remain open for that client-side action; this check did not exhaust the budget or manually alter it. GPU acceleration remains a proposed investigation and is not part of this deployment.
