@@ -40,6 +40,9 @@ const secret = process.env.STUDIO_MEDIA_ADMIN_SECRET;
 assert.ok(secret, 'studio_admin_secret_missing_from_container_environment');
 const submissionId = process.env.STUDIO_DOCKER_VERIFY_SUBMISSION;
 const headers = { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' };
+const capacity = await fetch(base + '/api/v1/analysis/capacity', { headers });
+assert.equal(capacity.status, 200, 'managed_analysis_capacity_unavailable');
+assert.equal((await capacity.json()).concurrency, Number(process.env.STUDIO_MEDIA_ANALYSIS_CONCURRENCY ?? '4'), 'image_worker_limit_missing_from_managed_service');
 if (submissionId) {
   const response = await fetch(base + '/api/v1/submissions/' + submissionId, { headers });
   assert.equal(response.status, 200, 'persistent_registry_record_missing_after_recreation');
