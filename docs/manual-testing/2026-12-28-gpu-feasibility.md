@@ -35,7 +35,7 @@ The exported ONNX input is fixed at 640×640. A first 1280×736 input was reject
 
 The warm raw-model ratio was **8.3×**. Profiling recorded 1,272 CUDA convolution events; no CPU-only fallback was counted as GPU execution. CPU and GPU outputs agreed within `rtol=0.001, atol=0.001`, with maximum absolute difference about `5.13e-6` on this synthetic tensor. This does not establish real-face accuracy or threshold equivalence.
 
-The first CUDA inference alone took 3,368.68 ms. First-use compilation/cache effects and context/session setup matter: this single cold sample is not a fixed cost to assume for every image. The current per-image process lifecycle does not retain a loaded model between images. A production GPU candidate should measure both repeated process startup and model reuse before choosing a worker design.
+The first CUDA inference alone took 3,368.68 ms. Two additional fresh CUDA processes measured 4,140.28 and 3,947.77 ms for import/preload/session/first inference, with warm medians of 3.73 and 3.82 ms. They repeated the same CUDA convolution proof and output-parity check. Warm inference was about 6.3–8.3× faster than the measured CPU sample, but repeated process startup remained expensive in this configuration. These are hardware/runtime-specific observations, not a fixed startup cost for other implementations. The current per-image process lifecycle does not retain a loaded model between images; a production GPU candidate should measure both process startup and model reuse before choosing a worker design.
 
 ## Person detection and segmentation
 
@@ -69,4 +69,4 @@ These are exploratory function timings outside the production worker envelope, n
 2. Measure/optimize the Python mask resizing and morphology while preserving exact pixels and image geometry.
 3. If GPU work remains worthwhile, prototype model reuse on the RTX 2080 Ti, resolve the pinned person/segmentation compatibility failures, and validate outputs and lifecycle/permission isolation before production use.
 
-Automated checks passed: 572 server tests, 144 UI tests, 17 Python tests, all three typechecks, lint, build and Compose configuration checks. The broader one-GiB Docker persistence harness was updated but not rerun; the targeted corrected managed-service comparison above was run. Real-archive GPU throughput, eight-slot throughput, positive recognition accuracy and production GPU integration remain pending.
+Automated checks passed: 572 server tests, 144 UI tests, 17 Python tests, all three typechecks, lint, build and Compose configuration checks. An independent read-only review found no critical, important or minor issues in the bootstrap fix and its coverage. The broader one-GiB Docker persistence harness was updated but not rerun; the targeted corrected managed-service comparison above was run. Real-archive GPU throughput, eight-slot throughput, positive recognition accuracy and production GPU integration remain pending.

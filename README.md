@@ -331,6 +331,8 @@ The pool uses CPU inference. Each native stage retains its own one-CPU, 2 GiB, n
 
 For a disposable native comparison, run `node scripts/check-analysis-concurrency.mjs` after building, on a host/container with a verified analysis runtime and the normal worker controls. It creates its own synthetic workspaces, compares one and four slots and verifies worker stop and cleanup. See the [measured CPU comparison](docs/manual-testing/2026-12-28-analysis-concurrency.md); real archive throughput remains an operator check.
 
+The [GPU feasibility assessment](docs/manual-testing/2026-12-28-gpu-feasibility.md) records warm/cold RTX 2080 Ti measurements, pinned-model compatibility failures and the Docker environment forwarding fix. The managed service must receive `STUDIO_MEDIA_ANALYSIS_CONCURRENCY` through the container entrypoint; check Studio status after rebuilding to confirm four slots are configured.
+
 Upgrading adds persisted image leases and adopts any legacy active attempt before normal stop/recovery. Keep the recorded runtime available for interrupted jobs. A build with a changed runtime fingerprint requires **Restart remaining with current runtime** for unfinished analysis; it preserves completed images and saved reviews. Changing only the concurrency setting does not reset budgets or retry allowances. Recreate the existing Compose service using its existing project and data volume; do not remove the volume.
 
 ### Linux hosts that restrict user namespaces (Ubuntu 23.10 and later)
