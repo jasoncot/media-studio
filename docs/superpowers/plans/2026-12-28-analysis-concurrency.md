@@ -73,5 +73,5 @@
 
 - [x] Implement the acceptance harness as test code, without product pause points or private media. Exclude service startup/intake from the image-processing timer.
 - [x] Run it against the updated API with a verified existing worker runtime in a disposable container; require real overlap and clean completion. Record observed ratio, not an assumed 4×. Keep failures and unperformed checks explicit.
-- [ ] Run all AGENTS checks and Compose config verification; expected PASS. Request one fresh whole-branch review, fix Important/Critical findings with regression tests, then commit and integrate under the operator's existing main-merge instruction.
+- [x] Run all AGENTS checks and Compose config verification; expected PASS. Request one fresh whole-branch review, fix Important/Critical findings with regression tests, then commit and integrate under the operator's existing main-merge instruction.
 - [x] Confirm the running deployment/archive were not changed. Record rollout and real-image throughput as pending unless separately performed.
