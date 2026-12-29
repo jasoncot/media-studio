@@ -115,7 +115,7 @@ export function createAnalysisCoordinator(deps: AnalysisExecutionDeps): Analysis
             const id=String(next.id);
             if(cancellations.has(id)||capacityWaits.has(id))continue;
             const hasActive=[...active.values()].some(item=>item.attempt.jobId===id);
-            const reason=interruptions.get(id)??(next.fingerprint!==caps.fingerprint?'analysis_version_mismatch':Number(next.elapsed_ms)>=3600000?'analysis_budget_exhausted':null);
+            const reason=next.fingerprint!==caps.fingerprint?'analysis_version_mismatch':Number(next.elapsed_ms)>=3600000?'analysis_budget_exhausted':interruptions.get(id)??null;
             if(reason){if(!hasActive){interrupt(id,reason);interruptions.delete(id);}continue;}
             let attempt:AnalysisAttempt|null;
             try{attempt=journal.claimNext(id);}

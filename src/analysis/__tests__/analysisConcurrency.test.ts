@@ -152,6 +152,50 @@ it('drains existing images before interrupting at the aggregate job budget',asyn
   }finally{gate.resolve();last.resolve();}
 });
 
+it.each(['analysis_isolation_unavailable','analysis_worker_exit','analysis_io_failed'])('reports aggregate exhaustion when the final allocation ends with %s',async code=>{
+  const failure=deferred(),drain=deferred();let draining=false,entered=0;
+  const f=await coordinatorFixture({count:3,concurrency:2,infer:async(a)=>{
+    const index=entered++;
+    if(index===1){
+      await failure.promise;f.db.connection.prepare('UPDATE analysis_jobs SET elapsed_ms=3599990 WHERE id=?').run(a.jobId);
+      const run=f.journal.prepareWorker(a.id,'vision');expect(run.budgetMs).toBe(10);
+      f.journal.updateWorker(run.id,{state:'running'});f.advance(10);f.journal.updateWorker(run.id,{state:'stopped'});
+      throw new StudioError(503,code);
+    }
+    if(index===2){draining=true;await drain.promise;}return undefined;
+  }});
+  try{
+    const job=await f.analysis.start(f.request,randomUUID());await expect.poll(()=>draining).toBe(true);
+    failure.resolve();await expect.poll(()=>f.journal.get(job.id)?.elapsedMs).toBe(3600000);
+    drain.resolve();await f.waitForJob(job.id,'interrupted');expect(f.journal.get(job.id)?.reasonCode).toBe('analysis_budget_exhausted');
+    const child=await f.coordinator.continue(job.id,randomUUID());expect(child.counts.entries).toBe(1);await f.waitForJob(child.id);
+    expect(f.db.connection.prepare('SELECT COUNT(*) n FROM analysis_machine_runs').get()?.n).toBe(3);
+    expect(f.derived.capacity().reservedBytes).toBe(0);
+  }finally{failure.resolve();drain.resolve();}
+});
+
+it('reports budget exhaustion if a later sibling spends the remainder after a deferred transient failure',async()=>{
+  const failure=deferred(),drain=deferred();let draining=false,entered=0,failedEntryId:string|undefined;
+  const f=await coordinatorFixture({count:3,concurrency:2,infer:async(a)=>{
+    const index=entered++;
+    if(index===1){failedEntryId=a.entryId;await failure.promise;
+      f.db.connection.prepare('UPDATE analysis_jobs SET elapsed_ms=3599000 WHERE id=?').run(a.jobId);
+      f.db.connection.prepare('UPDATE analysis_entry_checkpoints SET retry_count=2 WHERE entry_id=?').run(a.entryId);
+      throw new StudioError(503,'analysis_isolation_unavailable');
+    }
+    if(index===2){draining=true;await drain.promise;
+      const run=f.journal.prepareWorker(a.id,'vision');expect(run.budgetMs).toBe(1000);
+      f.journal.updateWorker(run.id,{state:'running'});f.advance(1000);f.journal.updateWorker(run.id,{state:'stopped'});
+    }return undefined;
+  }});
+  try{
+    const job=await f.analysis.start(f.request,randomUUID());await expect.poll(()=>draining).toBe(true);failure.resolve();
+    await expect.poll(()=>f.db.connection.prepare('SELECT state FROM analysis_work_items WHERE job_id=? AND entry_id=?').get(job.id,failedEntryId!)?.state).toBe('queued');
+    expect(f.journal.get(job.id)?.state).toBe('processing');drain.resolve();await f.waitForJob(job.id,'interrupted');
+    expect(f.journal.get(job.id)?.reasonCode).toBe('analysis_budget_exhausted');expect(f.coordinator.availability().ready).toBe(true);
+  }finally{failure.resolve();drain.resolve();}
+});
+
 it('admits a queued recognition pass before another detection image at the next free slot',async()=>{
   const gates=Array.from({length:5},()=>deferred()),recognition=deferred();let inferred=0,recognized=false;
   const f=await coordinatorFixture({count:6,concurrency:4,infer:async()=>{const i=inferred++;await gates[i].promise;return undefined;},
